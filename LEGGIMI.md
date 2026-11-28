@@ -170,7 +170,9 @@ Si dice **"Hey Jarvis"** vicino al tablet (anche a schermo spento), si sente un 
 "apri Spotify", "quanto spazio c'è sul disco C?", "cancella i file temporanei"… Claude Code esegue sul PC e
 Jarvis risponde a voce dal tablet. Pannello di Jarvis sul tablet: **scorrimento dal bordo sinistro verso destra**
 (o la linguetta luminosa a sinistra), con la sfera animata, la conversazione, un campo per scrivere e le
-impostazioni. Dal PC: sezione 🎙️ Jarvis nella pagina delle impostazioni.
+impostazioni. Dal PC: sezione 🎙️ Jarvis nella pagina delle impostazioni. Con "Hey Jarvis" (o **Parla**) il tablet
+passa da solo al pannello di Jarvis; dopo **2 minuti senza discussioni** (nessuna frase, risposta, domanda aperta,
+dettatura o tocco sul pannello) torna da solo al pannello principale.
 
 - **Pronuncia**: il modello della parola chiave (`hey_jarvis` di openWakeWord) è inglese. Detto all'inglese
   ("Hei Giàrvis") scatta con punteggio 0,98–1,00; "Ehi Jarvis" letto all'italiana ("Iàrvis") solo 0,10 (prova con
