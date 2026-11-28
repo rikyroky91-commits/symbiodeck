@@ -14,11 +14,8 @@
     <button id="energia" class="energia" aria-label="Spegni il PC"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
     <div class="ora"><span id="ora">--:--</span><span id="data"></span></div>
     <div class="primo-piano"><span class="etichetta" id="pp-etichetta">In primo piano</span><span id="pp-nome">—</span></div>
+    <button id="portal" class="portal-btn chiuso" aria-label="Portal Boost: chiuso"><span class="lettera">P</span><span class="allarme nascosto">!</span></button>
     <div class="media">
-      <button data-media="media_prev" aria-label="Precedente">⏮</button>
-      <button data-media="media_play_pause" aria-label="Play/Pausa">⏯</button>
-      <button data-media="media_next" aria-label="Successivo">⏭</button>
-      <span class="sep"></span>
       <button data-media="volume_down" aria-label="Volume giù">🔉</button>
       <button data-media="volume_mute" aria-label="Muto">🔇</button>
       <button data-media="volume_up" aria-label="Volume su">🔊</button>
@@ -131,6 +128,17 @@
     <div class="e-comandi"><button id="e-indietro">◀</button><span id="e-conta"></span><button id="e-avanti">▶</button>
       <button id="e-clip">▶ Clip</button><audio id="e-audio" controls preload="none"></audio>
       <button id="e-guarda" class="primario nascosto">▶ Guarda la clip</button><button id="e-cancella" class="s-piccolo">🗑</button><button id="e-torna">Elenco</button></div>
+  </div>
+  <div class="finestra" id="finestra-portal">
+    <div class="testa-finestra"><strong>Portal Boost</strong><button class="chiudi">✕</button></div>
+    <div class="p-riga"><span id="p-icona" class="portal-btn"><span class="lettera">P</span><span class="allarme nascosto">!</span></span><span id="p-testo">—</span></div>
+    <div class="p-comandi">
+      <button id="p-accendi" class="primario">Attiva</button>
+      <span class="p-profili">Profilo <button data-profilo="65">65 Mbps</button><button data-profilo="100">100 Mbps</button></span>
+      <button id="p-ripara">Ripara rete</button>
+    </div>
+    <div class="s-nota">Verde: il Portal è collegato e la sessione è potenziata. Giallo: acceso, in attesa che il Portal avvii
+      Remote Play. Rosso: spento o chiuso. "!": c'è un problema (si legge qui sopra; "Ripara rete" rimette la rete com'era).</div>
   </div>
   <div class="finestra" id="finestra-energia">
     <div class="testa-finestra"><strong>Cosa vuoi fare con il PC?</strong><button class="chiudi">✕</button></div>

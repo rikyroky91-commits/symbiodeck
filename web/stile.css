@@ -198,6 +198,29 @@ body.tastiera #finestra-tasti .suggerimento, body.tastiera #finestra-tasti .icon
 .e-comandi { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .e-comandi button { padding: 6px 12px; border-radius: 8px; background: var(--scheda-2); border: 1px solid var(--bordo); }
 .e-comandi audio { height: 34px; flex: 1; min-width: 200px; }
+/* Portal Boost: una P piena colorata (verde collegato, giallo in attesa, rosso spento, "!" problema) */
+.portal-btn { position: relative; height: 34px; width: 42px; border-radius: 10px; background: var(--scheda);
+  border: 1px solid var(--bordo); flex: none; display: inline-flex; align-items: center; justify-content: center;
+  --p: var(--rovente); }
+.portal-btn:active { background: var(--scheda-2); }
+.portal-btn .lettera { font-size: 23px; font-weight: 900; line-height: 1; color: var(--p);
+  font-family: "Arial Black", Roboto, "Segoe UI", sans-serif; }
+.portal-btn.attivo { --p: var(--ok); border-color: rgba(61, 220, 151, .45); box-shadow: 0 0 0 2px rgba(61, 220, 151, .18) inset; }
+.portal-btn.attesa, .portal-btn.avvio { --p: var(--caldo); border-color: rgba(255, 176, 32, .40); }
+.portal-btn.avvio .lettera { animation: pulsa 1s ease-in-out infinite alternate; }
+.portal-btn.spento, .portal-btn.chiuso, .portal-btn.errore { --p: var(--rovente); }
+.portal-btn.errore { border-color: rgba(255, 77, 94, .55); }
+.portal-btn.assente { --p: var(--tenue); opacity: .5; }
+.portal-btn .allarme { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 9px;
+  background: var(--caldo); color: #10151d; font-size: 13px; line-height: 18px; font-weight: 900; text-align: center; }
+@keyframes pulsa { from { opacity: 1; } to { opacity: .35; } }
+#finestra-portal { width: 560px; gap: 12px; }
+.p-riga { display: flex; align-items: center; gap: 14px; font-size: 16px; }
+.p-riga .portal-btn { width: 48px; height: 40px; }
+.p-comandi { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.p-comandi button { padding: 8px 14px; border-radius: 9px; background: var(--scheda-2); border: 1px solid var(--bordo); }
+.p-profili { display: flex; align-items: center; gap: 6px; color: var(--tenue); font-size: 13px; }
+.p-profili button.scelto { border-color: var(--ok); color: var(--ok); }
 .monitor { height: 34px; padding: 0 12px; border-radius: 10px; background: var(--scheda); border: 1px solid rgba(53, 200, 255, .35); font-size: 13px; }
 .monitor:active { background: var(--scheda-2); }
 /* scorrimento dal bordo destro verso sinistra: entra nel secondo monitor */
