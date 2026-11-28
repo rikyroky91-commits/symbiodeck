@@ -40,6 +40,26 @@ di .NET, che abilita da sé il privilegio di spegnimento). La pagina è servita 
 non cambia. Provato: aspetto del menu (anteprima 960x600), rifiuto di un comando sconosciuto, comandi generati;
 **non provato** eseguendo davvero sospensione, ibernazione, riavvio o spegnimento.
 
+## Portal Boost dal pannello (2026-11-28)
+In alto, al posto di ⏮ ⏯ ⏭ (restano i tre tasti del volume), c'è una **P** piena: verde = il PlayStation Portal
+è collegato e la sessione è potenziata, gialla = acceso e in attesa che il Portal avvii Remote Play (gialla
+lampeggiante = si sta avviando), rossa = spento o chiuso, rossa con **!** = c'è un problema, grigia = Portal
+Boost non trovato. Rossa: un tocco lo avvia. Accesa: un tocco apre la finestra con lo stato, Attiva/Disattiva,
+profilo 65/100 Mbps e "Ripara rete".
+- Portal Boost sta fuori dal repo, in `%USERPROFILE%\Downloads\ps5-portal-relay` (altra cartella:
+  `"portal_boost"` in `config.json`). La sua icona nella barra di sistema (`portal_boost_tray.py`) ora scrive
+  ogni secondo `portal-boost-stato.json` e legge i comandi da `portal-boost-comando.json`; il server
+  (`PortalBoost` in `server/pannello.py`) mette lo stato nel flusso (`"portal"`) e scrive i comandi. Icona che
+  non scrive da 6 s = chiusa. Se è chiusa, "attiva" lancia l'attività pianificata `PortalBoost` (privilegi
+  elevati, nessun UAC: il pannello non è amministratore).
+- Corretta anche una criticità di Portal Boost: il relay si fermava ogni pochi minuti con "Accesso negato" su
+  `status.json` (Windows non sostituisce un file che un altro processo sta leggendo). `portal_boost_run.py` ora
+  riprova la sostituzione invece di cadere. I file originali di Portal Boost sono salvati accanto come
+  `*.prima-del-pannello`.
+- Provato: prove in `tests/test_portal_boost.py` (stati, avvio dell'attività, comandi); il tray in isolamento
+  (stato su file e comandi, senza relay); aspetto della P nei cinque stati e della finestra (anteprima 960x600).
+  **Non provato** sul tablet vero con il Portal collegato.
+
 ## Simbiosi con il PC
 - La simbiosi vive nel processo dell'app (`Applicazione.java`), dichiarato `android:persistent="true"`:
   Android lo avvia all'accensione, non lo chiude per memoria e lo riavvia se muore (provato con `kill -9`).

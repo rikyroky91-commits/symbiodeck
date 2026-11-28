@@ -67,6 +67,7 @@
 
   function mostra(d) {
     if (d && d.sentinella) sentinellaDati(d.sentinella);
+    if (d && d.portal) portalDati(d.portal);
     if (d && d.config && config.versione && d.config !== config.versione) caricaConfig();  // cambiata dal companion
     if (!d || !d.cpu) return;
     var c = d.cpu, g = d.gpu, r = d.ram, f = d.fps;
@@ -272,6 +273,61 @@
     b.onclick = function () {
       api("/api/azione", { tipo: "media", tasto: b.getAttribute("data-media") }).catch(function (e) { avviso(e.message); });
     };
+  });
+
+  // ------------------------------------------------------------ Portal Boost (PlayStation Portal)
+  // Stato nel flusso ogni secondo: attivo (verde), attesa / avvio (giallo), spento / chiuso (rosso), errore ("!").
+  var portal = { fase: "chiuso", testo: "Portal Boost è chiuso" };
+  var NOMI_PORTAL = { attivo: "collegato", attesa: "in attesa del Portal", avvio: "in avvio", spento: "spento",
+    chiuso: "chiuso", errore: "problema", assente: "non installato" };
+  function disegnaP(el, p) {
+    el.className = "portal-btn " + p.fase;
+    el.querySelector(".allarme").classList.toggle("nascosto", p.fase !== "errore");
+  }
+  function portalDati(p) {
+    var prima = portal.fase;
+    portal = p;
+    disegnaP($("portal"), p);
+    $("portal").setAttribute("aria-label", "Portal Boost: " + (NOMI_PORTAL[p.fase] || p.fase));
+    if (prima !== p.fase && prima !== "chiuso" && p.fase === "attivo") avviso("🎮 Portal collegato" + (p.profilo ? " · " + p.profilo + " Mbps" : ""));
+    if (prima !== p.fase && p.fase === "errore") avviso("⚠ Portal Boost: " + p.testo);
+    if (aperta("finestra-portal")) mostraPortal();
+  }
+  function mostraPortal() {
+    var p = portal, acceso = p.fase === "attivo" || p.fase === "attesa" || p.fase === "errore" || p.fase === "avvio";
+    disegnaP($("p-icona"), p);
+    $("p-testo").textContent = p.testo || NOMI_PORTAL[p.fase] || p.fase;
+    $("p-accendi").textContent = acceso && p.fase !== "errore" ? "Disattiva" : "Attiva";
+    $("p-accendi").classList.toggle("primario", !acceso || p.fase === "errore");
+    var su = p.fase !== "chiuso" && p.fase !== "avvio" && p.fase !== "assente";
+    Array.prototype.forEach.call(document.querySelectorAll("[data-profilo]"), function (b) {
+      b.classList.toggle("scelto", b.getAttribute("data-profilo") === String(p.profilo));
+      b.disabled = !su;
+    });
+    $("p-ripara").disabled = !su;
+  }
+  function comandaPortal(azione, altro) {
+    var corpo = { tipo: "portal", azione: azione };
+    if (altro) corpo.profilo = altro;
+    return api("/api/azione", corpo).then(function (r) { if (r.portal) portalDati(r.portal); },
+      function (e) { avviso("Portal Boost: " + e.message); });
+  }
+  $("portal").onclick = function () {
+    if (portal.fase === "assente") return avviso(portal.testo);
+    // spento o chiuso: un tocco lo avvia; acceso: si apre la finestra con stato e comandi
+    if (portal.fase === "chiuso" || portal.fase === "spento") {
+      disegnaP($("portal"), { fase: "avvio" });   // giallo lampeggiante subito, senza aspettare il PC
+      return comandaPortal("attiva");
+    }
+    apriFinestra("finestra-portal");
+    mostraPortal();
+  };
+  $("p-accendi").onclick = function () {
+    comandaPortal($("p-accendi").textContent === "Disattiva" ? "disattiva" : "attiva");
+  };
+  $("p-ripara").onclick = function () { comandaPortal("ripara"); avviso("Portal Boost: riparo la rete…"); };
+  Array.prototype.forEach.call(document.querySelectorAll("[data-profilo]"), function (b) {
+    b.onclick = function () { comandaPortal("profilo", b.getAttribute("data-profilo")); };
   });
 
   // ------------------------------------------------------------ secondo monitor
