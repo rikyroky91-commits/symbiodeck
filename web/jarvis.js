@@ -143,6 +143,7 @@
     if (d.stato) impostaStato(d.stato);
     if (d.allarme) impostaAllarme(d.allarme);
     if (d.livello !== undefined) livello = d.livello;
+    if (d.utente || d.jarvis_pezzo || d.jarvis || d.azione || d.conferma) attivita();
     if (d.utente) { chiudiCorrente(); messaggio("utente", d.utente); }
     if (d.jarvis_pezzo) {
       if (!corrente) corrente = messaggio("jarvis", "");
@@ -176,8 +177,11 @@
 
   var cambioStato = 0;
   function impostaStato(s) {
+    var prima = stato;
     if ((s || "riposo") !== stato) cambioStato = Date.now();
     stato = s || "riposo";
+    // "Hey Jarvis" (o Parla): sul tablet il pannello passa da solo a Jarvis
+    if (stato === "ascolto" && prima !== "ascolto" && nativo) apri();
     radice.setAttribute("data-stato", stato);
     linguetta.setAttribute("data-stato", stato);
     linguetta.className = allarme.attiva ? "allarme" : "";
@@ -664,7 +668,20 @@
   }
 
   // ------------------------------------------------------------ apri e chiudi
+  // dopo 2 minuti senza discussioni (nessuna frase, risposta, domanda o tocco) si torna al pannello principale
+  var RITORNO_PANNELLO = 120000, ultimaAttivita = Date.now();
+  function attivita() { ultimaAttivita = Date.now(); }
+  ["touchstart", "keydown", "input"].forEach(function (t) { radice.addEventListener(t, attivita, { passive: true }); });
+  setInterval(function () {
+    if (!aperto) return;
+    var inCorso = (stato !== "riposo" && stato !== "spento") || confermaId ||
+      $("j-dettatura").classList.contains("vista") || document.activeElement === $("j-testo");
+    if (inCorso) return attivita();
+    if (Date.now() - ultimaAttivita > RITORNO_PANNELLO) chiudi();
+  }, 5000);
+
   function apri() {
+    attivita();
     if (aperto) return;
     aperto = true;
     radice.classList.add("aperto");
