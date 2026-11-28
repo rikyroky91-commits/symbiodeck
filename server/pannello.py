@@ -323,6 +323,82 @@ class Sensori:
         return dati
 
 
+# ---------------------------------------------------------------- Portal Boost (PlayStation Portal)
+
+class PortalBoost:
+    """Portal Boost (relay per il PlayStation Portal, cartella ps5-portal-relay): la "P" in alto sul tablet.
+
+    La sua icona nella barra di sistema (portal_boost_tray.py) scrive ogni secondo portal-boost-stato.json
+    e legge i comandi da portal-boost-comando.json. Si avvia dall'attività pianificata "PortalBoost", che
+    gira con privilegi elevati senza chiedere l'UAC (il pannello non è amministratore)."""
+
+    ATTIVITA = "PortalBoost"
+    FASI = {"live": "attivo", "waiting": "attesa", "off": "spento", "error": "errore"}
+    AZIONI = ("attiva", "disattiva", "ripara", "profilo")
+
+    def __init__(self, cartella):
+        self.cartella = Path(cartella)
+        self.avvio = 0.0      # quando il pannello ha lanciato l'attività: per 25 s è "in avvio", non "chiuso"
+        self.ultimo = None    # ultimo stato letto bene (il file si legge mentre l'icona lo sostituisce)
+
+    def presente(self):
+        return (self.cartella / "portal_boost_tray.py").is_file()
+
+    def _leggi(self):
+        try:
+            self.ultimo = json.loads((self.cartella / "portal-boost-stato.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            self.ultimo = None
+        except (OSError, ValueError):
+            pass      # sostituito proprio adesso: vale quello di un secondo fa
+        return self.ultimo
+
+    def stato(self):
+        if not self.presente():
+            return {"fase": "assente", "testo": "Portal Boost non trovato in " + str(self.cartella)}
+        s = self._leggi()
+        ora = time.time()
+        try:
+            fresco = bool(s) and ora - float(s.get("ora", 0)) < 6
+        except (TypeError, ValueError):
+            fresco = False
+        if not fresco:   # l'icona non scrive più: chiusa (o bloccata)
+            if ora - self.avvio < 25:
+                return {"fase": "avvio", "testo": "Avvio di Portal Boost…"}
+            return {"fase": "chiuso", "testo": "Portal Boost è chiuso"}
+        self.avvio = 0.0
+        return {"fase": self.FASI.get(s.get("fase"), "errore"), "testo": str(s.get("testo") or "")[:160],
+                "profilo": s.get("profilo"), "attivo": bool(s.get("attivo"))}
+
+    def comanda(self, azione, profilo=None):
+        if azione not in self.AZIONI:
+            raise ValueError("comando di Portal Boost sconosciuto")
+        if not self.presente():
+            raise ValueError("Portal Boost non trovato in " + str(self.cartella))
+        fase = self.stato()["fase"]
+        if fase in ("chiuso", "avvio") and azione != "attiva":
+            raise ValueError("Portal Boost è chiuso: tocca la P per avviarlo")
+        comando = {"azione": azione, "ora": time.time()}
+        if azione == "profilo":
+            if str(profilo) not in ("65", "100"):
+                raise ValueError("profilo sconosciuto (65 o 100 Mbps)")
+            comando["profilo"] = str(profilo)
+        f = self.cartella / "portal-boost-comando.json"
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(json.dumps(comando), encoding="utf-8")
+        tmp.replace(f)
+        if fase == "chiuso":   # "avvio": l'attività è già partita, il comando lo legge appena è su
+            r = subprocess.run(["schtasks", "/run", "/tn", self.ATTIVITA], capture_output=True, text=True,
+                               creationflags=SENZA_FINESTRA, timeout=15)
+            if r.returncode != 0:
+                f.unlink(missing_ok=True)
+                log("portal boost: attività non avviata:", (r.stderr or r.stdout).strip())
+                raise ValueError('attività "PortalBoost" non trovata: rilancia "Portal Boost - Installa"')
+            self.avvio = time.time()
+        log("portal boost:", azione, comando.get("profilo", ""))
+        return self.stato()
+
+
 class Campionatore(threading.Thread):
     """Legge i sensori una volta al secondo; i client in streaming aspettano la lettura nuova."""
 
@@ -342,6 +418,21 @@ class Campionatore(threading.Thread):
         except Exception as e:
             log("sentinella nel flusso:", repr(e))
             return None
+
+    portal = None         # PortalBoost: la "P" sul tablet, stato letto una volta al secondo
+
+    def _portal(self):
+        try:
+            return self.portal.stato() if self.portal else None
+        except Exception as e:
+            log("portal boost nel flusso:", repr(e))
+            return None
+
+    def portal_cambiato(self):
+        """Comando dato dal tablet: lo stato nuovo ("in avvio") subito, non al giro dopo."""
+        with self.cond:
+            self.ultima = dict(self.ultima or {}, portal=self._portal(), t=time.time())
+            self.cond.notify_all()
 
     def sentinella_cambiata(self):
         """Comando, stato o evento nuovo della sentinella: al tablet e alla pagina subito, non al giro dopo."""
@@ -383,6 +474,7 @@ class Campionatore(threading.Thread):
             dati["config"] = self.versione_config
             dati["sentinella"] = self._sentinella()
             dati["mouse_vero"] = self.mouse_vero
+            dati["portal"] = self._portal()
             with self.cond:
                 self.ultima = dati
                 self.cond.notify_all()
@@ -1636,6 +1728,13 @@ class Gestore(BaseHTTPRequestHandler):
                 raise ValueError("tasto multimediale sconosciuto")
             premi([VK[tasto]])
             return {"ok": True}
+        if tipo == "portal":
+            camp = self.server.campionatore
+            if not camp.portal:
+                raise ValueError("Portal Boost non disponibile")
+            stato = camp.portal.comanda(str(d.get("azione") or ""), d.get("profilo"))
+            camp.portal_cambiato()
+            return {"ok": True, "portal": stato}
         raise ValueError("azione sconosciuta")
 
     def aggiorna_config(self, d, livello):
@@ -2118,6 +2217,7 @@ def main():
     SENTINELLA.cambiato = camp.sentinella_cambiata
     SENTINELLA.su_stato = lambda st: stato_sentinella_a_jarvis(cfg, st)
     camp.sentinella = SENTINELLA
+    camp.portal = PortalBoost(cfg.get("portal_boost") or Path.home() / "Downloads" / "ps5-portal-relay")
     camp.start()
     threading.Thread(target=pulizia_sentinella, daemon=True, name="pulizia-sentinella").start()
     threading.Thread(target=guardia_sentinella, daemon=True, name="guardia-sentinella").start()
