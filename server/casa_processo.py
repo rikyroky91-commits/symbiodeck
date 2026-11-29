@@ -9,8 +9,8 @@ JSON per richiesta:
     entra: {"id": 3, "op": "testo", "args": {"seriale": "G0...", "comando": "spegni la tv"}}
     esce:  {"id": 3, "ok": true, "risultato": null}   oppure   {"id": 3, "ok": false, "errore": "Tipo: motivo"}
 
-Operazioni: verifica, accedi, ripristina, dispositivi, testo, chiudi. La password arriva solo per "accedi", dal tubo
-(mai dalla riga di comando) e non si scrive da nessuna parte. Lo stdout è riservato alle risposte: quello che la
+Operazioni: verifica, accedi, ripristina, dispositivi, testo, chiama (il resto: casa.METODI), chiudi. La password
+arriva solo per "accedi", dal tubo (mai dalla riga di comando) e non si scrive da nessuna parte. Lo stdout è riservato alle risposte: quello che la
 libreria stampasse finisce su stderr.
 """
 import asyncio
@@ -48,6 +48,11 @@ async def principale(cartella):
             if a["seriale"] not in echo:
                 raise LookupError("Echo non più in elenco: rileggo i dispositivi")
             return await alexa.testo(echo[a["seriale"]], a["comando"])
+        if op == "chiama":            # liste, sveglie, sensori, annunci, routine, musica (casa._Alexa.m_*)
+            seriale = a.get("seriale")
+            if seriale and seriale not in echo:
+                raise LookupError("Echo non più in elenco: rileggo i dispositivi")
+            return await alexa.chiama(a["metodo"], echo.get(seriale) if seriale else None, a.get("args"))
         if op == "chiudi":
             return await alexa.chiudi()
         raise ValueError(f"operazione sconosciuta: {op}")

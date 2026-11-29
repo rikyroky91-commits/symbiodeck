@@ -102,6 +102,9 @@ PREDEFINITE = {
     "memoria": True,               # ricorda fatti stabili tra una conversazione e l'altra (memoria.py)
     "ragionamento_locale": False,  # il modello locale ragiona prima di rispondere (più lento, vedi LEGGIMI)
     "claude_exe": "",
+    # Alexa collegata al pannello (server/casa.py, dal 2026-11-29)
+    "chiedi_ad_alexa": True,       # meteo, notizie, traffico, calendario e musica: risponde Alexa(+) dall'Echo, 0 token
+    "pausa_echo": True,            # mentre parli a Jarvis la musica degli Echo va in pausa, poi riparte
 }
 SCELTE = {
     "modello_voce": ["opus", "sonnet", "haiku"], "modello_compiti": ["opus", "sonnet", "haiku"],
@@ -294,6 +297,8 @@ class Jarvis:
         self.dettatura = False     # "detta": quello che dici si scrive nella finestra in primo piano, senza IA
         self.blocco_domande = threading.Lock()   # una conferma o domanda per volta
         self.meteo = {"t": 0, "testo": ""}
+        self.musica_echo = casa_voce.PausaMusica(lambda: token_pannello()[0], log,
+                                                 abilitata=lambda: bool(self.imp.get("pausa_echo", True)))
         self.visori = 0            # visori (Quest, web/xr.js) collegati al flusso di eventi
         self.visore_immersivo = False   # l'utente è dentro Jarvis XR (sessione immersiva): microfono del tablet spento
         self.foto_attese = {}      # id -> {"pronta": Event, "jpeg": bytes}: foto chieste a visore o tablet
@@ -339,6 +344,9 @@ class Jarvis:
             self.stato = stato
             self.evento(stato=stato)
             self._aggiorna_microfono()
+            musica = getattr(self, "musica_echo", None)
+            if musica is not None:
+                musica.attivo(stato not in ("riposo", "spento"))
 
     def istantanea(self):
         return {"stato": self.stato, "impostazioni": self.impostazioni_pubbliche(),
@@ -492,6 +500,32 @@ class Jarvis:
             self.di("Fatto." if ok else f"Alexa non l'ha fatto: {dettaglio}.")
             self._torna_libero()
         return ok, dettaglio
+
+    def alexa_locale(self, nome, args, dire=True):
+        """Il resto di Alexa senza modelli: (azione, argomenti) da casa_voce.capisci_altro. (ok, testo da dire)."""
+        log("alexa (locale):", nome, json.dumps(args, ensure_ascii=False)[:120])
+        self.evento(azione=f"Alexa: {nome}")
+        tablet = token_pannello()[0]
+        if nome in ("chiedi", "musica"):   # musica scelta da te: quella messa in pausa da Jarvis non riparte
+            self.musica_echo.dimentica()
+        if nome == "chiedi":     # la domanda va ad Alexa(+) com'è: risponde lei dall'Echo, Jarvis tace
+            ok, dettaglio = casa_voce.manda(args["comando"], tablet)
+            testo = "Te lo dice Alexa." if ok else f"Alexa non risponde: {dettaglio}."
+            if dire and not ok:
+                self.di(testo)
+            elif dire:
+                # niente seguito: Jarvis sentirebbe la risposta dell'Echo come una frase tua
+                self.conversazione = False
+                self.imposta_stato("riposo")
+                return ok, testo
+        else:
+            ok, dati = casa_voce.azione(nome, tablet, **args)
+            testo = casa_voce.racconta(nome, dati, args) if ok else f"Alexa: {dati}."
+            if dire:
+                self.di(testo)
+        if dire:
+            self._torna_libero()
+        return ok, testo
 
     def racconta_sentinella(self):
         r = api_pannello("/api/sentinella/riassunto", {})
@@ -1057,6 +1091,13 @@ class Jarvis:
         if comando:
             threading.Thread(target=self.comanda_casa, args=(comando,), daemon=True).start()
             return True
+        # il resto di Alexa (liste, sveglie, sensori, annunci, routine, musica, meteo e notizie): solo se è collegata
+        tablet = token_pannello()[0]
+        if casa_voce.pronta(tablet):
+            altro = casa_voce.capisci_altro(t, casa_voce.routine_note(tablet))
+            if altro and not (altro[0] == "chiedi" and not self.imp.get("chiedi_ad_alexa", True)):
+                threading.Thread(target=self.alexa_locale, args=altro, daemon=True).start()
+                return True
         if _PRIVATA_NO.match(t):
             if self.imp.get("privata"):
                 self.cambia({"privata": False})
@@ -2172,6 +2213,11 @@ class Gestore(BaseHTTPRequestHandler):
             if u.path == "/jarvis/interno/casa":     # strumento casa() della voce
                 ok, dettaglio = j.comanda_casa(str(d.get("comando", ""))[:200], dire=False)
                 return self.manda(200, {"ok": ok, "dettaglio": dettaglio})
+            if u.path == "/jarvis/interno/alexa":    # strumenti alexa_*() della voce
+                nome = str(d.get("azione", ""))
+                args = {k: v for k, v in (d.get("args") or {}).items() if isinstance(v, (str, int, float))}
+                ok, testo = j.alexa_locale(nome, args, dire=False)
+                return self.manda(200, {"ok": ok, "testo": testo})
             if u.path == "/jarvis/interno/ricorda":
                 fiducia = j.ricorda(str(d.get("fatto", ""))[:400])
                 return self.manda(200, {"fiducia": fiducia})

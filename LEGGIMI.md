@@ -114,6 +114,36 @@ soggiorno", "accendi la tv"): funziona con tutto quello che Alexa sa comandare e
   account Amazon vero: le chiamate alla libreria (`_Alexa` in `casa.py`) seguono la sua versione 13.x e sono da
   verificare al primo accesso.
 
+### Il resto di Alexa per Jarvis (2026-11-29, "aggiungi tutto")
+L'utente ha Alexa+. Il suo modello non è raggiungibile (nessuna API: i comandi scritti arrivano ad Alexa, ma la
+risposta la dice l'Echo e non torna come testo), quindi Alexa+ si usa come **aiutante gratis** e il resto come dati.
+- `casa.py`: `Casa.azione` / `POST /api/casa/azione {"azione": ...}` (tablet, Jarvis, impostazioni) con `lista`,
+  `aggiungi`, `spunta`, `liste` (liste della spesa, cose da fare e quelle create nell'app), `sveglie` (sveglie,
+  timer e promemoria accesi degli Echo), `sensori` (temperatura e luce degli Echo che li hanno), `storico`
+  (l'ultima richiesta a ogni Echo, con il nome se c'è un profilo vocale: dov'è l'utente), `annuncio` (testo detto
+  dagli Echo, uno o `"tutti"`), `routine` / `routine_elenco`, `musica` (pausa, riprendi, avanti, indietro, stop),
+  `pausa_musica` / `riprendi_musica`. Le funzioni della libreria sono `_Alexa.m_*` (elenco in `METODI`): girano
+  uguali nel processo a parte (`casa_processo.py`, operazione `chiama`). Routine con nomi da serrature o acquisti
+  (`VIETATI`) non partono; un pulsante del tablet o un passo può avviare una routine: `routine:Buonanotte`.
+- **Jarvis senza modelli** (`casa_voce.capisci_altro`, in `_comando_locale` solo se Alexa è collegata): "aggiungi il
+  latte alla lista della spesa", "togli il pane dalla lista della spesa", "cosa c'è nella lista della spesa", "a che
+  ora suona la sveglia", "che temperatura c'è in soggiorno" (non quelle del PC), "annuncia a tutti che è pronta la
+  cena", "avvia la routine buonanotte" o il nome esatto di una routine (nomi riletti ogni 10 minuti), "metti in pausa
+  la musica", "prossima canzone". Jarvis dice il risultato (`casa_voce.racconta`).
+- **Ad Alexa+** (`chiedi_ad_alexa` in `jarvis.json`, acceso): "che tempo fa", "le notizie", "il traffico", "che
+  impegni ho", "metti musica jazz" vanno ad Alexa così come sono e risponde lei dall'Echo scelto; Jarvis tace (0
+  token, prima passavano dalla voce di Claude). Se l'Echo è in un'altra stanza non si sente nulla: spegnerlo.
+- **Musica in pausa mentre parli a Jarvis** (`pausa_echo`, acceso): quando Jarvis esce dal riposo il pannello mette
+  in pausa gli Echo che suonano, e al ritorno in riposo riparte solo quella musica (`casa_voce.PausaMusica`, in un
+  thread: Jarvis non aspetta Amazon). Costa due richieste ad Amazon per conversazione.
+- **La voce di Jarvis** ha gli strumenti `chiedi_ad_alexa`, `alexa_lista`, `alexa_info` (sveglie, temperatura,
+  storico, routine), `alexa_annuncio`, `alexa_routine`, `alexa_musica` (`voce_mcp.py` → `/jarvis/interno/alexa`,
+  persona.md "Casa"). Gli annunci mai per la sentinella se non chiesto.
+- Provato con un Alexa finto (`tests/test_casa.py`, `tests/test_pannello_casa.py`: liste, sveglie, sensori,
+  annunci, routine e divieti, musica, frasi di Jarvis e quello che dice, la pausa della musica, il processo a
+  parte) e i nomi della libreria vera 17.2.3 (campi e funzioni esistono). **Non provato** con l'account vero: la
+  pausa usa `api._media_handler.media_states`, che non è pubblico e può cambiare.
+
 ## Scorciatoie a più passi (2026-11-29)
 Nel campo tasti di una scorciatoia si possono mettere più passi separati da `;` (fino a 16, pause fino a 15 s):
 `win+d; attendi 500; apri:Steam; alexa:spegni le luci; scrivi:ciao; enter`. `apri:` un'app della griglia per

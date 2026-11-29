@@ -63,6 +63,12 @@ def test_casa_dal_tablet_e_dalle_impostazioni():
         codice, c = _chiama(base, "/api/config", {"casa": [{"nome": "Soggiorno", "comando": "accendi le luci del soggiorno"}]})
         assert codice == 200 and c["casa"]["pulsanti"][0]["comando"] == "accendi le luci del soggiorno"
         assert _chiama(base, "/api/config", {"casa": [{"nome": "x", "comando": "sblocca la porta"}]})[0] == 400
+        # il resto di Alexa (dal 2026-11-29): liste, routine, musica dal tablet e da Jarvis
+        assert _chiama(base, "/api/casa/azione", {"azione": "aggiungi", "cosa": "latte"})[1]["aggiunto"] == "latte"
+        assert _chiama(base, "/api/casa/azione", {"azione": "lista"})[1]["elementi"] == ["pane", "latte"]
+        assert _chiama(base, "/api/casa/azione", {"azione": "routine", "nome": "apri il garage"})[0] == 400
+        assert _chiama(base, "/api/casa/azione", {"azione": "boh"})[0] == 400
+        assert _chiama(base, "/api/casa/azione", {"azione": "lista"}, token="sbagliato")[0] == 401
         codice, st = _chiama(base, "/api/casa")
         # "compra" non è mai arrivato ad Alexa: l'ultimo comando resta quello di prima
         assert codice == 200 and st["collegata"] and st["ultimo"]["comando"] == "accendi le luci" and st["ultimo"]["ok"]
