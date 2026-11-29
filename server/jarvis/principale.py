@@ -91,7 +91,8 @@ PREDEFINITE = {
     "consegna_app": True,          # ogni conversazione compare subito nell'app Claude (progetto pc-panel)
     "cartella_lavoro": "",         # dove lavora Claude Code (vuoto: la cartella pc-panel)
     "aggiornamenti": True,         # mentre l'esecutore lavora in silenzio, ogni tanto dice a che punto è
-    "aggiornamenti_ogni": 30,      # secondi di silenzio prima di un aggiornamento
+    "aggiornamenti_primo": 8,      # secondi dopo la prima risposta della voce ("Ci guardo") per il primo aggiornamento
+    "aggiornamenti_ogni": 20,      # secondi tra un aggiornamento e l'altro (solo se l'esecutore ha fatto qualcosa)
     "privata": False,              # modalità privata: tutto resta sul PC (cervello, voce, memoria), mai Claude
     "conferma_alta": "tocco",      # azioni ad alto rischio: tocco (solo dal tablet) | voce
     "avvisi_temperatura": True,    # avvisa a voce se processore o scheda video scaldano troppo
@@ -183,17 +184,59 @@ def domanda_completa(testo):
     return len(parole) >= 2 and parole[-1] not in _SOSPESE
 
 
-SCELTA_MODELLI = ("2026-11-29", {"modello_voce": "haiku", "effort_compiti": "medium"})
+# ritocchi da applicare una volta anche a un jarvis.json già salvato (che ha i valori di prima), in ordine
+RITOCCHI = [("2026-11-29", {"modello_voce": "haiku", "effort_compiti": "medium"}),
+            ("2026-11-29b", {"aggiornamenti_ogni": 20})]
 
 
 def aggiorna_modelli(imp):
-    """Applica una volta la scelta di modelli nuova anche a un jarvis.json già salvato (che ha i valori di prima).
-    Dopo, quello che cambi dal pannello resta. True se ha cambiato qualcosa."""
-    data, valori = SCELTA_MODELLI
-    if imp.get("modelli_scelti") == data:
-        return False
-    imp.update(valori, modelli_scelti=data)
-    return True
+    """Applica i ritocchi non ancora applicati. Dopo, quello che cambi dal pannello resta. True se ha cambiato
+    qualcosa."""
+    date = [d for d, _v in RITOCCHI]
+    fatto = imp.get("modelli_scelti") or ""
+    da_fare = RITOCCHI[date.index(fatto) + 1:] if fatto in date else RITOCCHI
+    for data, valori in da_fare:
+        imp.update(valori, modelli_scelti=data)
+    return bool(da_fare)
+
+
+def frase_dall_azione(azione, detti=()):
+    """L'aggiornamento composto sul PC dall'ultima azione dell'esecutore (trame.descrivi_azione): subito, senza
+    modelli. Le descrizioni dei comandi le scrive Claude, spesso in inglese: non si leggono."""
+    a = azione or ""
+    nome = a.split(" ", 1)[1].strip() if " " in a else ""
+    if a.startswith("Eseguo"):
+        frase = "Sto lanciando un comando sul PC."
+    elif a.startswith("Leggo una pagina"):
+        frase = "Sto leggendo una pagina web."
+    elif a.startswith("Cerco in rete"):
+        frase = "Sto cercando in rete."
+    elif a.startswith("Leggo"):
+        frase = f"Sto leggendo {nome}." if 0 < len(nome) <= 30 else "Sto leggendo un file."
+    elif a.startswith("Scrivo"):
+        frase = f"Sto scrivendo {nome}." if 0 < len(nome) <= 30 else "Sto scrivendo un file."
+    elif a.startswith("Modifico"):
+        frase = f"Sto modificando {nome}." if 0 < len(nome) <= 30 else "Sto modificando un file."
+    elif a.startswith("Cerco"):
+        frase = "Sto cercando tra i file."
+    elif a.startswith("Uso schermo"):
+        frase = "Sto guardando lo schermo." if "screenshot" in a or "controlli" in a else "Sto usando mouse e tastiera."
+    elif "chrome" in a.lower():
+        frase = "Sto lavorando nel browser."
+    elif a.startswith("Uso visore"):
+        frase = "Sto preparando il visore."
+    elif a:
+        frase = "Ci sto lavorando."
+    else:
+        frase = "Ci sto ancora ragionando."
+    if frase in detti:
+        frase = {"Ci sto ancora ragionando.": "Sto ancora pensando a come farlo.",
+                 "Ci sto lavorando.": "Sono ancora al lavoro."}.get(frase, "Ancora un attimo: " + frase[0].lower() + frase[1:])
+    return frase
+
+
+class Aggiornamento(str):
+    """Una frase "a che punto sono": se quando tocca a lei il lavoro è già finito, non si dice più."""
 
 
 def carica_impostazioni():
@@ -1266,55 +1309,62 @@ class Jarvis:
 
     # ------------------------------------------------------------ aggiornamenti durante il lavoro
     def ciclo_aggiornamenti(self):
-        """Se l'esecutore lavora e Jarvis tace da un po', una frase su a che punto è (scritta da Haiku, veloce)."""
+        """Mentre l'esecutore lavora, una frase su cosa sta facendo ADESSO. Prima arrivava dopo 30 s di silenzio e
+        Haiku (un processo claude da avviare) la scriveva in qualche secondo: per i lavori normali usciva a lavoro
+        finito e parlava di cose già fatte (2026-11-29). Ora: la prima dopo `aggiornamenti_primo` secondi, poi ogni
+        `aggiornamenti_ogni` ma solo se c'è un'azione nuova; la frase la fa il worker se è acceso (al massimo 4 s),
+        se no si compone subito dall'ultima azione. Zero token Claude. E se quando tocca a lei il lavoro è finito,
+        non si dice (Aggiornamento in ciclo_voce)."""
+        self._agg_turno, self._agg_ultimo = None, 0.0
         while True:
-            time.sleep(1)
+            time.sleep(0.5)
             lavora = self.claude.occupato or self.claude.lavora_in_sottofondo()
             if not self.imp.get("aggiornamenti") or not lavora or self.stato not in ("lavoro", "riposo", "seguito"):
                 continue
             if self.uscita.parla or not self.da_dire.empty() or self.conferma:
                 continue
-            ogni = max(15, int(self.imp.get("aggiornamenti_ogni", 30)))
-            if time.time() - self.fine_parlato < ogni:
+            if self._agg_turno != self.inizio_turno:          # richiesta nuova: si ricomincia
+                self._agg_turno, self._agg_ultimo = self.inizio_turno, 0.0
+            primo = max(3, int(self.imp.get("aggiornamenti_primo", 8)))
+            ogni = max(8, int(self.imp.get("aggiornamenti_ogni", 20)))
+            ora = time.time()
+            if ora - self.fine_parlato < (ogni if self._agg_ultimo else primo):
                 continue
-            frase = self._frase_aggiornamento()
-            # nel frattempo può aver finito: allora l'aggiornamento non serve più
+            nuove = self._azioni_lavoro(dopo=self._agg_ultimo or self.inizio_turno - 1)
+            if not nuove and ora - max(self._agg_ultimo, self.inizio_turno) < 45:
+                continue                                       # niente di nuovo da dire: si aspetta
+            frase = self._frase_aggiornamento(nuove)
             ancora = self.claude.occupato or self.claude.lavora_in_sottofondo()
             if frase and ancora and self.stato in ("lavoro", "riposo", "seguito") and not self.uscita.parla:
                 self.detti.append(frase)
                 log("aggiornamento:", frase)
                 self.evento(jarvis=frase, sottofondo=self.claude.lavora_in_sottofondo())
-                self.da_dire.put(frase)
+                self.da_dire.put(Aggiornamento(frase))
                 self.da_dire.put(None)  # fine dell'aggiornamento: lo stato torna libero
+            self._agg_ultimo = time.time()
             self.fine_parlato = time.time()
 
-    def _frase_aggiornamento(self):
-        recenti = ([d for t, d in self.claude.progressi if t > self.fine_parlato - 5][-3:]
-                   + self.claude.ultime_azioni_esecutore(self.fine_parlato - 5))
-        recenti = recenti or [d for t, d in self.azioni if t > self.fine_parlato - 5][-8:] \
-            or [d for _t, d in self.azioni][-3:]
-        minuti = (time.time() - (self.azioni[0][0] if self.azioni else self.fine_parlato)) / 60
-        lavoro = getattr(self.claude, "richiesta_lavoro", "") or self.richiesta
-        richiesta = (f"Il compito: {lavoro[:400]}\n"
-                     f"Ci stai lavorando da {minuti:.0f} minuti. Le ultime cose che hai fatto: "
-                     f"{'; '.join(recenti) or 'stai ancora ragionando, nessuna azione nuova'}.\n"
-                     f"Aggiornamenti già detti: {' | '.join(self.detti[-3:]) or 'nessuno'}.")
-        sistema = ("Sei Jarvis, l'assistente vocale del PC. Scrivi UNA frase parlata in italiano, in prima persona "
-                   "(\"sto...\", \"ho trovato...\"), massimo 20 parole, dando del tu all'utente, tono naturale e un po' "
-                   "ironico, che dica a che punto sei. Non ripetere gli aggiornamenti già detti, non dire che hai "
-                   "quasi finito, niente nomi di comandi o file lunghi. Solo la frase.")
-        # 1) il modello locale, se è già acceso (worker o emergenza): zero token Claude
-        if llm_locale.attivo():
-            frase = llm_locale.frase(sistema, richiesta)
-            if frase and 3 < len(frase) < 220:
+    def _azioni_lavoro(self, dopo):
+        """Le azioni dell'esecutore dopo `dopo` (senza il passaggio del compito, che non è lavoro)."""
+        return [d for t, d in self.azioni if t > dopo and not d.startswith("Passo all'esecutore")]
+
+    def _frase_aggiornamento(self, nuove=()):
+        nuove = list(nuove)
+        if llm_locale.attivo(attesa=0.5):    # il worker, se è già acceso: frase più naturale, zero token
+            lavoro = getattr(self.claude, "richiesta_lavoro", "") or self.richiesta
+            minuti = (time.time() - self.inizio_turno) / 60
+            sotto = self.claude.ultime_azioni_esecutore(self.inizio_turno)[-3:]
+            richiesta = (f"Il compito: {lavoro[:300]}\nCi lavori da {minuti:.1f} minuti. Cosa stai facendo adesso: "
+                         f"{'; '.join((nuove + sotto)[-3:]) or 'stai ancora ragionando'}.\n"
+                         f"Aggiornamenti già detti: {' | '.join(self.detti[-3:]) or 'nessuno'}.")
+            sistema = ("Sei Jarvis, l'assistente vocale del PC. Scrivi UNA frase parlata in italiano, al presente e "
+                       "in prima persona (\"sto...\"), massimo 14 parole, dando del tu all'utente, tono naturale, su "
+                       "cosa stai facendo adesso. Non ripetere gli aggiornamenti già detti, non dire che hai quasi "
+                       "finito, niente nomi di comandi o percorsi. Solo la frase.")
+            frase = llm_locale.frase(sistema, richiesta, max_token=50, attesa=4)
+            if frase and 3 < len(frase) < 160:
                 return frase
-        # 2) Haiku con il prompt minimo: ~900 token invece dei ~18.000 del prompt completo di Claude Code
-        uscita = self._haiku(sistema, richiesta, 20)
-        frase = uscita.strip().strip('"').splitlines()[0] if uscita and uscita.strip() else ""
-        if 3 < len(frase) < 220:
-            return frase
-        ultima = recenti[-1][0].lower() + recenti[-1][1:] if recenti else ""
-        return f"Ci sto ancora lavorando{': ' + ultima if ultima else ''}."
+        return frase_dall_azione(nuove[-1] if nuove else "", self.detti)
 
     def _haiku(self, sistema, richiesta, attesa=30):
         """Una risposta da Haiku senza strumenti né contesto di Claude Code (pochi token). None se non va."""
@@ -1492,6 +1542,9 @@ class Jarvis:
                 continue
             if self.uscita.interrotta.is_set():
                 continue  # frase vecchia di prima dell'interruzione
+            if isinstance(voce[0], Aggiornamento) and not (self.claude.occupato or self.claude.lavora_in_sottofondo()):
+                log("aggiornamento non detto: il lavoro è già finito")
+                continue
             if self.solo_remoto:
                 log("detto (solo al telefono/orologio):", voce[0])
                 continue   # la risposta l'ha già letta il telefono o l'orologio

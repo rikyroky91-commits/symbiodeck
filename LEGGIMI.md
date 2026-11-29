@@ -741,7 +741,14 @@ dettatura o tocco sul pannello) torna da solo al pannello principale.
     consuma meno. L'esecutore resta Opus perché con schermo, finestre e browser sbaglia meno, e un lavoro rifatto è la
     strada più lenta e più cara; il ragionamento medio fa pensare meno ogni passo. Se la voce sbaglia a capire quando
     affidare un lavoro o racconta male gli esiti: `modello_voce` di nuovo su `sonnet` dal pannello.
-  Provato: `tests/test_jarvis_velocita.py` (12 test). **Non provato dal vivo**: da misurare nel registro i tempi di
+  - **Aggiornamenti al momento giusto** (segnalato: "avvengono praticamente a lavoro compiuto e perdono il senso").
+    Prima: dopo 30 s di silenzio, scritti da Haiku avviando ogni volta un `claude -p` (qualche secondo in più), su
+    azioni già vecchie. Ora il primo arriva 8 s dopo la frase della voce (`aggiornamenti_primo`), poi ogni 20 s
+    (`aggiornamenti_ogni`, portato da 30 a 20 anche nel `jarvis.json` esistente) ma solo se l'esecutore ha fatto
+    qualcosa di nuovo; la frase la scrive il worker se è acceso (al massimo 4 s), se no si compone subito sul PC
+    dall'ultima azione ("Sto guardando lo schermo."). Niente più Haiku: zero token. Se quando tocca a lui il lavoro è
+    già finito, l'aggiornamento non si dice.
+  Provato: `tests/test_jarvis_velocita.py` (15 test). **Non provato dal vivo**: da misurare nel registro i tempi di
   "capito (… anticipato)", "frase chiusa prima" ed "esito detto direttamente".
 - **Token: voce e esecutore in due processi** (2026-11-23, `server/jarvis/cervello.py`). Misurato: con un solo
   Claude Code ogni turno della voce si portava dietro ~44.600 token di istruzioni (strumenti, skill, plugin) che la
