@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 from test_jarvis_parola import SILENZIO, VOCE, _avvia, _blocco, _jarvis, _manda  # noqa: E402
 from jarvis.cervello import Cervello  # noqa: E402
 from jarvis.esecutore import Esecutore  # noqa: E402
-from jarvis.principale import Jarvis, domanda_completa  # noqa: E402
+from jarvis.principale import PREDEFINITE, Jarvis, aggiorna_modelli, domanda_completa  # noqa: E402
 
 
 def _ascolto(trascrivi, pausa=1.4, rapida=0.8):
@@ -195,6 +195,15 @@ def test_prepara_avvia_senza_mandare_niente():
             assert e.prepara() and e.proc is p              # già pronto: non riparte
             e.chiedi("ciao")
             assert e.proc is p and b"ciao" in p.stdin.getvalue()
+
+
+def test_modelli_nuovi_una_volta_sola():
+    vecchio = dict(PREDEFINITE, modello_voce="sonnet", effort_compiti="high", modelli_scelti="")
+    assert aggiorna_modelli(vecchio)
+    assert vecchio["modello_voce"] == "haiku" and vecchio["effort_compiti"] == "medium"
+    assert vecchio["modello_compiti"] == "opus" and vecchio["effort_voce"] == "low"
+    vecchio["modello_voce"] = "sonnet"         # poi l'utente lo cambia dal pannello: resta
+    assert not aggiorna_modelli(vecchio) and vecchio["modello_voce"] == "sonnet"
 
 
 if __name__ == "__main__":

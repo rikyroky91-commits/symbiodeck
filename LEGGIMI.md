@@ -736,7 +736,12 @@ dettatura o tocco sul pannello) torna da solo al pannello principale.
     la cache scaduta dopo 5 minuti ogni turno rimandava tutto: più lento e più caro). Dopo 20 minuti senza turni, a
     riposo e senza lavori in corso, riparte con un riassunto di 4 frasi scritto dal worker se è acceso (zero token),
     se no gli ultimi scambi accorciati. Ricarica anche la memoria nel prompt.
-  Provato: `tests/test_jarvis_velocita.py` (11 test). **Non provato dal vivo**: da misurare nel registro i tempi di
+  - **Modelli** (applicati una volta anche al `jarvis.json` esistente, `modelli_scelti`): voce **Haiku** (prima
+    Sonnet), esecutore **Opus con ragionamento medio** (prima alto). La voce parla e smista: Haiku risponde prima e
+    consuma meno. L'esecutore resta Opus perché con schermo, finestre e browser sbaglia meno, e un lavoro rifatto è la
+    strada più lenta e più cara; il ragionamento medio fa pensare meno ogni passo. Se la voce sbaglia a capire quando
+    affidare un lavoro o racconta male gli esiti: `modello_voce` di nuovo su `sonnet` dal pannello.
+  Provato: `tests/test_jarvis_velocita.py` (12 test). **Non provato dal vivo**: da misurare nel registro i tempi di
   "capito (… anticipato)", "frase chiusa prima" ed "esito detto direttamente".
 - **Token: voce e esecutore in due processi** (2026-11-23, `server/jarvis/cervello.py`). Misurato: con un solo
   Claude Code ogni turno della voce si portava dietro ~44.600 token di istruzioni (strumenti, skill, plugin) che la

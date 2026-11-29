@@ -46,10 +46,14 @@ PORTA = 47802
 
 PREDEFINITE = {
     "attivo": True,
-    "modello_voce": "sonnet",      # chi parla: risponde subito (opus | sonnet | haiku)
+    # la voce parla e smista (i lavori veri li fa l'esecutore): Haiku risponde prima e consuma meno. L'esecutore resta
+    # Opus, che sbaglia meno con schermo, finestre e browser (un lavoro rifatto è la cosa più lenta e più cara), con
+    # ragionamento medio: ogni passo pensa meno, e un compito ne fa molti (2026-11-29)
+    "modello_voce": "haiku",       # chi parla: risponde subito (opus | sonnet | haiku)
     "effort_voce": "low",          # low | medium | high | xhigh | max
     "modello_compiti": "opus",     # l'esecutore dei compiti veri (sotto-agente): come Claude Code nell'app
-    "effort_compiti": "high",
+    "effort_compiti": "medium",
+    "modelli_scelti": "",          # data dell'ultima scelta di modelli applicata a un jarvis.json già esistente
     "chrome": True,                # Claude in Chrome (--chrome): navigare e usare siti nel Chrome dell'utente
     "microfono": "tablet",         # tablet | pc
     "microfono_pc": "",
@@ -179,6 +183,19 @@ def domanda_completa(testo):
     return len(parole) >= 2 and parole[-1] not in _SOSPESE
 
 
+SCELTA_MODELLI = ("2026-11-29", {"modello_voce": "haiku", "effort_compiti": "medium"})
+
+
+def aggiorna_modelli(imp):
+    """Applica una volta la scelta di modelli nuova anche a un jarvis.json già salvato (che ha i valori di prima).
+    Dopo, quello che cambi dal pannello resta. True se ha cambiato qualcosa."""
+    data, valori = SCELTA_MODELLI
+    if imp.get("modelli_scelti") == data:
+        return False
+    imp.update(valori, modelli_scelti=data)
+    return True
+
+
 def carica_impostazioni():
     imp = dict(PREDEFINITE)
     try:
@@ -204,7 +221,7 @@ class Jarvis:
     def __init__(self):
         DATI.mkdir(exist_ok=True)
         self.imp = carica_impostazioni()
-        if not CONFIG.exists():
+        if aggiorna_modelli(self.imp) or not CONFIG.exists():
             salva_impostazioni(self.imp)
         self.chiave_interna = secrets.token_urlsafe(18)
         self.stato = "riposo" if self.imp["attivo"] else "spento"
