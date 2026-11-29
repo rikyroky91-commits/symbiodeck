@@ -15,7 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 from test_jarvis_parola import SILENZIO, VOCE, _avvia, _blocco, _jarvis, _manda  # noqa: E402
 from jarvis.cervello import Cervello  # noqa: E402
 from jarvis.esecutore import Esecutore  # noqa: E402
-from jarvis.principale import PREDEFINITE, Jarvis, aggiorna_modelli, domanda_completa  # noqa: E402
+from jarvis import principale  # noqa: E402
+from jarvis.principale import (PREDEFINITE, Aggiornamento, Jarvis, aggiorna_modelli,  # noqa: E402
+                               domanda_completa, frase_dall_azione)
 
 
 def _ascolto(trascrivi, pausa=1.4, rapida=0.8):
@@ -198,12 +200,79 @@ def test_prepara_avvia_senza_mandare_niente():
 
 
 def test_modelli_nuovi_una_volta_sola():
-    vecchio = dict(PREDEFINITE, modello_voce="sonnet", effort_compiti="high", modelli_scelti="")
+    vecchio = dict(PREDEFINITE, modello_voce="sonnet", effort_compiti="high", aggiornamenti_ogni=30, modelli_scelti="")
     assert aggiorna_modelli(vecchio)
     assert vecchio["modello_voce"] == "haiku" and vecchio["effort_compiti"] == "medium"
     assert vecchio["modello_compiti"] == "opus" and vecchio["effort_voce"] == "low"
+    assert vecchio["aggiornamenti_ogni"] == 20
     vecchio["modello_voce"] = "sonnet"         # poi l'utente lo cambia dal pannello: resta
     assert not aggiorna_modelli(vecchio) and vecchio["modello_voce"] == "sonnet"
+    a_meta = dict(PREDEFINITE, aggiornamenti_ogni=30, modello_voce="sonnet", modelli_scelti="2026-11-29")
+    assert aggiorna_modelli(a_meta) and a_meta["aggiornamenti_ogni"] == 20 and a_meta["modello_voce"] == "sonnet"
+
+
+def test_frase_dall_azione():
+    assert frase_dall_azione("Eseguo: Check free disk space") == "Sto lanciando un comando sul PC."   # niente inglese
+    assert frase_dall_azione("Leggo config.json") == "Sto leggendo config.json."
+    assert frase_dall_azione("Uso schermo: screenshot") == "Sto guardando lo schermo."
+    assert frase_dall_azione("Uso schermo: clic") == "Sto usando mouse e tastiera."
+    assert frase_dall_azione("Uso claude-in-chrome: navigate") == "Sto lavorando nel browser."
+    assert frase_dall_azione("") == "Ci sto ancora ragionando."
+    assert frase_dall_azione("Cerco in rete: x", ["Sto cercando in rete."]) != "Sto cercando in rete."
+
+
+class _Lavoro:
+    def __init__(self):
+        self.occupato = False
+        self.richiesta_lavoro = "libera spazio sul disco"
+
+    def lavora_in_sottofondo(self):
+        return self.occupato
+
+    def ultime_azioni_esecutore(self, dopo=0.0, quante=8):
+        return []
+
+
+def _jarvis_aggiornamenti():
+    import queue
+    j = Jarvis.__new__(Jarvis)
+    j.imp = dict(PREDEFINITE, aggiornamenti_primo=1, aggiornamenti_ogni=8)
+    j.claude, j.stato, j.conferma, j.richiesta = _Lavoro(), "lavoro", None, "libera spazio"
+    j.uscita = types.SimpleNamespace(parla=False)
+    j.da_dire, j.detti, j.azioni, j.eventi = queue.Queue(), [], [], []
+    j.evento = lambda **d: j.eventi.append(d)
+    j.inizio_turno = j.fine_parlato = time.time()
+    return j
+
+
+def test_aggiornamento_presto_e_su_quello_che_fa_adesso():
+    from unittest import mock
+    j = _jarvis_aggiornamenti()
+    j.claude.occupato = True
+    with mock.patch.object(principale.llm_locale, "attivo", lambda attesa=1.5: False):
+        threading.Thread(target=j.ciclo_aggiornamenti, daemon=True).start()
+        time.sleep(1.8)
+        assert j.da_dire.empty()               # nessuna azione ancora: niente "sto ragionando" subito
+        j.azioni.append((time.time(), "Uso schermo: screenshot"))
+        f = j.da_dire.get(timeout=1.5)
+    assert isinstance(f, Aggiornamento) and f == "Sto guardando lo schermo."
+
+
+def test_aggiornamento_scaduto_non_si_dice():
+    import queue
+    j = _jarvis_aggiornamenti()
+    j.gen_voce, j.solo_remoto = 0, False
+    j.pronte = queue.Queue()
+    j.uscita = types.SimpleNamespace(parla=False, interrotta=threading.Event(), riproduci=lambda pcm: detti.append(pcm))
+    detti = []
+    j.imposta_stato = lambda s: None
+    j._sintetizza = lambda f: f.encode()
+    j.claude.occupato = False                  # il lavoro è finito mentre l'aggiornamento era in coda
+    j.da_dire.put(Aggiornamento("Sto leggendo un file."))
+    j.da_dire.put("Fatto: 212 giga liberi.")
+    threading.Thread(target=j.ciclo_voce, daemon=True).start()
+    time.sleep(0.5)
+    assert detti == [b"Fatto: 212 giga liberi."]
 
 
 if __name__ == "__main__":
