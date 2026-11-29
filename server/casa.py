@@ -18,10 +18,19 @@ import asyncio
 import inspect
 import json
 import os
+import queue
 import re
+import shutil
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
+
+QUI = Path(__file__).resolve().parent
+SENZA_FINESTRA = 0x08000000 if os.name == "nt" else 0   # CREATE_NO_WINDOW
+LIBRERIE = QUI / "casa-librerie"   # aioamazondevices per l'altro Python (fuori da git): vedi python_esterno
+INSTALLA = r"py -3.12 -m pip install --upgrade --target server\casa-librerie -r requirements-casa.txt"
 
 VIETATI = re.compile(r"\b(?:compr\w*|acquist\w*|ordin[ai]\w*|riordin\w*|pag[ah]\w*|carrello|abbonament\w*|"
                      r"sblocc\w*|serratur\w*|apri\w*\s+(?:la |il |lo )?(?:porta|portone|cancell\w*|garage|basculante)|"
@@ -117,6 +126,142 @@ class _Alexa:
         self.api = None
 
 
+def _libreria_qui():
+    try:
+        import aioamazondevices  # noqa: F401
+        import aiohttp  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+_esterno = {"exe": None, "alle": 0.0}
+
+
+def _ambiente():
+    """L'ambiente per l'altro Python: senza le variabili del Python del pannello. Quello dello Store imposta
+    PYTHONUSERBASE sulla sua cartella, e il 3.12 non troverebbe più le sue librerie installate con --user."""
+    return {k: v for k, v in os.environ.items() if k not in ("PYTHONUSERBASE", "PYTHONHOME", "PYTHONPATH")}
+
+
+def python_esterno():
+    """Un Python ≥3.12 con aioamazondevices, se quello del pannello è più vecchio (la libreria dalla 0.8 vuole il
+    3.12). Il percorso dell'eseguibile, o None. Trovato una volta; se non c'è si riprova ogni 10 minuti."""
+    if _esterno["exe"] and os.path.exists(_esterno["exe"]):
+        return _esterno["exe"]
+    if time.time() - _esterno["alle"] < 600:
+        return None
+    _esterno["alle"] = time.time()
+    # le librerie in server/casa-librerie e non con --user: il Python dello Store virtualizza AppData\Roaming per
+    # i processi che avvia, e il 3.12 non vedrebbe le sue librerie "--user" (provato il 2026-11-29)
+    prova = f"import sys; sys.path.insert(0, {str(LIBRERIE)!r}); import aioamazondevices, aiohttp; print(sys.executable)"
+    candidati = []
+    if shutil.which("py"):
+        candidati += [["py", f"-3.{m}"] for m in range(16, 11, -1)]
+    candidati += [[n] for n in (f"python3.{m}" for m in range(16, 11, -1)) if shutil.which(n)]
+    for c in candidati:
+        try:
+            r = subprocess.run(c + ["-c", prova], capture_output=True, text=True, timeout=30, env=_ambiente(),
+                               creationflags=SENZA_FINESTRA)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        exe = r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else ""
+        if exe and os.path.exists(exe):
+            _esterno["exe"] = exe
+            return exe
+    return None
+
+
+class _AlexaEsterna:
+    """Come _Alexa, ma la libreria gira in server/casa_processo.py sotto un altro Python (vedi python_esterno).
+    Gli Echo restano oggetti di là: qui un Echo è il suo seriale. Se il processo cade si riavvia alla richiesta
+    dopo; Casa intanto riprova da capo (ripristino della chiave e rilettura degli Echo) come con una chiave scaduta."""
+
+    def __init__(self, cartella, eseguibile):
+        self.cartella, self.eseguibile = Path(cartella), eseguibile
+        self._proc = None
+        self._risposte = None
+        self._n = 0
+        self._blocco = threading.Lock()
+
+    def _avvia(self):
+        if self._proc is not None and self._proc.poll() is None:
+            return
+        errori = open(self.cartella / "casa-processo.log", "ab")
+        self._proc = subprocess.Popen([self.eseguibile, str(QUI / "casa_processo.py"), str(self.cartella)],
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errori,
+                                      env=_ambiente(), creationflags=SENZA_FINESTRA)
+        errori.close()
+        risposte = self._risposte = queue.Queue()
+        uscita = self._proc.stdout
+
+        def leggi():
+            for riga in uscita:
+                try:
+                    risposte.put(json.loads(riga))
+                except ValueError:
+                    pass
+            risposte.put(None)
+        threading.Thread(target=leggi, name="casa-processo", daemon=True).start()
+
+    def _chiama(self, op, args=None, attesa=45):
+        with self._blocco:
+            self._avvia()
+            self._n += 1
+            n = self._n
+            try:
+                self._proc.stdin.write((json.dumps({"id": n, "op": op, "args": args or {}}) + "\n").encode())
+                self._proc.stdin.flush()
+            except OSError:
+                self._ferma()
+                raise ConnectionError("il processo di Alexa si è chiuso") from None
+            fine = time.time() + attesa
+            while True:
+                try:
+                    r = self._risposte.get(timeout=max(0.1, fine - time.time()))
+                except queue.Empty:
+                    self._ferma()
+                    raise TimeoutError(f"Alexa non ha risposto in {attesa} s") from None
+                if r is None:
+                    self._ferma()
+                    raise ConnectionError("il processo di Alexa si è chiuso")
+                if r.get("id") == n:
+                    break
+            if not r.get("ok"):
+                raise RuntimeError(r.get("errore") or "errore sconosciuto")
+            return r.get("risultato")
+
+    def _ferma(self):
+        if self._proc is not None:
+            try:
+                self._proc.kill()
+            except OSError:
+                pass
+        self._proc = None
+
+    async def accedi(self, email, password, otp):
+        return await asyncio.to_thread(self._chiama, "accedi",
+                                       {"email": email, "password": password, "otp": otp}, 85)
+
+    async def ripristina(self, email, login_data):
+        await asyncio.to_thread(self._chiama, "ripristina", {"email": email, "login_data": login_data})
+
+    async def dispositivi(self):
+        return [(s, nome, s) for s, nome in await asyncio.to_thread(self._chiama, "dispositivi")]
+
+    async def testo(self, seriale, comando):
+        await asyncio.to_thread(self._chiama, "testo", {"seriale": seriale, "comando": comando})
+
+    async def chiudi(self):
+        if self._proc is not None and self._proc.poll() is None:
+            try:
+                await asyncio.to_thread(self._chiama, "chiudi", None, 10)
+            except Exception:
+                pass
+        with self._blocco:
+            self._ferma()
+
+
 class Casa:
     """Stato e comandi di Alexa per il pannello (server/pannello.py) e per Jarvis (via /api/casa)."""
 
@@ -124,7 +269,8 @@ class Casa:
         self.cartella = Path(cartella)
         self.file = self.cartella / "casa-login.json"
         self.log = log
-        self._alexa = alexa or _Alexa(self.cartella)
+        self._dato = alexa           # le prove passano un finto; altrimenti si sceglie al primo uso (_alexa)
+        self._scelta = None
         self._loop = None
         self._blocco = threading.Lock()
         self._pronta = False         # login ripristinato in questa sessione del server
@@ -134,14 +280,23 @@ class Casa:
         self.ultimo = None           # {"comando", "ora", "ok"}
 
     # ------------------------------------------------------------ libreria e ciclo asyncio
-    @staticmethod
-    def installata():
-        try:
-            import aioamazondevices  # noqa: F401
-            import aiohttp  # noqa: F401
-            return True
-        except ImportError:
-            return False
+    def installata(self):
+        """La libreria c'è: in questo Python o in un Python ≥3.12 a parte (python_esterno)."""
+        return self._dato is not None or _libreria_qui() or bool(python_esterno())
+
+    @property
+    def _alexa(self):
+        if self._dato is not None:
+            return self._dato
+        if self._scelta is None:
+            if _libreria_qui():
+                self._scelta = _Alexa(self.cartella)
+            elif python_esterno():
+                self.log("casa: Alexa con", python_esterno(), "(la libreria vuole Python 3.12 o più nuovo)")
+                self._scelta = _AlexaEsterna(self.cartella, python_esterno())
+            else:
+                return _Alexa(self.cartella)   # non installata: installata() lo dice prima di arrivare qui
+        return self._scelta
 
     def _esegui(self, coro, attesa=45):
         if self._loop is None:
@@ -172,7 +327,7 @@ class Casa:
         if not re.fullmatch(r"\d{6}", otp):
             raise ValueError("serve il codice di 6 cifre della verifica in due passaggi di Amazon")
         if not self.installata():
-            raise ValueError("manca la libreria: python -m pip install --user -r requirements-casa.txt")
+            raise ValueError(f"manca la libreria: {INSTALLA}")
         with self._blocco:
             try:
                 login_data = self._esegui(self._alexa.accedi(email, str(password), otp), 90)
@@ -207,7 +362,7 @@ class Casa:
     def _assicura(self):
         """Login ripristinato e Echo letti (ogni 10 minuti al massimo). ValueError con il motivo se non si può."""
         if not self.installata():
-            raise ValueError("Casa non installata: sul PC python -m pip install --user -r requirements-casa.txt")
+            raise ValueError(f"Casa non installata: sul PC {INSTALLA}")
         dati = self._leggi()
         if not dati.get("login_data"):
             raise ValueError("Alexa non è collegata: impostazioni del pannello sul PC, sezione Casa")

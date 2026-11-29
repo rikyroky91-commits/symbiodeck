@@ -40,8 +40,23 @@ if ($jarvis -match '^[sSyY]') {
 # 2c. Casa (facoltativo): luci e TV di Alexa dal pannello e da Jarvis
 $casa = Read-Host "Comandare luci e TV di Alexa dal tablet e da Jarvis? Poche librerie, l'accesso ad Alexa si fa poi nelle impostazioni. [s/N]"
 if ($casa -match '^[sSyY]') {
-    & python.exe -m pip install --user --quiet --disable-pip-version-check -r (Join-Path $qui "requirements-casa.txt")
-    Write-Host "      Casa installata: collega Alexa dalle impostazioni del pannello, sezione Casa."
+    # aioamazondevices vuole Python 3.12 o piu' nuovo: se python.exe e' piu' vecchio si usa un altro Python (py -3.1x),
+    # che casa.py avvia a parte (server\casa_processo.py). Il pannello e Jarvis restano sul loro Python.
+    & python.exe -c "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)"
+    if ($LASTEXITCODE -eq 0) { $pyCasa = @("python.exe") } else {
+        $pyCasa = $null
+        foreach ($m in 16..12) {
+            & py "-3.$m" -c "pass" 2>$null
+            if ($LASTEXITCODE -eq 0) { $pyCasa = @("py", "-3.$m"); break }
+        }
+    }
+    if ($pyCasa) {
+        $exe, $resto = $pyCasa
+        & $exe @resto -m pip install --user --quiet --disable-pip-version-check -r (Join-Path $qui "requirements-casa.txt")
+        Write-Host "      Casa installata ($($pyCasa -join ' ')): collega Alexa dalle impostazioni del pannello, sezione Casa."
+    } else {
+        Write-Host "      Casa NON installata: serve Python 3.12 o piu' nuovo (winget install Python.Python.3.12), poi rilancia."
+    }
 }
 
 # 3. Avvio automatico all'accesso a Windows (attivita' pianificata dell'utente corrente)

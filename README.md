@@ -28,6 +28,9 @@ controls, plus a one-tap second monitor.** Built to give a slow, forgotten table
   the tablet** (Wake-on-LAN: the tablet learns the PC's network card while it's on)
 - 🏠 **Home lights and TVs through Alexa** (optional): buttons and a "tell Alexa…" field on the tablet, and Jarvis
   handles "turn off the living room lights" locally, without any AI model. Purchases, calls and locks never pass
+  through. The Alexa library needs Python 3.12: the panel can stay on an older Python, Alexa then runs apart
+- 🔋 **Battery care**: the tablet lives on the PC's USB cable, so the PC stops charging at 87% and resumes at 80%
+  (via adb on the tablet's charger chip; LineageOS userdebug)
 - ⌨️ **Multi-step shortcuts**: `win+d; wait 500; apri:Steam; alexa:spegni le luci` on a single button
 - 🔗 **"Symbiosis" with the PC**: the tablet's screen turns off when the PC sleeps or shuts down and turns back on when it wakes (Windows power events, plus a silent-stream watchdog for sleeps Windows doesn't announce)
 - 📲 **Zero-config pairing**: the tablet finds the PC on its own over Wi-Fi (UDP broadcast) or USB (`adb reverse`); the access key is shared only in a 10-minute pairing window

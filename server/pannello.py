@@ -32,6 +32,7 @@ try:
 except ImportError:  # il pannello funziona lo stesso, con meno dati
     psutil = None
 
+import carica
 import casa as casa_alexa
 import risveglio
 import sequenze
@@ -1860,9 +1861,7 @@ class Gestore(BaseHTTPRequestHandler):
 def adb_reverse():
     """Se il tablet è collegato via USB con il debug attivo, gli rende raggiungibile il PC su
     127.0.0.1: niente firewall e niente rete. Se non c'è, il tablet usa la rete locale."""
-    adb = shutil.which("adb") or next((p for p in (r"C:\platform-tools\adb.exe",
-                                                   os.path.expandvars(r"%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe"))
-                                       if os.path.exists(p)), None)
+    adb = carica.trova_adb()
     if not adb:
         return
     while True:
@@ -2311,6 +2310,7 @@ def main():
     threading.Thread(target=pulizia_sentinella, daemon=True, name="pulizia-sentinella").start()
     threading.Thread(target=guardia_sentinella, daemon=True, name="guardia-sentinella").start()
     threading.Thread(target=adb_reverse, daemon=True).start()
+    carica.Limitatore(cfg, log).start()   # carica del tablet ferma all'87%, di nuovo accesa all'80%
     if not cfg.get("abbinato") or "--abbina" in sys.argv:
         Abbinamento.apri()
     threading.Thread(target=Abbinamento.ascolta, args=(cfg,), daemon=True).start()

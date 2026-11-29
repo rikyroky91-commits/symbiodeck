@@ -204,6 +204,42 @@ def test_jarvis_manda_al_pannello():
     assert casa_voce.manda("spegni la tv", "chiave", porta, attesa=2) == (False, "il pannello sul PC non risponde")
 
 
+def test_alexa_in_un_altro_python():
+    """Il pannello sul Python 3.11, la libreria sul 3.12: casa_processo.py a parte. Qui con questo stesso Python
+    (le operazioni provate non toccano la libreria): risposte con lettere accentate, errori, processo che cade."""
+    cartella = Path(tempfile.mkdtemp())
+    a = casa._AlexaEsterna(cartella, sys.executable)
+    try:
+        a._chiama("testo", {"seriale": "S9", "comando": "spegni la tv"}, attesa=20)
+        assert False
+    except RuntimeError as e:
+        assert "LookupError" in str(e) and "più" in str(e), e      # prima della 2026-11-29 si perdeva (cp1252)
+    try:
+        a._chiama("sconosciuta", attesa=20)
+        assert False
+    except RuntimeError as e:
+        assert "sconosciuta" in str(e)
+    a._proc.kill()
+    a._proc.wait()
+    try:
+        a._chiama("testo", {"seriale": "S9", "comando": "x"}, attesa=20)   # si riavvia da solo
+        assert False
+    except RuntimeError as e:
+        assert "LookupError" in str(e)
+    c = casa.Casa(cartella, log=lambda *x: None, alexa=a)
+    c._esegui(a.chiudi(), 20)
+    assert a._proc is None
+    vecchio = casa.python_esterno, casa._libreria_qui
+    try:
+        casa.python_esterno, casa._libreria_qui = (lambda: sys.executable), (lambda: False)
+        scelta = casa.Casa(cartella, log=lambda *x: None)
+        assert scelta.installata() and isinstance(scelta._alexa, casa._AlexaEsterna)
+        casa.python_esterno = lambda: None
+        assert not casa.Casa(cartella, log=lambda *x: None).installata()
+    finally:
+        casa.python_esterno, casa._libreria_qui = vecchio
+
+
 if __name__ == "__main__":
     for nome, f in list(globals().items()):
         if nome.startswith("test_"):

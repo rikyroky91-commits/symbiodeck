@@ -1,5 +1,8 @@
 # Casa (facoltativo): luci e TV di Alexa dal pannello e da Jarvis (server/casa.py)
-#   python -m pip install --user -r requirements-casa.txt
+#   Python 3.12 o più nuovo (pannello su Python 3.12+):  python -m pip install --user -r requirements-casa.txt
+#   pannello su un Python più vecchio (aioamazondevices vuole il 3.12): un altro Python in un processo a parte
+#   (server/casa_processo.py), con le librerie in una cartella del progetto fuori da git:
+#   py -3.12 -m pip install --upgrade --target server\casa-librerie -r requirements-casa.txt
 # Libreria dell'integrazione "Alexa Devices" di Home Assistant: se Amazon cambia qualcosa, aggiornala con -U
 aioamazondevices>=13.3
 aiohttp>=3.9
