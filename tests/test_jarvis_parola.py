@@ -143,6 +143,8 @@ def test_parola_incerta_confermata_tiene_la_richiesta_detta_di_fila():
     time.sleep(0.4)
     _manda(j, [_blocco(SILENZIO) for _ in range(15)], pausa=0.002)
     tipo, pcm = j.richieste.get(timeout=2)
+    if isinstance(pcm, tuple):                                  # con la trascrizione anticipata accanto
+        pcm = pcm[0]
     assert tipo == "voce" and len(pcm) >= 12 * 1280             # la richiesta intera, non persa nella verifica
     assert "attivo" not in j.suoni                              # parlava già: niente suono sopra le sue parole
     assert "capito" in j.suoni

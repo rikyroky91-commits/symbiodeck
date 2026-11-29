@@ -719,6 +719,25 @@ dettatura o tocco sul pannello) torna da solo al pannello principale.
   genera con XcodeGen e lo compila GitHub Actions su macOS (`.github/workflows/jarvis-ios.yml`, come Moonlight XR):
   IPA non firmato nelle release `jarvis-ios-N` (non "latest"), da installare con Sideloadly, AltStore o SideStore.
   L'icona dell'orologio per ora è quella standard (il formato a 1024 px non passava actool).
+- **Più veloce a costo zero** (2026-11-29, "tutta la velocità dall'input al risultato finale, senza spese di token";
+  `principale.py`, `cervello.py`, `esecutore.py`). Ogni punto si spegne da `jarvis.json`:
+  - `anticipa_trascrizione`: al primo mezzo secondo di silenzio Whisper trascrive già quello che hai detto (se
+    riprendi a parlare si butta e si rifà). A fine frase il testo è pronto: −0,2 s con Whisper sulla scheda video,
+    fino a −0,9 s sul processore (worker o emergenza accesi, ~3,5 s a frase). Una trascrizione anticipata per volta.
+  - `pausa_rapida` (0,8 s): se la trascrizione anticipata è una domanda finita ("Che ore sono?", non "…di?") la frase
+    si chiude dopo 0,8 s di silenzio invece di 1,4. Le altre frasi aspettano la pausa intera, come prima.
+  - `esito_diretto`: un esito breve dell'esecutore (≤280 caratteri, senza domande, codice o frasi sospette) Jarvis
+    lo dice subito, senza il turno della voce che lo "raccontava" (~2 s e ~4.000 token in meno a lavoro). La voce lo
+    riceve come nota `<resoconto>` con la domanda successiva. Esiti lunghi, domande ed errori passano dalla voce.
+  - `preavvio`: voce ed esecutore partono all'avvio di Jarvis (e l'esecutore subito dopo la consegna all'app, con
+    `--resume`) senza ricevere messaggi: zero token, e la prima richiesta non aspetta l'avvio di Claude Code e dei
+    server MCP. Mai in modalità privata.
+  - `rinfresca_voce` (20 min): la voce non salva la sessione e si portava dietro tutta la storia della giornata (con
+    la cache scaduta dopo 5 minuti ogni turno rimandava tutto: più lento e più caro). Dopo 20 minuti senza turni, a
+    riposo e senza lavori in corso, riparte con un riassunto di 4 frasi scritto dal worker se è acceso (zero token),
+    se no gli ultimi scambi accorciati. Ricarica anche la memoria nel prompt.
+  Provato: `tests/test_jarvis_velocita.py` (11 test). **Non provato dal vivo**: da misurare nel registro i tempi di
+  "capito (… anticipato)", "frase chiusa prima" ed "esito detto direttamente".
 - **Token: voce e esecutore in due processi** (2026-11-23, `server/jarvis/cervello.py`). Misurato: con un solo
   Claude Code ogni turno della voce si portava dietro ~44.600 token di istruzioni (strumenti, skill, plugin) che la
   voce non usa, e ogni aggiornamento ~18.000. Limitare gli strumenti nello stesso processo non va (provato:
