@@ -85,8 +85,15 @@ Pulsante **🏠** in alto sul pannello: pulsanti configurabili e un campo "Di' a
 su Alexa, quindi il pannello manda ad Alexa un comando scritto, come se glielo dicessi all'Echo ("spegni le luci del
 soggiorno", "accendi la tv"): funziona con tutto quello che Alexa sa comandare e risponde dall'Echo scelto.
 - `server/casa.py` con la libreria `aioamazondevices` (quella dell'integrazione ufficiale "Alexa Devices" di Home
-  Assistant), facoltativa: `python -m pip install --user -r requirements-casa.txt` (anche da `installa.ps1`). Non è
-  un'API pubblica di Amazon: se smette di andare, aggiornare la libreria con `-U`.
+  Assistant), facoltativa (anche da `installa.ps1`). Non è un'API pubblica di Amazon: se smette di andare,
+  aggiornare la libreria (stesso comando qui sotto, ha già `--upgrade`).
+- La libreria vuole **Python 3.12** o più nuovo, il pannello gira sul Python 3.11 dello Store (dove stanno le
+  librerie di Jarvis). Allora Alexa va in un processo a parte con il 3.12 (`server/casa_processo.py`, una riga JSON
+  per richiesta; `casa.py` lo trova con `py -3.1x` e lo riavvia se cade), con la libreria in una cartella del
+  progetto fuori da git: `py -3.12 -m pip install --upgrade --target server\casa-librerie -r requirements-casa.txt`.
+  Non con `--user`: il Python dello Store virtualizza `AppData\Roaming` per i processi che avvia e il 3.12 non
+  vedrebbe le sue librerie (provato il 2026-11-29; prima l'installazione falliva del tutto). Errori del processo in
+  `server/casa-processo.log`. Provato con la libreria vera fino all'accesso; l'accesso ad Amazon e i comandi veri no.
 - Accesso dalle impostazioni del PC, sezione **🏠 Casa**: email, password e codice della verifica in due passaggi
   di Amazon (serve attiva). La password non si salva: in `server/casa-login.json` (fuori da git) resta la chiave
   d'accesso; "Scollega" la cancella. Lì si sceglie l'Echo che esegue, si provano i comandi e si cambiano i pulsanti
@@ -120,6 +127,19 @@ Lo SHIELD è sempre in carica: `Salute.java` legge batteria (livello, temperatur
 la pagina la chiede ogni 15 s (`Pannello.saluteTablet`). Da 40 °C compare in alto un 🔋 giallo, da 45 °C rosso con un
 avviso (al massimo ogni 30 minuti); in modalità modifica (✎) c'è il dettaglio. Non provato sul tablet vero: le
 zone termiche potrebbero non essere leggibili dall'app (allora resta solo la batteria).
+
+## Carica del tablet ferma all'87% (2026-11-29)
+Sempre al 100% sul cavo, la batteria dello SHIELD si gonfia. `server/carica.py` (un filo del pannello) ogni minuto
+legge con adb livello e stato del caricatore e **ferma la carica dall'87%, la fa ripartire dall'80%**; in mezzo il
+tablet va con la corrente del cavo. Il caricatore (bq2419x, `/sys/devices/platform/7000c400.i2c/i2c-1/1-006b/
+charging_state`, trovato con `cerca-carica.sh`) accetta `enabled`/`disabled` solo da root: l'app non lo è, quindi lo
+fa il PC, con `adb root` quando serve (LineageOS userdebug, niente `su`; riavvia adbd e per qualche secondo il
+`adb reverse`, che si ricollega da solo). Solo dispositivi con quel file: il Quest non si tocca. Con il PC spento
+non c'è nessuno che la riaccenda, ma senza PC il cavo non dà corrente; al riavvio del tablet il caricatore riparte
+acceso. In `config.json`: `"limite_carica": {"massimo": 87, "minimo": 80}`, oppure `false` (la carica si riaccende).
+Provato sul tablet vero: al 96% `charging_state` passa a `disabled` e resta così. **Non verificato** che la
+batteria smetta davvero di prendere corrente: vicino al pieno le letture del sensore (lc709203f) erano le stesse
+con la carica accesa e ferma; si vedrà dal livello che non risale sopra l'87% e dal registro del pannello.
 
 ## Simbiosi con il PC
 - La simbiosi vive nel processo dell'app (`Applicazione.java`), dichiarato `android:persistent="true"`:

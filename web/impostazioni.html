@@ -118,7 +118,7 @@
       </div>
       <p class="nota">Serve la <b>verifica in due passaggi</b> attiva sull'account Amazon: il codice è quello dell'app di
         autenticazione o dell'SMS. La password non viene salvata: sul PC resta solo la chiave d'accesso che dà Amazon
-        (<code>server\casa-login.json</code>). Libreria: <code>python -m pip install --user -r requirements-casa.txt</code>.</p>
+        (<code>server\casa-login.json</code>). Libreria (vuole Python 3.12 o più nuovo): <code>py -3.12 -m pip install --target server\casa-librerie -r requirements-casa.txt</code>.</p>
     </div>
     <div id="ca-collegata" style="display:none">
       <div class="barra" style="flex-wrap:wrap;align-items:center">
@@ -460,7 +460,7 @@
   var pulsanti = [];
   function mostraCasa(s) {
     var testo;
-    if (!s.installata) testo = "Libreria non installata: nel terminale python -m pip install --user -r requirements-casa.txt, poi riavvia il pannello.";
+    if (!s.installata) testo = "Libreria non installata: nella cartella del progetto py -3.12 -m pip install --target server\casa-librerie -r requirements-casa.txt (serve Python 3.12 o più nuovo), poi riavvia il pannello.";
     else if (!s.collegata) testo = "Alexa non è collegata.";
     else testo = "Collegata come " + s.account + (s.dispositivi.length ? " · " + s.dispositivi.length + " Echo" : "") +
       (s.ultimo ? " · ultimo comando: “" + s.ultimo.comando + "” " + (s.ultimo.ok ? "✓" : "✗") : "");
