@@ -5,6 +5,7 @@ fa l'esecutore, un Claude Code completo in un processo a parte. Questi strumenti
   esegui(richiesta)  - affida un compito all'esecutore (Jarvis vede la chiamata e lo passa; qui si conferma e basta)
   stato_lavoro()     - a che punto è l'esecutore
   ferma_lavoro()     - ferma il lavoro in corso
+  casa(comando)      - luci, TV e dispositivi di casa attraverso Alexa (server/casa.py)
   ricorda(fatto)     - salva un fatto nella memoria a lungo termine (memoria.py)
   dimentica(numero)  - toglie dalla memoria il fatto con quel numero
   promemoria(...)    - un promemoria a un'ora precisa (quelli semplici li capisce Jarvis da solo, senza Claude)
@@ -22,11 +23,11 @@ CHIAVE = os.environ.get("JARVIS_INTERNO", "")
 server = MCPServer("jarvis", instructions="Ponte tra la voce di Jarvis e l'esecutore che lavora sul PC.")
 
 
-def _jarvis(percorso, corpo=None):
+def _jarvis(percorso, corpo=None, attesa=10):
     r = urllib.request.Request(f"http://127.0.0.1:{PORTA}/jarvis/interno/{percorso}",
                                data=None if corpo is None else json.dumps(corpo).encode("utf-8"),
                                headers={"X-Interno": CHIAVE, "Content-Type": "application/json"})
-    with urllib.request.urlopen(r, timeout=10) as risposta:
+    with urllib.request.urlopen(r, timeout=attesa) as risposta:
         return json.loads(risposta.read())
 
 
@@ -59,6 +60,20 @@ def ferma_lavoro() -> str:
         return "Lavoro fermato."
     except OSError as e:
         return f"Non sono riuscito a fermarlo: {e}"
+
+
+@server.tool()
+def casa(comando: str) -> str:
+    """Comanda luci, TV, tapparelle e gli altri dispositivi di casa collegati ad Alexa. `comando` è la frase che
+    diresti ad Alexa, in italiano, con i nomi dei dispositivi come li chiama l'utente: "spegni le luci del
+    soggiorno", "accendi la tv della camera", "luce della cucina al 40 per cento". Una frase per chiamata. Alexa
+    risponde dal suo Echo: tu non senti la risposta e non conosci lo stato delle luci. Acquisti, chiamate,
+    messaggi e serrature non passano."""
+    try:
+        d = _jarvis("casa", {"comando": comando[:200]}, attesa=60)
+    except OSError as e:
+        return f"Casa non raggiungibile: {e}"
+    return "Fatto: Alexa ha ricevuto il comando." if d.get("ok") else f"Non fatto: {d.get('dettaglio', '')}"
 
 
 @server.tool()

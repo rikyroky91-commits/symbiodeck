@@ -266,8 +266,90 @@
       function (e) { avviso(e.message); caricaConfig(); });
   }
   function caricaConfig() {
-    return api("/api/config").then(function (c) { config = c; costruisci(); }, function (e) { avviso("Config: " + e.message); });
+    return api("/api/config").then(function (c) {
+      config = c;
+      costruisci();
+      // schede di rete del PC: il tablet se le tiene per accenderlo quando dorme (Risveglio.java)
+      if (c.wol && c.wol.length && nativo && nativo.salvaWol) nativo.salvaWol(JSON.stringify(c.wol));
+      aggiornaAccendi();
+    }, function (e) { avviso("Config: " + e.message); });
   }
+
+  // ------------------------------------------------------------ accendere il PC dal tablet (Wake-on-LAN)
+  function aggiornaAccendi() {
+    document.body.classList.toggle("puo-accendere", !!(nativo && nativo.puoAccenderePc && nativo.puoAccenderePc()));
+  }
+  $("accendi-pc").onclick = function () {
+    if (!(nativo && nativo.accendiPc && nativo.accendiPc())) {
+      avviso("Il tablet non conosce ancora la scheda di rete del PC: la impara la prima volta che il PC è acceso");
+      return;
+    }
+    avviso("Sveglio il PC… se in un minuto non si accende, guarda “Accensione dal tablet” nelle impostazioni");
+  };
+  aggiornaAccendi();
+
+  // ------------------------------------------------------------ casa: luci e TV via Alexa (server/casa.py)
+  function costruisciCasa() {
+    var c = config.casa || { pulsanti: [] }, g = $("casa-pulsanti");
+    g.innerHTML = "";
+    (c.pulsanti || []).forEach(function (p) {
+      var b = document.createElement("button");
+      b.className = "casa-tasto";
+      var ic = document.createElement("span"), nome = document.createElement("span");
+      ic.className = "ic"; ic.textContent = p.icona || "💡";
+      nome.className = "nome-c"; nome.textContent = p.nome;
+      b.appendChild(ic); b.appendChild(nome);
+      b.onclick = function () { comandaCasa({ id: p.id }, b); };
+      g.appendChild(b);
+    });
+    testo("casa-stato", c.pronta ? "" : "Alexa non è collegata: impostazioni del pannello sul PC, sezione Casa");
+  }
+  function comandaCasa(corpo, b) {
+    corpo.da = "tablet";
+    return api("/api/casa", corpo).then(function (r) {
+      if (b) lampeggia(b, true);
+      avviso("Alexa: " + r.comando);
+      return true;
+    }, function (e) {
+      if (b) lampeggia(b, false);
+      avviso(e.message);
+      return false;
+    });
+  }
+  $("casa").onclick = function () { costruisciCasa(); apriFinestra("finestra-casa"); };
+  $("casa-invia").onclick = function () {
+    var t = $("casa-testo").value.trim();
+    if (!t) return;
+    chiudiTastiera();
+    comandaCasa({ comando: t }).then(function (ok) { if (ok) $("casa-testo").value = ""; });
+  };
+  $("casa-testo").addEventListener("keydown", function (e) { if (e.key === "Enter") $("casa-invia").onclick(); });
+
+  // ------------------------------------------------------------ come sta il tablet (Salute.java)
+  var saluteAvvisata = 0;
+  function salute() {
+    if (!(nativo && nativo.saluteTablet)) return;
+    var s;
+    try { s = JSON.parse(nativo.saluteTablet()); } catch (e) { return; }
+    var t = typeof s.batteria === "number" ? s.batteria : null;
+    var chip = $("salute-tablet");
+    var livello = t === null ? "" : t >= 45 || s.salute === "surriscaldata" ? "rovente" : t >= 40 ? "caldo" : "";
+    chip.className = "salute-tablet" + (livello ? " " + livello : " nascosto");
+    if (livello) chip.textContent = "🔋 " + Math.round(t) + "°";
+    var parti = [];
+    if (typeof s.livello === "number") parti.push("tablet " + s.livello + "%" + (s.carica ? " in carica" : ""));
+    if (t !== null) parti.push("batteria " + t.toFixed(1) + "°C");
+    if (typeof s.cpu === "number") parti.push("processore " + Math.round(s.cpu) + "°C");
+    if (s.salute && s.salute !== "buona" && s.salute !== "sconosciuta") parti.push("batteria " + s.salute);
+    testo("salute-dettagli", parti.join(" · "));
+    // avviso a voce alta (sul tablet) al massimo ogni 30 minuti: un tablet del 2014 sempre in carica
+    if (livello === "rovente" && Date.now() - saluteAvvisata > 1800000) {
+      saluteAvvisata = Date.now();
+      avviso("Il tablet scalda: batteria a " + Math.round(t) + "°C. Staccalo dalla corrente o allontanalo dal PC");
+    }
+  }
+  salute();
+  setInterval(salute, 15000);
 
   Array.prototype.forEach.call(document.querySelectorAll("[data-media]"), function (b) {
     b.onclick = function () {
@@ -491,7 +573,7 @@
     });
     $("t-salva").onclick = function () {
       var nuove = config.scorciatoie.slice();
-      nuove[posizione] = { nome: $("t-nome").value.trim(), tasti: $("t-tasti").value.trim().toLowerCase(), icona: scelta };
+      nuove[posizione] = { nome: $("t-nome").value.trim(), tasti: $("t-tasti").value.trim(), icona: scelta };   // il server mette in minuscolo i tasti
       chiudiFinestre();
       salva({ scorciatoie: nuove });
     };

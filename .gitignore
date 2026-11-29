@@ -31,3 +31,8 @@ android/quest/build/
 
 # sentinella: foto, fotogrammi e audio degli eventi (restano sul PC)
 server/sentinella-dati/
+
+# casa (Alexa): chiave d'accesso all'account Amazon e risposte salvate per il debug (restano sul PC)
+server/casa-login.json
+server/casa-login.tmp
+server/casa-debug/

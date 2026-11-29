@@ -11,7 +11,8 @@
   html, body { margin: 0; background: var(--sfondo); color: var(--testo); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
   body { background: radial-gradient(900px 500px at 10% -10%, rgba(53,200,255,.08), transparent 60%),
                      radial-gradient(900px 500px at 90% -10%, rgba(118,185,0,.08), transparent 60%), var(--sfondo); min-height: 100vh; }
-  button, input { font: inherit; color: inherit; }
+  button, input, select { font: inherit; color: inherit; }
+  select { background: #0a0e14; border: 1px solid var(--bordo); border-radius: 10px; padding: 8px 10px; }
   button { cursor: pointer; border: 1px solid var(--bordo); background: var(--scheda2); border-radius: 10px; padding: 8px 12px; }
   button:hover { border-color: rgba(53,200,255,.5); }
   button.primario { background: var(--acc); color: #00131c; font-weight: 600; border: 0; }
@@ -92,13 +93,54 @@
   </section>
 
   <section>
-    <h2>Scorciatoie <small>clicca il campo tasti e premi la combinazione</small></h2>
+    <h2>Scorciatoie <small>clicca il campo tasti e premi la combinazione · "Passi" per più azioni di fila</small></h2>
     <div class="barra">
       <button class="primario" id="aggiungi-sc">＋ Aggiungi scorciatoia</button>
     </div>
     <div id="scorciatoie"></div>
     <p class="nota">"Prova" preme la combinazione dopo 3 secondi, così hai il tempo di passare alla finestra giusta.
       Le scorciatoie non arrivano ai programmi avviati come amministratore.</p>
+    <p class="nota">Con <b>Passi</b> scrivi più azioni separate da <code>;</code> (fino a 16):
+      <code>win+d; attendi 500; apri:Steam; alexa:spegni le luci; scrivi:ciao; enter</code>.
+      <code>apri:</code> un'app della griglia per nome o un indirizzo https://, <code>scrivi:</code> testo nella finestra davanti,
+      <code>alexa:</code> un comando ad Alexa (sezione Casa), <code>attendi</code> in millisecondi o <code>2s</code>.</p>
+  </section>
+  <section class="largo" id="casa-sezione">
+    <h2>🏠 Casa <small>luci e TV dal tablet e da Jarvis, attraverso Alexa · come dirglielo a voce</small></h2>
+    <p class="nota" id="ca-stato">…</p>
+    <div id="ca-accesso">
+      <div class="barra" style="flex-wrap:wrap">
+        <input type="text" id="ca-email" placeholder="email dell'account Amazon" autocomplete="username" style="width:260px">
+        <input type="password" id="ca-password" placeholder="password" autocomplete="current-password"
+          style="width:200px;background:#0a0e14;border:1px solid var(--bordo);border-radius:10px;padding:8px 10px">
+        <input type="text" id="ca-codice" placeholder="codice di 6 cifre" inputmode="numeric" maxlength="6" style="width:150px">
+        <button class="primario" id="ca-accedi">Collega Alexa</button>
+      </div>
+      <p class="nota">Serve la <b>verifica in due passaggi</b> attiva sull'account Amazon: il codice è quello dell'app di
+        autenticazione o dell'SMS. La password non viene salvata: sul PC resta solo la chiave d'accesso che dà Amazon
+        (<code>server\casa-login.json</code>). Libreria: <code>python -m pip install --user -r requirements-casa.txt</code>.</p>
+    </div>
+    <div id="ca-collegata" style="display:none">
+      <div class="barra" style="flex-wrap:wrap;align-items:center">
+        <span>Echo che esegue i comandi:</span><select id="ca-echo" style="min-width:220px"></select>
+        <button id="ca-aggiorna">⟳ Rileggi</button>
+        <button id="ca-esci">Scollega</button>
+      </div>
+      <div class="barra">
+        <input type="text" id="ca-prova" placeholder="prova un comando: accendi la luce in cucina" maxlength="200">
+        <button id="ca-invia" style="white-space:nowrap">Invia ad Alexa</button>
+      </div>
+    </div>
+    <h2 style="margin-top:14px">Pulsanti sul tablet <small>pulsante 🏠 in alto · fino a 12 · usa i nomi dell'app Alexa</small></h2>
+    <div class="barra"><button class="primario" id="ca-aggiungi">＋ Aggiungi pulsante</button></div>
+    <div id="ca-pulsanti"></div>
+    <p class="nota">A voce: "Jarvis, spegni le luci del soggiorno", "accendi la tv", "luci della camera al 30 per cento":
+      vanno dritte ad Alexa, senza passare da Claude. Acquisti, chiamate, messaggi e serrature non passano mai.</p>
+  </section>
+  <section class="largo" id="risveglio-sezione">
+    <h2>⏻ Accensione dal tablet <small>a PC spento o in sospensione: tasto di accensione del tablet, poi "Accendi il PC"</small></h2>
+    <div id="ri-schede" class="nota">…</div>
+    <p class="nota" id="ri-nota"></p>
   </section>
   <section class="largo" id="sentinella-sezione">
     <h2>🛡 Sentinella <small>il tablet sorveglia con la telecamera davanti e il microfono · foto e clip video restano su questo PC, nel Desktop, cartella Sentinella</small></h2>
@@ -253,12 +295,21 @@
       var n = document.createElement("input"); n.type = "text"; n.value = s.nome; n.placeholder = "Nome"; n.maxLength = 30;
       n.oninput = function () { s.nome = n.value; salva(); };
       var k = document.createElement("input"); k.type = "text"; k.className = "tasti"; k.value = s.tasti; k.placeholder = "clicca e premi i tasti";
+      if (/[;:]/.test(s.tasti || "") || /^(attendi|aspetta|pausa)\b/.test(s.tasti || "")) k.dataset.libero = "1";
       registraTasti(k, s);
+      var lib = document.createElement("button"); lib.textContent = "Passi"; lib.title = "Scrivi più azioni separate da ;";
+      function aspettoLibero() {
+        var l = k.dataset.libero === "1";
+        lib.classList.toggle("primario", l);
+        k.placeholder = l ? "win+d; attendi 500; alexa:spegni le luci" : "clicca e premi i tasti";
+      }
+      lib.onclick = function () { k.dataset.libero = k.dataset.libero === "1" ? "" : "1"; aspettoLibero(); k.focus(); };
+      aspettoLibero();
       var p = document.createElement("button"); p.textContent = "Prova";
       p.onclick = function () { api("/api/pc/prova", { tasti: s.tasti }).then(function () { avviso("Tra 3 secondi premo " + s.tasti); }, function (er) { avviso(er.message, true); }); };
       var x = document.createElement("button"); x.className = "via"; x.textContent = "✕";
       x.onclick = function () { config.scorciatoie.splice(i, 1); disegna(); salva(true); };
-      [e, n, k, p, document.createElement("span"), x].forEach(function (el) { r.appendChild(el); });
+      [e, n, k, p, lib, x].forEach(function (el) { r.appendChild(el); });
       trascinabile(r, config.scorciatoie, i);
       sc.appendChild(r);
     });
@@ -271,9 +322,10 @@
                AudioVolumeUp: "volume_up", AudioVolumeDown: "volume_down", AudioVolumeMute: "volume_mute",
                MediaPlayPause: "media_play_pause", MediaTrackNext: "media_next", MediaTrackPrevious: "media_prev" };
   function registraTasti(campo, s) {
-    campo.onfocus = function () { campo.classList.add("registra"); campo.select(); };
+    campo.onfocus = function () { if (campo.dataset.libero !== "1") { campo.classList.add("registra"); campo.select(); } };
     campo.onblur = function () { campo.classList.remove("registra"); };
     campo.onkeydown = function (e) {
+      if (campo.dataset.libero === "1") return;   // "Passi": si scrive a mano
       e.preventDefault();
       var tasto = NOMI[e.key] || (/^F\d{1,2}$/.test(e.key) ? e.key.toLowerCase() : (e.code.indexOf("Key") === 0 ? e.code.slice(3).toLowerCase()
                   : e.code.indexOf("Digit") === 0 ? e.code.slice(5) : null));
@@ -284,7 +336,7 @@
       campo.value = parti.join("+");
       if (["ctrl", "shift", "alt", "win"].indexOf(tasto) < 0) { s.tasti = campo.value; salva(); campo.blur(); }
     };
-    campo.oninput = function () { s.tasti = campo.value.trim().toLowerCase(); salva(); };
+    campo.oninput = function () { s.tasti = campo.value.trim(); salva(); };   // il server mette in minuscolo i tasti
   }
 
   function scegliEmoji(btn, s) {
@@ -385,6 +437,121 @@
   if (!token) { avviso("Apri le impostazioni dal collegamento \"Pannello PC – Impostazioni\"", true); return; }
   api("/api/config").then(function (c) { config = c; disegna(); }, function (e) { avviso(e.message, true); });
   stato();
+})();
+</script>
+<script>
+/* Casa (Alexa) e accensione dal tablet: server del pannello, stessa origine */
+(function () {
+  "use strict";
+  var token = location.hash.slice(1);
+  var $ = function (id) { return document.getElementById(id); };
+  if (!token) return;
+  function api(p, corpo) {
+    var o = { headers: { "X-Token": token } };
+    if (corpo !== undefined) { o.method = "POST"; o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(corpo); }
+    return fetch(p, o).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.errore || r.status); return j; }); });
+  }
+  function avviso(t, ko) {
+    var a = $("avviso"); a.textContent = t; a.className = "avviso si" + (ko ? " ko" : "");
+    clearTimeout(avviso.t); avviso.t = setTimeout(function () { a.className = "avviso"; }, 3200);
+  }
+
+  // ---------------------------------------------------------- Casa
+  var pulsanti = [];
+  function mostraCasa(s) {
+    var testo;
+    if (!s.installata) testo = "Libreria non installata: nel terminale python -m pip install --user -r requirements-casa.txt, poi riavvia il pannello.";
+    else if (!s.collegata) testo = "Alexa non è collegata.";
+    else testo = "Collegata come " + s.account + (s.dispositivi.length ? " · " + s.dispositivi.length + " Echo" : "") +
+      (s.ultimo ? " · ultimo comando: “" + s.ultimo.comando + "” " + (s.ultimo.ok ? "✓" : "✗") : "");
+    if (s.errore) testo += " · ⚠ " + s.errore;
+    $("ca-stato").textContent = testo;
+    $("ca-accesso").style.display = s.collegata ? "none" : "";
+    $("ca-collegata").style.display = s.collegata ? "" : "none";
+    var sel = $("ca-echo"); sel.innerHTML = "";
+    var nomi = s.dispositivi.slice();
+    if (s.dispositivo && nomi.indexOf(s.dispositivo) < 0) nomi.unshift(s.dispositivo);
+    var primo = document.createElement("option"); primo.value = ""; primo.textContent = "il primo acceso";
+    sel.appendChild(primo);
+    nomi.forEach(function (n) { var o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o); });
+    sel.value = s.dispositivo || "";
+    if (s.pulsanti) { pulsanti = s.pulsanti; disegnaPulsanti(); }
+  }
+  function leggiCasa(aggiorna) {
+    return api("/api/casa" + (aggiorna ? "?aggiorna=1" : "")).then(mostraCasa, function (e) { $("ca-stato").textContent = e.message; });
+  }
+  var timer = null;
+  function salvaPulsanti(subito) {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      api("/api/config", { casa: pulsanti.filter(function (p) { return p.comando && p.comando.trim(); }) })
+        .then(function (c) { pulsanti = c.casa.pulsanti; avviso("Salvato · il tablet si è aggiornato"); },
+              function (e) { avviso(e.message, true); });
+    }, subito ? 0 : 900);
+  }
+  var ICONE_CASA = ["💡", "🌑", "📺", "🛋️", "🛏️", "🍳", "🚿", "🌙", "☀️", "🎬", "🔌", "🌀", "❄️", "🔥", "🎵", "🧸"];
+  function disegnaPulsanti() {
+    var box = $("ca-pulsanti"); box.innerHTML = "";
+    pulsanti.forEach(function (p, i) {
+      var r = document.createElement("div"); r.className = "riga"; r.style.cursor = "default";
+      var e = document.createElement("button"); e.className = "emoji"; e.textContent = p.icona || "💡";
+      e.onclick = function () { var k = ICONE_CASA.indexOf(p.icona); p.icona = ICONE_CASA[(k + 1) % ICONE_CASA.length]; e.textContent = p.icona; salvaPulsanti(); };
+      var n = document.createElement("input"); n.type = "text"; n.value = p.nome; n.placeholder = "Nome sul tablet"; n.maxLength = 30;
+      n.oninput = function () { p.nome = n.value; salvaPulsanti(); };
+      var c = document.createElement("input"); c.type = "text"; c.value = p.comando; c.placeholder = "accendi le luci del soggiorno"; c.maxLength = 200;
+      c.oninput = function () { p.comando = c.value; salvaPulsanti(); };
+      var pr = document.createElement("button"); pr.textContent = "Prova";
+      pr.onclick = function () { invia(p.comando); };
+      var x = document.createElement("button"); x.className = "via"; x.textContent = "✕";
+      x.onclick = function () { pulsanti.splice(i, 1); disegnaPulsanti(); salvaPulsanti(true); };
+      [e, n, c, pr, document.createElement("span"), x].forEach(function (el) { r.appendChild(el); });
+      box.appendChild(r);
+    });
+  }
+  function invia(comando) {
+    if (!comando || !comando.trim()) return;
+    api("/api/casa", { comando: comando, da: "impostazioni" }).then(function (r) { avviso("Alexa (" + r.echo + "): " + r.comando); leggiCasa(); },
+      function (e) { avviso(e.message, true); leggiCasa(); });
+  }
+  $("ca-aggiungi").onclick = function () {
+    if (pulsanti.length >= 12) return avviso("Massimo 12 pulsanti", true);
+    pulsanti.push({ nome: "", icona: "💡", comando: "" }); disegnaPulsanti();
+    var campi = document.querySelectorAll("#ca-pulsanti input"); campi[campi.length - 2].focus();
+  };
+  $("ca-accedi").onclick = function () {
+    $("ca-accedi").disabled = true; avviso("Collego Alexa… può volerci mezzo minuto");
+    api("/api/pc/casa/accedi", { email: $("ca-email").value, password: $("ca-password").value, codice: $("ca-codice").value })
+      .then(function (s) { $("ca-password").value = ""; $("ca-codice").value = ""; avviso("Alexa collegata"); mostraCasa(s); leggiCasa(); },
+            function (e) { avviso(e.message, true); })
+      .then(function () { $("ca-accedi").disabled = false; });
+  };
+  $("ca-esci").onclick = function () { api("/api/pc/casa/esci", {}).then(function () { leggiCasa(); }, function (e) { avviso(e.message, true); }); };
+  $("ca-aggiorna").onclick = function () { avviso("Rileggo gli Echo…"); leggiCasa(true); };
+  $("ca-echo").onchange = function () { api("/api/pc/casa/dispositivo", { nome: this.value }).then(function () { avviso("Echo scelto"); leggiCasa(); }, function (e) { avviso(e.message, true); }); };
+  $("ca-invia").onclick = function () { invia($("ca-prova").value); };
+  $("ca-prova").onkeydown = function (e) { if (e.key === "Enter") invia(this.value); };
+  leggiCasa(true);
+
+  // ---------------------------------------------------------- accensione dal tablet (Wake-on-LAN)
+  api("/api/pc/risveglio").then(function (r) {
+    var box = $("ri-schede");
+    if (!r.schede.length) { box.textContent = "Nessuna scheda di rete in rete locale trovata."; return; }
+    var d = r.diagnosi || {}, per = {};
+    (d.schede || []).forEach(function (x) { per[x.mac] = x; });
+    box.innerHTML = "";
+    r.schede.forEach(function (s) {
+      var x = per[s.mac], riga = document.createElement("div");
+      riga.style.margin = "4px 0";
+      var esito = !x ? "" : x.pronta ? " · ✓ pronta a svegliare il PC" : " · ⚠ " + x.problemi.join("; ");
+      riga.textContent = (s.wifi ? "📶 " : "🔌 ") + s.nome + (x && x.descrizione ? " (" + x.descrizione + ")" : "") + " · " + s.mac +
+        " · broadcast " + s.broadcast + esito;
+      box.appendChild(riga);
+    });
+    var note = [d.nota || "Da sospensione basta Windows; da spento serve anche il Wake on LAN nel BIOS."];
+    if (d.avvio_rapido) note.push("L'avvio rapido di Windows è attivo: \"Spegni\" del pannello fa uno spegnimento completo, da lì si accende solo se il BIOS lo permette.");
+    note.push("Il tablet impara la scheda la prima volta che vede il PC acceso (app 1.13.0 o successiva).");
+    $("ri-nota").textContent = note.join(" ");
+  }, function (e) { $("ri-schede").textContent = e.message; });
 })();
 </script>
 <script>

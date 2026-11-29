@@ -32,6 +32,9 @@ try:
 except ImportError:  # il pannello funziona lo stesso, con meno dati
     psutil = None
 
+import casa as casa_alexa
+import risveglio
+import sequenze
 from rivatuner import RivaTuner
 from sentinella import Sentinella, cartella_desktop, descrivi as descrivi_sentinella
 
@@ -1386,6 +1389,20 @@ def indirizzi_del_pc():
     return sorted(trovati, key=lambda ip: (not ip.startswith("192.168."), ip))
 
 
+def schede_per_tablet(ip):
+    """Le schede di rete del PC per il Wake-on-LAN del tablet; dal cavo USB (127.0.0.1) tutte quelle in rete."""
+    try:
+        locale = ipaddress.ip_address(ip).is_loopback if ip else True
+    except ValueError:
+        locale = True
+    try:
+        return [{k: v for k, v in s.items() if k in ("mac", "broadcast", "wifi")}
+                for s in risveglio.schede_wol(None if locale else ip)]
+    except Exception as e:   # mai bloccare abbinamento o pannello per questo
+        log("schede per il risveglio non lette:", repr(e))
+        return []
+
+
 def rete_locale(ip):
     try:
         a = ipaddress.ip_address(ip)
@@ -1472,6 +1489,13 @@ class Gestore(BaseHTTPRequestHandler):
         finally:
             c.close()
 
+    def casa(self):
+        """Luci e TV via Alexa (casa.py): una sola per server, creata al primo uso."""
+        c = getattr(self.server, "casa", None)
+        if c is None:
+            c = self.server.casa = casa_alexa.Casa(QUI, log)
+        return c
+
     def do_OPTIONS(self):
         if self.path.startswith("/jarvis/"):
             return self.inoltra_jarvis("OPTIONS")
@@ -1513,9 +1537,17 @@ class Gestore(BaseHTTPRequestHandler):
                                     "monitor": bool(cfg.get("monitor")),
                                     "monitor_app": cfg.get("monitor_app", []),
                                     "jarvis": {"porta": PORTA_JARVIS, "installato": self.server.jarvis},
+                                    "wol": schede_per_tablet(self.client_address[0]),
+                                    "casa": self.casa().per_pannello(cfg),
                                     "versione": self.server.campionatore.versione_config})
         if u.path == "/api/elenco-app":
             return self.manda(200, catalogo())
+        if u.path == "/api/casa":
+            s = self.casa().stato(aggiorna=livello == "pc" and (q.get("aggiorna") or [""])[0] == "1")
+            return self.manda(200, dict(s, pulsanti=casa_alexa.pulsanti(cfg)))
+        if livello == "pc" and u.path == "/api/pc/risveglio":
+            schede = risveglio.schede_wol()
+            return self.manda(200, {"schede": schede, "diagnosi": risveglio.diagnosi(schede)})
         if u.path == "/api/icona":
             return self.icona((q.get("target") or [""])[0])
         if u.path == "/api/sentinella":
@@ -1638,6 +1670,14 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, {"ok": deciso})
             if u.path == "/api/config":
                 return self.manda(200, self.aggiorna_config(dati, livello))
+            if u.path == "/api/casa":   # dal tablet, da Jarvis o dalle impostazioni: un comando ad Alexa
+                return self.manda(200, self.comando_casa(dati))
+            if livello == "pc" and u.path == "/api/pc/casa/accedi":
+                return self.manda(200, self.casa().accedi(dati.get("email"), dati.get("password"), dati.get("codice")))
+            if livello == "pc" and u.path == "/api/pc/casa/esci":
+                return self.manda(200, self.casa().esci())
+            if livello == "pc" and u.path == "/api/pc/casa/dispositivo":
+                return self.manda(200, self.casa().scegli_dispositivo(dati.get("nome")))
             if u.path.startswith("/api/sentinella/"):
                 return self.api_sentinella(u.path, dati)
             if livello == "pc" and u.path == "/api/pc/abbina":
@@ -1646,8 +1686,15 @@ class Gestore(BaseHTTPRequestHandler):
             if livello == "pc" and u.path == "/api/pc/sfoglia":
                 return self.manda(200, {"percorso": sfoglia()})
             if livello == "pc" and u.path == "/api/pc/prova":
-                tasti = leggi_tasti(dati.get("tasti", ""))
-                threading.Timer(3, premi, args=(tasti,)).start()
+                testo = sequenze.normalizza(dati.get("tasti", ""))
+                sequenze.leggi(testo, leggi_tasti, casa_alexa.pulisci_comando)   # gli errori subito, alla pagina
+
+                def prova():
+                    try:
+                        self.esegui_sequenza(testo)
+                    except ValueError as e:
+                        log("prova della scorciatoia:", e)
+                threading.Timer(3, prova).start()
                 return self.manda(200, {"ok": True})
         except ValueError as e:
             return self.manda(400, {"errore": str(e)})
@@ -1720,7 +1767,7 @@ class Gestore(BaseHTTPRequestHandler):
             voce = next((s for s in cfg["scorciatoie"] if s["id"] == d.get("id")), None)
             if not voce:
                 raise ValueError("scorciatoia non configurata")
-            premi(leggi_tasti(voce["tasti"]))
+            self.esegui_sequenza(voce["tasti"])
             return {"ok": True}
         if tipo == "media":
             tasto = d.get("tasto")
@@ -1728,6 +1775,8 @@ class Gestore(BaseHTTPRequestHandler):
                 raise ValueError("tasto multimediale sconosciuto")
             premi([VK[tasto]])
             return {"ok": True}
+        if tipo == "casa":
+            return self.comando_casa(d)
         if tipo == "portal":
             camp = self.server.campionatore
             if not camp.portal:
@@ -1736,6 +1785,39 @@ class Gestore(BaseHTTPRequestHandler):
             camp.portal_cambiato()
             return {"ok": True, "portal": stato}
         raise ValueError("azione sconosciuta")
+
+    def comando_casa(self, d):
+        """{"id": "c2"} (un pulsante della finestra Casa) oppure {"comando": "spegni la tv"}."""
+        if d.get("id"):
+            voce = next((p for p in casa_alexa.pulsanti(self.server.cfg) if p["id"] == d.get("id")), None)
+            if not voce:
+                raise ValueError("pulsante della casa non configurato")
+            comando = voce["comando"]
+        else:
+            comando = d.get("comando", "")
+        return self.casa().esegui(comando, da=str(d.get("da") or "pannello")[:20])
+
+    def esegui_sequenza(self, testo):
+        """Una scorciatoia: una combinazione di tasti o più passi separati da ";" (sequenze.py)."""
+        cfg = self.server.cfg
+        passi = sequenze.leggi(testo, leggi_tasti, casa_alexa.pulisci_comando)
+
+        def apri(nome):
+            if re.match(r"^https?://", nome, re.I):
+                os.startfile(nome)
+                return
+            voce = next((a for a in cfg["app"] if a["nome"].lower() == nome.lower()), None) \
+                or next((a for a in cfg["app"] if nome.lower() in a["nome"].lower()), None)
+            if not voce:
+                raise ValueError(f"nella griglia non c'è un'app che si chiama {nome}")
+            os.startfile(voce["target"])
+
+        def scrivi(t):
+            from jarvis import tastiera
+            tastiera.scrivi(t)
+
+        sequenze.esegui(passi, {"tasti": premi, "apri": apri, "scrivi": scrivi,
+                                "alexa": lambda c: self.casa().esegui(c, da="scorciatoia")}, time.sleep)
 
     def aggiorna_config(self, d, livello):
         cfg = self.server.cfg
@@ -1758,14 +1840,18 @@ class Gestore(BaseHTTPRequestHandler):
         if "scorciatoie" in d:
             nuove = []
             for i, s in enumerate(d["scorciatoie"][:18]):
-                leggi_tasti(s.get("tasti", ""))
-                nuove.append({"id": f"s{i}", "nome": str(s.get("nome") or s["tasti"])[:30],
-                              "tasti": str(s["tasti"]).lower(), "icona": str(s.get("icona") or "⌨️")[:4]})
+                tasti = sequenze.normalizza(s.get("tasti", ""))
+                sequenze.leggi(tasti, leggi_tasti, casa_alexa.pulisci_comando)   # ValueError se un passo non va
+                nuove.append({"id": f"s{i}", "nome": str(s.get("nome") or tasti)[:30],
+                              "tasti": tasti, "icona": str(s.get("icona") or "⌨️")[:4]})
             cfg["scorciatoie"] = nuove
+        if "casa" in d:
+            cfg["casa"] = casa_alexa.pulsanti_validi(d["casa"])
         salva_config(cfg)
         self.server.campionatore.config_cambiata()
         log("config aggiornata da", livello)
         return {"app": cfg["app"], "scorciatoie": cfg["scorciatoie"], "monitor_app": cfg.get("monitor_app", []),
+                "casa": self.casa().per_pannello(cfg),
                 "versione": self.server.campionatore.versione_config}
 
 
@@ -1980,9 +2066,11 @@ class Abbinamento:
         return max(0, round(cls._fino - time.time()))
 
     @classmethod
-    def risposta(cls, cfg, con_chiave):
+    def risposta(cls, cfg, con_chiave, ip_tablet=None):
         r = {"pannello": 1, "porta": PORTA, "pc": os.environ.get("COMPUTERNAME", ""),
-             "app_monitor": cfg.get("app_monitor", "Virtual Display"), "app_monitor_uuid": cfg.get("app_monitor_uuid", "")}
+             "app_monitor": cfg.get("app_monitor", "Virtual Display"), "app_monitor_uuid": cfg.get("app_monitor_uuid", ""),
+             # schede di rete con cui il tablet potrà accendere il PC (Wake-on-LAN, risveglio.py)
+             "wol": schede_per_tablet(ip_tablet)}
         if con_chiave:
             r["token"] = cfg["token"]
         return r
@@ -2002,7 +2090,8 @@ class Abbinamento:
                 if dati.strip() != b"PANNELLO-PC?" or not rete_locale(mittente[0]):
                     continue
                 aperto = cls.aperto()
-                s.sendto(json.dumps(cls.risposta(cfg, con_chiave=aperto)).encode("utf-8"), mittente)
+                s.sendto(json.dumps(cls.risposta(cfg, con_chiave=aperto, ip_tablet=mittente[0])).encode("utf-8"),
+                         mittente)
                 if aperto:
                     log("chiave del pannello inviata al tablet", mittente[0])
             except OSError:
@@ -2241,6 +2330,7 @@ def main():
     srv.cfg = cfg
     srv.campionatore = camp
     srv.sentinella = SENTINELLA
+    srv.casa = casa_alexa.Casa(QUI, log)
     srv.jarvis = cfg.get("jarvis") is not False and jarvis_installato()
     threading.Thread(target=custode_jarvis, args=(cfg,), daemon=True).start()
     threading.Thread(target=avvia_https_xr, args=(srv,), daemon=True).start()

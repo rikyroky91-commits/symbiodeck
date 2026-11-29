@@ -103,6 +103,7 @@ final class Abbinamento extends Thread {
                 .putString("url_usb", "http://127.0.0.1:" + porta + "/?t=" + token);
         if (!usb) e.putString("url_rete", "http://" + ip + ":" + porta + "/?t=" + token);
         e.commit();
+        if (j.optJSONArray("wol") != null) Risveglio.salva(contesto, j.optJSONArray("wol").toString());
         Log.i(TAG, "PC trovato: " + (usb ? "USB" : ip));
         return true;
     }

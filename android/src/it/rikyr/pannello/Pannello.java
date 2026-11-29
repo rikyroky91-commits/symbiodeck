@@ -411,6 +411,17 @@ public class Pannello extends Activity {
             });
         }
 
+        /** Accendere il PC dal tablet (Risveglio): la pagina passa le schede di rete ricevute dal server. */
+        @JavascriptInterface public void salvaWol(String json) { Risveglio.salva(Pannello.this, json); }
+
+        @JavascriptInterface public boolean puoAccenderePc() { return Risveglio.pronto(Pannello.this); }
+
+        /** Pulsante "Accendi il PC": manda il pacchetto magico. false se il tablet non conosce ancora il PC. */
+        @JavascriptInterface public boolean accendiPc() { return Risveglio.accendi(Pannello.this); }
+
+        /** Batteria e temperature del tablet (Salute), JSON. */
+        @JavascriptInterface public String saluteTablet() { return Salute.leggi(Pannello.this); }
+
         @JavascriptInterface public void riprova() {
             runOnUiThread(new Runnable() { @Override public void run() { tentativo = 0; Pannello.this.riprova(0); } });
         }
