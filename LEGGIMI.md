@@ -60,6 +60,67 @@ profilo 65/100 Mbps e "Ripara rete".
   (stato su file e comandi, senza relay); aspetto della P nei cinque stati e della finestra (anteprima 960x600).
   **Non provato** sul tablet vero con il Portal collegato.
 
+## Accendere il PC dal tablet (2026-11-29, app 1.13.0)
+Il tablet resta acceso quando il PC dorme, quindi è lui a svegliarlo (Wake-on-LAN). PC in sospensione o spento:
+tasto di accensione del tablet, poi **⏻ Accendi il PC** sotto "In attesa del PC…" (anche nella pagina d'attesa
+dell'app, quella che compare quando il pannello non si carica). Idea dal Wake on LAN di Homedroid, riscritta da zero
+(Homedroid è GPL-3.0: niente codice copiato).
+- `server/risveglio.py`: le schede di rete vere del PC (niente virtuali, WSL, Tailscale, schede spente), quelle
+  sulla stessa rete del tablet per prime, il cavo prima del Wi-Fi. Arrivano al tablet nella risposta
+  dell'abbinamento (UDP e USB, campo `"wol"`: MAC, broadcast, wifi) e in `/api/config`; la pagina le passa all'app
+  (`Pannello.salvaWol`), che le tiene in `pannello` -> `wol`. Il tablet le impara la prima volta che vede il PC
+  acceso con l'app 1.13.0.
+- `Risveglio.java`: pacchetto magico (6 x 0xFF + 16 x MAC) via UDP alle porte 9 e 7, al broadcast di ogni scheda e a
+  255.255.255.255, tre volte.
+- Impostazioni del PC, sezione **⏻ Accensione dal tablet**: schede usate e cosa manca (`/api/pc/risveglio`, con
+  PowerShell: `Get-NetAdapterPowerManagement`, `powercfg /devicequery wake_armed`, avvio rapido). Da sospensione
+  basta che Windows lasci la scheda "riattivare il computer"; da spento serve anche il Wake on LAN nel BIOS (e
+  ErP spento). Dal Wi-Fi quasi nessuna scheda sveglia il PC.
+- Provato: pacchetto identico in Python e Java (stesso esito byte per byte), invio e ricezione UDP, scelta delle
+  schede, diagnosi su letture finte (`tests/test_risveglio.py`, `tests/test_pannello_casa.py`), aspetto del
+  pulsante (anteprima 960x600). **Non provato** sul tablet vero né con un PC che si sveglia davvero.
+
+## Casa: luci e TV con Alexa (2026-11-29)
+Pulsante **🏠** in alto sul pannello: pulsanti configurabili e un campo "Di' ad Alexa…". Le luci di casa sono già
+su Alexa, quindi il pannello manda ad Alexa un comando scritto, come se glielo dicessi all'Echo ("spegni le luci del
+soggiorno", "accendi la tv"): funziona con tutto quello che Alexa sa comandare e risponde dall'Echo scelto.
+- `server/casa.py` con la libreria `aioamazondevices` (quella dell'integrazione ufficiale "Alexa Devices" di Home
+  Assistant), facoltativa: `python -m pip install --user -r requirements-casa.txt` (anche da `installa.ps1`). Non è
+  un'API pubblica di Amazon: se smette di andare, aggiornare la libreria con `-U`.
+- Accesso dalle impostazioni del PC, sezione **🏠 Casa**: email, password e codice della verifica in due passaggi
+  di Amazon (serve attiva). La password non si salva: in `server/casa-login.json` (fuori da git) resta la chiave
+  d'accesso; "Scollega" la cancella. Lì si sceglie l'Echo che esegue, si provano i comandi e si cambiano i pulsanti
+  del tablet (`"casa"` in `config.json`, fino a 12; senza la chiave: accendi/spegni tutte le luci, spegni la TV).
+- Non passano mai, né dal tablet né da Jarvis né dalle scorciatoie: acquisti, ordini, chiamate, messaggi,
+  serrature, porte, cancelli e garage (`VIETATI` in `casa.py`).
+- Indirizzi: `GET /api/casa` (stato e pulsanti), `POST /api/casa` `{"id": "c2"}` o `{"comando": "..."}` (tablet,
+  Jarvis, impostazioni), `POST /api/pc/casa/accedi|esci|dispositivo` (solo dal PC).
+- **Jarvis**: "spegni le luci del soggiorno", "accendi la tv", "luci della camera al 30 per cento", "di' ad Alexa
+  di chiudere le tapparelle" li riconosce da solo (`jarvis/casa_voce.py`, in `_comando_locale`) e li passa ad Alexa
+  senza nessun modello, anche in modalità privata (la frase arriva solo ad Amazon, come detta all'Echo). Le frasi
+  più giri le traduce la voce con lo strumento `casa(comando)` di `voce_mcp.py` (persona.md, "Casa"). Frasi con
+  PC, monitor, tablet, tastiera, RGB, Steam e simili restano a Jarvis.
+- Con il PC spento la casa dal tablet non va (il collegamento ad Alexa vive nel server del PC).
+- Provato: accesso, comandi, ripristino dopo un riavvio e un secondo tentativo con la chiave scaduta, divieti,
+  pulsanti e indirizzi HTTP con un Alexa finto (`tests/test_casa.py`, `tests/test_pannello_casa.py`); le frasi di
+  Jarvis; aspetto della finestra (anteprima 960x600) e della sezione delle impostazioni. **Non provato** con un
+  account Amazon vero: le chiamate alla libreria (`_Alexa` in `casa.py`) seguono la sua versione 13.x e sono da
+  verificare al primo accesso.
+
+## Scorciatoie a più passi (2026-11-29)
+Nel campo tasti di una scorciatoia si possono mettere più passi separati da `;` (fino a 16, pause fino a 15 s):
+`win+d; attendi 500; apri:Steam; alexa:spegni le luci; scrivi:ciao; enter`. `apri:` un'app della griglia per
+nome o un indirizzo http(s), `scrivi:` testo nella finestra davanti, `alexa:` un comando della Casa. Nelle
+impostazioni del PC il pulsante **Passi** passa il campo dalla registrazione dei tasti alla scrittura a mano.
+`server/sequenze.py`; si ferma al primo passo che non va e il tablet dice quale. Idea dalle sequenze di MacroPads
+(Homedroid), riscritta. Le combinazioni semplici funzionano come prima.
+
+## Salute del tablet (2026-11-29, app 1.13.0)
+Lo SHIELD è sempre in carica: `Salute.java` legge batteria (livello, temperatura, stato) e la zona termica più calda;
+la pagina la chiede ogni 15 s (`Pannello.saluteTablet`). Da 40 °C compare in alto un 🔋 giallo, da 45 °C rosso con un
+avviso (al massimo ogni 30 minuti); in modalità modifica (✎) c'è il dettaglio. Non provato sul tablet vero: le
+zone termiche potrebbero non essere leggibili dall'app (allora resta solo la batteria).
+
 ## Simbiosi con il PC
 - La simbiosi vive nel processo dell'app (`Applicazione.java`), dichiarato `android:persistent="true"`:
   Android lo avvia all'accensione, non lo chiude per memoria e lo riavvia se muore (provato con `kill -9`).

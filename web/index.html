@@ -20,9 +20,10 @@
       <button data-media="volume_mute" aria-label="Muto">🔇</button>
       <button data-media="volume_up" aria-label="Volume su">🔊</button>
     </div>
+    <button id="casa" class="casa-btn" aria-label="Luci e TV di casa">🏠</button>
     <button id="sentinella" class="sentinella-btn" aria-label="Sentinella">🛡<span id="sentinella-n" class="conta nascosto"></span></button>
     <button id="monitor" class="monitor" aria-label="Secondo monitor">🖥️ Monitor</button>
-    <div class="stato"><span id="punto" class="punto"></span><button id="modifica" aria-label="Modifica">✎</button></div>
+    <div class="stato"><span id="salute-tablet" class="salute-tablet nascosto"></span><span id="punto" class="punto"></span><button id="modifica" aria-label="Modifica">✎</button></div>
   </header>
 
   <section class="metriche">
@@ -80,6 +81,7 @@
   <div id="barra-modifica" class="nascosto">
     <span>Modalità modifica: tocca un riquadro per cambiarlo, ✕ per toglierlo.</span>
     <label class="luce">☀ <input type="range" id="luminosita" min="5" max="100" value="100"></label>
+    <span id="salute-dettagli" class="salute-dettagli"></span>
     <button id="apri-android">Apri Android</button>
     <button id="fine" class="primario">Fatto</button>
   </div>
@@ -94,7 +96,7 @@
   <div class="finestra" id="finestra-tasti">
     <div class="testa-finestra"><strong>Scorciatoia</strong><button class="chiudi">✕</button></div>
     <label>Nome<input type="text" id="t-nome" maxlength="30"></label>
-    <label>Tasti<input type="text" id="t-tasti" placeholder="es. ctrl+shift+m, alt+f10, win+d" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+    <label>Tasti<input type="text" id="t-tasti" placeholder="es. ctrl+shift+m · più passi: win+d; attendi 500; alexa:spegni le luci" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
     <div class="suggerimento">Tasti: ctrl, shift, alt, win, a–z, 0–9, f1–f24, tab, esc, enter, space, printscreen, frecce (left, up…), volume_up/down/mute, media_play_pause</div>
     <div class="icone" id="t-icone"></div>
     <div class="azioni"><button class="via-tastiera" type="button">⌨ Fine</button><button id="t-salva" class="primario">Salva</button></div>
@@ -140,6 +142,14 @@
     <div class="s-nota">Verde: il Portal è collegato e la sessione è potenziata. Giallo: acceso, in attesa che il Portal avvii
       Remote Play. Rosso: spento o chiuso. "!": c'è un problema (si legge qui sopra; "Ripara rete" rimette la rete com'era).</div>
   </div>
+  <div class="finestra" id="finestra-casa">
+    <div class="testa-finestra"><strong>Casa</strong><span id="casa-stato" class="casa-stato"></span><button class="chiudi">✕</button></div>
+    <div class="casa-griglia" id="casa-pulsanti"></div>
+    <div class="riga-cerca"><input type="text" id="casa-testo" maxlength="200" placeholder="Di' ad Alexa… es. accendi la luce in cucina"
+      autocomplete="off" enterkeyhint="send"><button id="casa-invia" class="primario" type="button">Invia</button></div>
+    <div class="s-nota">I comandi passano da Alexa come se glieli dicessi a voce: usa i nomi di luci e TV che hai nell'app
+      Alexa. Acquisti, chiamate e serrature da qui non passano. I pulsanti si cambiano dalle impostazioni sul PC.</div>
+  </div>
   <div class="finestra" id="finestra-energia">
     <div class="testa-finestra"><strong>Cosa vuoi fare con il PC?</strong><button class="chiudi">✕</button></div>
     <div class="scelte-energia">
@@ -151,6 +161,7 @@
   </div>
 </div>
 
+<button id="accendi-pc" class="accendi-pc" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg> Accendi il PC</button>
 <div id="avviso" class="nascosto"></div>
 <script src="pannello.js"></script>
 <script src="jarvis.js"></script>

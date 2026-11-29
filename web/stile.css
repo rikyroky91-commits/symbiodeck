@@ -234,3 +234,30 @@ body.scollegato::after {
   padding: 14px 28px; border-radius: 999px; background: rgba(13, 18, 25, .92); border: 1px solid #22303f;
   color: #e8eef6; font-size: 22px; letter-spacing: .02em; pointer-events: none; z-index: 5;
 }
+
+/* Casa: luci e TV via Alexa (casa.py, dal 2026-11-29) */
+.casa-btn { height: 34px; width: 42px; flex: none; border-radius: 10px; background: var(--scheda); border: 1px solid rgba(255, 196, 61, .35);
+  font-size: 17px; }
+.casa-btn:active { background: var(--scheda-2); }
+.casa-stato { flex: 1; margin: 0 12px; color: var(--caldo); font-size: 13px; }
+.casa-griglia { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0; }
+.casa-tasto { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 6px; border-radius: 12px;
+  background: var(--scheda-2); border: 1px solid var(--bordo); min-height: 74px; }
+.casa-tasto .ic { font-size: 24px; }
+.casa-tasto .nome-c { font-size: 13px; text-align: center; line-height: 1.2; }
+.casa-tasto.lampo { border-color: var(--ok); }
+.casa-tasto.errore { border-color: var(--rovente); }
+
+/* Accendere il PC dal tablet (Wake-on-LAN): solo con il PC che non risponde e il tablet che conosce la scheda */
+.accendi-pc { display: none; position: fixed; left: 50%; top: calc(40% + 52px); transform: translateX(-50%); z-index: 6;
+  padding: 12px 24px; border-radius: 999px; background: #10151d; border: 1px solid rgba(118, 185, 0, .55); color: #e8eef6;
+  font-size: 18px; align-items: center; gap: 10px; }
+.accendi-pc svg { width: 20px; height: 20px; fill: none; stroke: #76b900; stroke-width: 2.4; stroke-linecap: round; }
+.accendi-pc:active { background: #18202b; }
+body.scollegato.puo-accendere .accendi-pc { display: flex; }
+
+/* Come sta il tablet (Salute.java): si vede solo quando la batteria scalda */
+.salute-tablet { font-size: 12px; padding: 3px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.salute-tablet.caldo { color: var(--caldo); }
+.salute-tablet.rovente { color: var(--rovente); }
+#barra-modifica .salute-dettagli { flex: none; color: var(--tenue); font-size: 12px; }

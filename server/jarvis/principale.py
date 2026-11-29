@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, bacchetta, llm_locale, memoria, tastiera, visore
+from . import annulla, audio, bacchetta, casa_voce, llm_locale, memoria, tastiera, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, Emergenza, SintesiLocale
 from .esecutore import trova_claude
@@ -398,6 +398,16 @@ class Jarvis:
                 frase += " Finché hai il visore il microfono del tablet resta spento: guardo solo con la telecamera."
             self.di(frase)
         self._torna_libero()
+
+    def comanda_casa(self, comando, dire=True):
+        """"Jarvis, spegni le luci del soggiorno": il comando va ad Alexa attraverso il pannello (server/casa.py)."""
+        log("casa (locale):", comando)
+        self.evento(azione="Alexa: " + comando[:80])
+        ok, dettaglio = casa_voce.manda(comando, token_pannello()[0])
+        if dire:
+            self.di("Fatto." if ok else f"Alexa non l'ha fatto: {dettaglio}.")
+            self._torna_libero()
+        return ok, dettaglio
 
     def racconta_sentinella(self):
         r = api_pannello("/api/sentinella/riassunto", {})
@@ -918,6 +928,12 @@ class Jarvis:
             return True
         if _SENTINELLA_STATO.match(t):
             threading.Thread(target=self.racconta_sentinella, daemon=True).start()
+            return True
+        # luci e TV di casa: dritte ad Alexa, senza nessun modello (anche in modalità privata: la frase va solo ad
+        # Amazon, come se l'avessi detta all'Echo)
+        comando = casa_voce.capisci(t)
+        if comando:
+            threading.Thread(target=self.comanda_casa, args=(comando,), daemon=True).start()
             return True
         if _PRIVATA_NO.match(t):
             if self.imp.get("privata"):
@@ -1981,6 +1997,9 @@ class Gestore(BaseHTTPRequestHandler):
             if u.path == "/jarvis/promemoria":
                 j.promemoria.togli(int(d["togli"]) if "togli" in d else None)
                 return self.manda(200, {"promemoria": j.promemoria.elenco()})
+            if u.path == "/jarvis/interno/casa":     # strumento casa() della voce
+                ok, dettaglio = j.comanda_casa(str(d.get("comando", ""))[:200], dire=False)
+                return self.manda(200, {"ok": ok, "dettaglio": dettaglio})
             if u.path == "/jarvis/interno/ricorda":
                 fiducia = j.ricorda(str(d.get("fatto", ""))[:400])
                 return self.manda(200, {"fiducia": fiducia})

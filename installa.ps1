@@ -37,6 +37,13 @@ if ($jarvis -match '^[sSyY]') {
     Write-Host "      Jarvis installato: parte con il pannello. Sul tablet: scorri dal bordo sinistro verso destra."
 }
 
+# 2c. Casa (facoltativo): luci e TV di Alexa dal pannello e da Jarvis
+$casa = Read-Host "Comandare luci e TV di Alexa dal tablet e da Jarvis? Poche librerie, l'accesso ad Alexa si fa poi nelle impostazioni. [s/N]"
+if ($casa -match '^[sSyY]') {
+    & python.exe -m pip install --user --quiet --disable-pip-version-check -r (Join-Path $qui "requirements-casa.txt")
+    Write-Host "      Casa installata: collega Alexa dalle impostazioni del pannello, sezione Casa."
+}
+
 # 3. Avvio automatico all'accesso a Windows (attivita' pianificata dell'utente corrente)
 $azione = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$(Join-Path $server 'avvia-pannello.vbs')`"" -WorkingDirectory $server
 $quando = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME

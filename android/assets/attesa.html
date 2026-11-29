@@ -12,6 +12,7 @@
   h1 { font-weight: 300; font-size: 26px; margin: 6px 0 0; }
   p { color: #7d8a9c; margin: 0; font-size: 14px; max-width: 520px; line-height: 1.5; }
   .ora { font-size: 64px; font-weight: 200; }
+  .accendi { border-color: rgba(118, 185, 0, .6); font-size: 18px; padding: 12px 24px; }
   button { margin-top: 8px; padding: 10px 18px; border-radius: 10px; border: 1px solid rgba(255,255,255,.12);
     background: #10151d; color: #e8eef6; font: inherit; }
 </style>
@@ -22,6 +23,8 @@
   <h1 id="titolo">In attesa del PC…</h1>
   <p id="testo">Il pannello si collega da solo appena il PC è acceso e il programma "Pannello" è in esecuzione.
      Va bene sia col cavo USB sia in Wi-Fi sulla stessa rete.</p>
+  <button id="accendi" class="accendi" style="display:none" onclick="accendi()">⏻ Accendi il PC</button>
+  <p id="esito-accendi"></p>
   <button onclick="window.Pannello && window.Pannello.apriAndroid()">Apri Android</button>
 <script>
   // Tablet mai abbinato: istruzioni per farlo (in italiano e in inglese)
@@ -33,6 +36,16 @@
         "Il tablet lo trova da solo, sulla stessa rete Wi-Fi o col cavo USB."
       : "On your PC, start the Panel server and click <b>📲 Abbina un tablet</b> (pair a tablet) in its settings.<br>" +
         "The tablet finds it on its own, over the same Wi-Fi network or a USB cable.";
+  }
+  // PC addormentato: il tablet lo sveglia con il pacchetto magico (Risveglio.java, schede imparate a PC acceso)
+  if (window.Pannello && window.Pannello.puoAccenderePc && window.Pannello.puoAccenderePc()) {
+    document.getElementById("accendi").style.display = "inline-block";
+  }
+  function accendi() {
+    var ok = window.Pannello && window.Pannello.accendiPc && window.Pannello.accendiPc();
+    document.getElementById("esito-accendi").textContent = ok
+      ? "Sveglio il PC… il pannello torna da solo appena è acceso."
+      : "Il tablet non conosce ancora la scheda di rete del PC.";
   }
   function ora() { var d = new Date(); document.getElementById("ora").textContent =
     ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }

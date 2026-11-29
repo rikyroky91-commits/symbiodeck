@@ -24,7 +24,11 @@ controls, plus a one-tap second monitor.** Built to give a slow, forgotten table
   your Claude subscription, no other API keys. Swipe from the left edge for the
   animated Jarvis panel: live state, transcript, typed commands and all settings (mic/speakers on tablet or PC,
   voice, model, confirmations…). Local wake word (openWakeWord) and speech recognition (faster-whisper)
-- ⏻ **Power button** on the panel: sleep, hibernate, restart or full shutdown of the PC
+- ⏻ **Power button** on the panel: sleep, hibernate, restart or full shutdown of the PC, and **wake it back up from
+  the tablet** (Wake-on-LAN: the tablet learns the PC's network card while it's on)
+- 🏠 **Home lights and TVs through Alexa** (optional): buttons and a "tell Alexa…" field on the tablet, and Jarvis
+  handles "turn off the living room lights" locally, without any AI model. Purchases, calls and locks never pass
+- ⌨️ **Multi-step shortcuts**: `win+d; wait 500; apri:Steam; alexa:spegni le luci` on a single button
 - 🔗 **"Symbiosis" with the PC**: the tablet's screen turns off when the PC sleeps or shuts down and turns back on when it wakes (Windows power events, plus a silent-stream watchdog for sleeps Windows doesn't announce)
 - 📲 **Zero-config pairing**: the tablet finds the PC on its own over Wi-Fi (UDP broadcast) or USB (`adb reverse`); the access key is shared only in a 10-minute pairing window
 - 🔒 Local network only, token-protected API, separate PC-only key for the settings page

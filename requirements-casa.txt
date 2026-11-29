@@ -1,0 +1,5 @@
+# Casa (facoltativo): luci e TV di Alexa dal pannello e da Jarvis (server/casa.py)
+#   python -m pip install --user -r requirements-casa.txt
+# Libreria dell'integrazione "Alexa Devices" di Home Assistant: se Amazon cambia qualcosa, aggiornala con -U
+aioamazondevices>=13.3
+aiohttp>=3.9
