@@ -38,6 +38,48 @@ class AlexaFinto:
     async def chiudi(self):
         pass
 
+    # il resto di Alexa (casa._Alexa.m_*): dati finti in memoria
+    async def chiama(self, metodo, echo, args):
+        assert metodo in casa.METODI, metodo
+        if not hasattr(self, "chiamate"):
+            self.chiamate, self.voci = [], {"L1": [{"id": "v1", "nome": "pane", "fatto": False, "versione": 3},
+                                                  {"id": "v2", "nome": "uova", "fatto": True, "versione": 1}]}
+        args = dict(args or {})
+        self.chiamate.append((metodo, echo, args))
+        if metodo == "liste":
+            return [{"id": "L1", "tipo": "SHOP", "nome": ""}, {"id": "L2", "tipo": "TODO", "nome": ""},
+                    {"id": "L3", "tipo": "CUSTOM", "nome": "Regali"}]
+        if metodo == "elementi":
+            return [dict(v) for v in self.voci.get(args["lista"], [])]
+        if metodo == "aggiungi":
+            self.voci.setdefault(args["lista"], []).append({"id": f"n{len(self.chiamate)}", "nome": args["cosa"],
+                                                            "fatto": False, "versione": 1})
+            return None
+        if metodo == "spunta":
+            for v in self.voci[args["lista"]]:
+                if v["id"] == args["id"]:
+                    assert v["versione"] == args["versione"]
+                    v["fatto"] = True
+            return None
+        if metodo == "programmi":
+            return [{"echo": "Echo camera", "tipo": "Alarm", "stato": "ON", "etichetta": "",
+                     "quando": "2026-11-30T07:30:00"},
+                    {"echo": "Echo camera", "tipo": "Alarm", "stato": "OFF", "etichetta": "", "quando": "2026-11-30T06:00:00"},
+                    {"echo": "Echo Dot soggiorno", "tipo": "Timer", "stato": "ON", "etichetta": "pasta",
+                     "quando": "2026-11-29T20:10:00"}]
+        if metodo == "sensori":
+            return [{"echo": "Echo Dot soggiorno", "nome": "temperature", "valore": 21.5, "unita": "CELSIUS"},
+                    {"echo": "Echo camera", "nome": "temperature", "valore": 19.0, "unita": "CELSIUS"},
+                    {"echo": "Echo camera", "nome": "illuminance", "valore": 40, "unita": ""}]
+        if metodo == "storico":
+            return [{"echo": "Echo camera", "quando": 2, "detto": "che ore sono", "risposta": "", "chi": "Riccardo"},
+                    {"echo": "Echo Dot soggiorno", "quando": 1, "detto": "metti musica", "risposta": "", "chi": ""}]
+        if metodo == "routine_elenco":
+            return ["Buonanotte", "Esco di casa", "Apri il garage"]
+        if metodo == "musica_stato":
+            return {"S1": "PLAYING", "S2": "IDLE"}
+        return None    # annuncio, routine, media
+
 
 def nuova(alexa=None):
     c = casa.Casa(Path(tempfile.mkdtemp()), log=lambda *a: None, alexa=alexa or AlexaFinto())
@@ -204,6 +246,153 @@ def test_jarvis_manda_al_pannello():
     assert casa_voce.manda("spegni la tv", "chiave", porta, attesa=2) == (False, "il pannello sul PC non risponde")
 
 
+def _collegata():
+    a = AlexaFinto()
+    c = nuova(a)
+    c.accedi("io@esempio.it", "pw", "123456")
+    return a, c
+
+
+def test_liste_di_alexa():
+    a, c = _collegata()
+    assert c.lista("spesa") == {"lista": "lista della spesa", "elementi": ["pane"]}   # le voci spuntate no
+    assert c.aggiungi_a_lista("  latte. ", "lista della spesa")["aggiunto"] == "latte"
+    assert c.lista()["elementi"] == ["pane", "latte"]
+    assert c.spunta("Pan")["spuntato"] == "pane"
+    assert c.lista()["elementi"] == ["latte"]
+    assert c.lista("regali") == {"lista": "Regali", "elementi": []}
+    assert c.lista("cose da fare")["lista"] == "lista delle cose da fare"
+    for male in (lambda: c.lista("vacanze"), lambda: c.spunta("caffè"), lambda: c.aggiungi_a_lista(" ")):
+        try:
+            male()
+            assert False
+        except ValueError:
+            pass
+    assert c.azione({"azione": "liste"}) == {"liste": ["lista della spesa", "lista delle cose da fare", "Regali"]}
+
+
+def test_sveglie_sensori_storico():
+    a, c = _collegata()
+    assert [p["quando"] for p in c.sveglie()] == ["2026-11-29T20:10:00", "2026-11-30T07:30:00"]   # spente no
+    assert len(c.sensori()) == 3 and c.storico()[0]["chi"] == "Riccardo"
+    try:
+        c.azione({"azione": "boh"})
+        assert False
+    except ValueError as e:
+        assert "sconosciuta" in str(e)
+
+
+def test_annunci_routine_musica():
+    a, c = _collegata()
+    assert c.annuncia("La cena è pronta", "tutti")["dove"] == "tutti gli Echo"
+    assert c.annuncia("Vieni giù", "camera")["dove"] == "Echo camera"
+    assert [x[0] for x in a.chiamate].count("annuncio") == 3
+    assert c.routine("buonanotte")["routine"] == "Buonanotte"
+    assert c.routine("esco")["routine"] == "Esco di casa"              # una parte del nome, se è una sola
+    for male in ("apri il garage", "garage", "vacanze"):              # le serrature e i garage mai
+        try:
+            c.routine(male)
+            assert False, male
+        except ValueError:
+            pass
+    assert c.esegui("routine:Buonanotte", da="tablet")["routine"] == "Buonanotte"   # pulsante del tablet
+    assert ("routine", None, {"nome": "Buonanotte"}) in a.chiamate
+    assert c.musica("pausa")["ok"]
+    try:
+        c.musica("balla")
+        assert False
+    except ValueError:
+        pass
+    a.chiamate.clear()
+    fermati = c.pausa_musica()["fermati"]
+    assert fermati == ["S1"] and [x[2] for x in a.chiamate if x[0] == "media"] == [{"comando": "Pause"}]
+    c.riprendi_musica(fermati + ["SCONOSCIUTO"])
+    assert [x[2] for x in a.chiamate if x[0] == "media"][-1] == {"comando": "Play"}
+    try:
+        c.annuncia("ciao", "Echo cucina")
+        assert False
+    except ValueError as e:
+        assert "Echo camera" in str(e)
+
+
+def test_jarvis_capisce_il_resto_di_alexa():
+    capisci = casa_voce.capisci_altro
+    assert capisci("aggiungi il latte alla lista della spesa") == ("aggiungi", {"cosa": "latte", "lista": "spesa"})
+    assert capisci("per favore metti l'acqua nella lista della spesa grazie") == (
+        "aggiungi", {"cosa": "acqua", "lista": "spesa"})
+    assert capisci("togli il pane dalla lista della spesa") == ("spunta", {"cosa": "pane", "lista": "spesa"})
+    assert capisci("cosa c'è nella lista della spesa") == ("lista", {"lista": "spesa"})
+    assert capisci("leggimi la lista delle cose da fare") == ("lista", {"lista": "cose da fare"})
+    assert capisci("a che ora suona la sveglia domani") == ("sveglie", {})
+    assert capisci("che temperatura c'è in soggiorno") == ("sensori", {"dove": "soggiorno"})
+    assert capisci("che temperatura ha la cpu") is None and capisci("che temperatura c'è nel pc") is None
+    assert capisci("annuncia a tutti che è pronta la cena") == ("annuncio", {"testo": "è pronta la cena", "echo": "tutti"})
+    assert capisci("avvia la routine buonanotte") == ("routine", {"nome": "buonanotte"})
+    assert capisci("buonanotte", ["Buonanotte"]) == ("routine", {"nome": "Buonanotte"})
+    assert capisci("buonanotte") is None
+    assert capisci("metti in pausa la musica") == ("musica", {"comando": "pausa"})
+    assert capisci("prossima canzone") == ("musica", {"comando": "avanti"})
+    assert capisci("che tempo fa domani") == ("chiedi", {"comando": "che tempo fa domani"})
+    assert capisci("metti la musica jazz") == ("chiedi", {"comando": "metti la musica jazz"})
+    for altro in ("spegni le luci", "apri steam", "aggiungi un promemoria alle 18", "alza il volume"):
+        assert capisci(altro) is None, altro
+
+
+def test_jarvis_racconta():
+    from datetime import datetime
+    r = casa_voce.racconta
+    assert r("lista", {"lista": "lista della spesa", "elementi": ["pane", "latte", "uova"]}) == \
+        "Nella lista della spesa: pane, latte e uova."
+    assert r("lista", {"lista": "lista della spesa", "elementi": []}) == "La lista della spesa è vuota."
+    sveglie = [{"echo": "Echo camera", "tipo": "Alarm", "etichetta": "", "quando": "2026-11-30T07:30:00"},
+               {"echo": "Echo Dot", "tipo": "Timer", "etichetta": "pasta", "quando": "2026-11-29T20:10:00"}]
+    assert r("sveglie", {"sveglie": sveglie}, adesso=datetime(2026, 11, 29, 19, 0)) == \
+        "Sveglia domani alle 7:30 su Echo camera e timer \"pasta\" alle 20:10 su Echo Dot."
+    sensori = [{"echo": "Echo soggiorno", "nome": "temperature", "valore": 21.5},
+               {"echo": "Echo camera", "nome": "temperature", "valore": 19.0}]
+    assert r("sensori", {"sensori": sensori}, {"dove": "camera"}) == "19 gradi su Echo camera."
+    assert r("sensori", {"sensori": sensori}) == "21,5 gradi su Echo soggiorno e 19 gradi su Echo camera."
+    assert r("sensori", {"sensori": []}) == "Nessun Echo ha un sensore di temperatura."
+
+
+def test_musica_in_pausa_mentre_parli():
+    import time as tempo
+    chiamate = []
+
+    def azione(nome, **a):
+        chiamate.append((nome, a))
+        return True, {"fermati": ["S1"]} if nome == "pausa_musica" else {"ok": True}
+    p = casa_voce.PausaMusica(lambda: "t", log=lambda *a: None, pronta_fn=lambda: True, azione_fn=azione)
+    p.attivo(True)
+    p.attivo(True)          # stesso stato: niente
+    for _ in range(50):
+        if p.fermati:
+            break
+        tempo.sleep(0.02)
+    p.attivo(False)
+    for _ in range(50):
+        if len(chiamate) == 2:
+            break
+        tempo.sleep(0.02)
+    assert chiamate == [("pausa_musica", {}), ("riprendi_musica", {"seriali": ["S1"]})]
+    p.attivo(True)          # musica cambiata da te nella conversazione: alla fine non si riprende
+    for _ in range(50):
+        if p.fermati:
+            break
+        tempo.sleep(0.02)
+    p.dimentica()
+    p.attivo(False)
+    tempo.sleep(0.2)
+    assert [c[0] for c in chiamate] == ["pausa_musica", "riprendi_musica", "pausa_musica"] and not p.fermati
+    del chiamate[2:]
+    spenta = casa_voce.PausaMusica(lambda: "t", log=lambda *a: None, abilitata=lambda: False,
+                                   pronta_fn=lambda: True, azione_fn=azione)
+    spenta.attivo(True)
+    spenta.attivo(False)
+    tempo.sleep(0.1)
+    assert len(chiamate) == 2
+
+
 def test_alexa_in_un_altro_python():
     """Il pannello sul Python 3.11, la libreria sul 3.12: casa_processo.py a parte. Qui con questo stesso Python
     (le operazioni provate non toccano la libreria): risposte con lettere accentate, errori, processo che cade."""
@@ -219,6 +408,13 @@ def test_alexa_in_un_altro_python():
         assert False
     except RuntimeError as e:
         assert "sconosciuta" in str(e)
+    for args, atteso in (({"metodo": "boh", "seriale": None, "args": {}}, "sconosciuta"),
+                         ({"metodo": "annuncio", "seriale": "S9", "args": {"testo": "x"}}, "LookupError")):
+        try:
+            a._chiama("chiama", args, attesa=20)
+            assert False
+        except RuntimeError as e:
+            assert atteso in str(e), e
     a._proc.kill()
     a._proc.wait()
     try:

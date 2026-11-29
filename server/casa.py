@@ -41,6 +41,10 @@ PULSANTI_PREDEFINITI = [
     {"nome": "Spegni TV", "icona": "📺", "comando": "spegni la tv"},
 ]
 MAX_PULSANTI = 12
+# comandi della musica degli Echo (Casa.musica) -> nomi di AmazonMediaControls
+MEDIA = {"pausa": "Pause", "metti in pausa": "Pause", "riprendi": "Play", "play": "Play", "continua": "Play",
+         "avanti": "Next", "prossima": "Next", "successiva": "Next", "indietro": "Previous", "precedente": "Previous",
+         "stop": "Stop", "ferma": "Stop"}
 
 
 def pulisci_comando(testo):
@@ -107,7 +111,9 @@ class _Alexa:
     async def dispositivi(self):
         """[(seriale, nome, oggetto)] degli Echo accesi che capiscono la voce (i comandi passano da uno di loro)."""
         trovati = []
-        for seriale, d in (await self.api.get_devices_data()).items():
+        tutti = await self.api.get_devices_data()
+        self._tutti = tutti
+        for seriale, d in tutti.items():
             voce = getattr(d, "voice_control_supported", None)
             famiglia = str(getattr(d, "device_family", "")).upper()
             if voce is False or (voce is None and famiglia not in ("ECHO", "KNIGHT", "ROOK")):
@@ -120,10 +126,88 @@ class _Alexa:
     async def testo(self, dispositivo, comando):
         await self.api.call_alexa_text_command(dispositivo, comando)
 
+    # ------------------------------------------------------------ il resto (dal 2026-11-29, per Jarvis)
+    # Ognuna riceve l'Echo scelto da Casa (o None) e argomenti JSON, e restituisce dati JSON: così le stesse
+    # funzioni girano qui o in casa_processo.py, sotto un altro Python (vedi Casa.azione e METODI).
+    def _nome(self, seriale):
+        d = (getattr(self, "_tutti", None) or {}).get(seriale)
+        return str(getattr(d, "account_name", "") or seriale)
+
+    async def m_liste(self, _echo):
+        return [{"id": l.id, "tipo": str(getattr(l.list_type, "value", l.list_type)), "nome": l.name or ""}
+                for l in self.api.todo_lists]
+
+    async def m_elementi(self, _echo, lista):
+        voci = (await self.api.get_todo_list_items(lista)).values()
+        return [{"id": v.id, "nome": v.name, "fatto": str(getattr(v.status, "value", v.status)) == "COMPLETE",
+                 "versione": v.version} for v in voci]
+
+    async def m_aggiungi(self, _echo, lista, cosa):
+        await self.api.add_todo_list_item(lista, cosa)
+
+    async def m_spunta(self, _echo, lista, id, versione):
+        await self.api.set_todo_list_item_checked_status(lista, id, True, versione)
+
+    async def m_programmi(self, _echo):
+        """Sveglie, timer e promemoria di tutti gli Echo (letti con i dispositivi)."""
+        fuori = []
+        for seriale, d in (getattr(self, "_tutti", None) or {}).items():
+            for p in (getattr(d, "notifications", None) or {}).values():
+                quando = getattr(p, "next_occurrence", None)
+                fuori.append({"echo": self._nome(seriale), "tipo": str(p.type), "stato": str(p.status),
+                              "etichetta": str(p.label or ""), "quando": quando.isoformat() if quando else ""})
+        return fuori
+
+    async def m_sensori(self, _echo):
+        fuori = []
+        for seriale, sensori in (self.api.sensors or {}).items():
+            for s in sensori.values():
+                if s.error or s.value is None:
+                    continue
+                fuori.append({"echo": self._nome(seriale), "nome": str(s.name), "valore": s.value,
+                              "unita": str(s.scale or "")})
+        return fuori
+
+    async def m_storico(self, _echo):
+        """L'ultima cosa detta a ogni Echo: dove sei stato l'ultima volta e chi ha parlato (profili vocali)."""
+        fuori = []
+        for seriale, r in (await self.api.sync_history_state()).items():
+            fuori.append({"echo": self._nome(seriale), "quando": int(r.timestamp), "detto": str(r.title or ""),
+                          "risposta": str(r.sub_title or ""), "chi": r.person_first_name or ""})
+        return sorted(fuori, key=lambda r: -r["quando"])
+
+    async def m_annuncio(self, echo, testo):
+        await self.api.call_alexa_announcement(echo, testo)
+
+    async def m_routine_elenco(self, _echo):
+        return list(self.api.routines or [])
+
+    async def m_routine(self, _echo, nome):
+        await self.api.call_routine(nome)
+
+    async def m_musica_stato(self, _echo):
+        """{seriale: "PLAYING"|"PAUSED"|...} degli Echo che stanno suonando qualcosa."""
+        await self.api.sync_media_state()
+        stati = await self.api._media_handler.media_states   # la libreria non lo espone in pubblico
+        return {s: str(m.player_state or "") for s, m in (stati or {}).items()}
+
+    async def m_media(self, echo, comando):
+        from aioamazondevices.structures import AmazonMediaControls
+        await self.api.send_media_command(echo, AmazonMediaControls[comando])
+
+    async def chiama(self, metodo, echo, args):
+        if metodo not in METODI:
+            raise ValueError(f"azione di Alexa sconosciuta: {metodo}")
+        return await getattr(self, "m_" + metodo)(echo, **(args or {}))
+
     async def chiudi(self):
         if self.sessione is not None and not self.sessione.closed:
             await self.sessione.close()
         self.api = None
+
+
+METODI = {"liste", "elementi", "aggiungi", "spunta", "programmi", "sensori", "storico", "annuncio",
+          "routine_elenco", "routine", "musica_stato", "media"}
 
 
 def _libreria_qui():
@@ -251,6 +335,10 @@ class _AlexaEsterna:
 
     async def testo(self, seriale, comando):
         await asyncio.to_thread(self._chiama, "testo", {"seriale": seriale, "comando": comando})
+
+    async def chiama(self, metodo, seriale, args):
+        return await asyncio.to_thread(self._chiama, "chiama", {"metodo": metodo, "seriale": seriale,
+                                                                "args": args or {}})
 
     async def chiudi(self):
         if self._proc is not None and self._proc.poll() is None:
@@ -403,6 +491,8 @@ class Casa:
     # ------------------------------------------------------------ comandi
     def esegui(self, comando, da="pannello"):
         comando = pulisci_comando(comando)
+        if comando.lower().startswith("routine:"):   # pulsante o passo "routine:Buonanotte": una routine di Alexa
+            return dict(self.routine(comando[8:], da=da), comando=comando)
         with self._blocco:
             try:
                 dati = self._assicura()
@@ -427,6 +517,209 @@ class Casa:
             self.ultimo = {"comando": comando, "ora": time.time(), "ok": True}
         self.log(f"casa ({da}): '{comando}' su {echo[1]}")
         return {"ok": True, "comando": comando, "echo": echo[1]}
+
+    # ------------------------------------------------------------ il resto di Alexa (dal 2026-11-29, per Jarvis)
+    def _scegli_echo(self, nome, dati):
+        if not nome:
+            return self._echo(dati)
+        voluto = str(nome).lower().strip()
+        for d in self._dispositivi:
+            if d[1].lower() == voluto:
+                return d
+        simili = [d for d in self._dispositivi if voluto in d[1].lower()]
+        if len(simili) == 1:
+            return simili[0]
+        raise ValueError(f"nessun Echo si chiama \"{nome}\": ci sono {', '.join(d[1] for d in self._dispositivi)}")
+
+    def _chiama(self, metodo, echo=None, attesa=45, **args):
+        """Una funzione di _Alexa.m_* con l'accesso e gli Echo pronti. echo: None (nessuno), "" (quello scelto
+        nelle impostazioni), un nome, o una tupla già scelta. Una chiave scaduta si riprova una volta, come esegui."""
+        def una():
+            dati = self._assicura()
+            scelto = None if echo is None else echo if isinstance(echo, tuple) else self._scegli_echo(echo, dati)
+            return self._esegui(self._alexa.chiama(metodo, scelto and scelto[2], args), attesa)
+        with self._blocco:
+            try:
+                try:
+                    return una()
+                except ValueError:
+                    raise
+                except Exception as e:
+                    self._pronta, self._dispositivi = False, []
+                    self.log(f"casa: {metodo} non riuscito, riprovo:", _breve(e))
+                    return una()
+            except ValueError:
+                raise
+            except Exception as e:
+                self.errore = f"Alexa non ha risposto: {_breve(e)}"
+                raise ValueError(self.errore) from None
+
+    def _lista(self, quale):
+        """La lista di Alexa per nome ("spesa", "cose da fare", o il nome di una lista creata nell'app)."""
+        quale = str(quale or "spesa").lower().strip()
+        tipo = "SHOP" if "spesa" in quale else "TODO" if "fare" in quale or quale in ("todo", "compiti") else None
+        liste = self._chiama("liste")
+        for l in liste:
+            if (tipo and l["tipo"] == tipo) or (l["nome"] and l["nome"].lower() == quale):
+                return l
+        simili = [l for l in liste if l["nome"] and quale in l["nome"].lower()]
+        if simili:
+            return simili[0]
+        nomi = ", ".join(l["nome"] or {"SHOP": "spesa", "TODO": "cose da fare"}.get(l["tipo"], l["tipo"])
+                         for l in liste)
+        raise ValueError(f"nessuna lista \"{quale}\" su Alexa: ci sono {nomi or 'nessuna lista'}")
+
+    @staticmethod
+    def _nome_lista(l):
+        return l["nome"] or {"SHOP": "lista della spesa", "TODO": "lista delle cose da fare"}.get(l["tipo"], "lista")
+
+    def lista(self, quale="spesa"):
+        l = self._lista(quale)
+        voci = [v["nome"] for v in self._chiama("elementi", lista=l["id"]) if not v["fatto"]]
+        return {"lista": self._nome_lista(l), "elementi": voci}
+
+    def aggiungi_a_lista(self, cosa, quale="spesa"):
+        cosa = " ".join(str(cosa or "").split()).strip(" .,;")[:100]
+        if len(cosa) < 2:
+            raise ValueError("cosa devo aggiungere?")
+        l = self._lista(quale)
+        self._chiama("aggiungi", lista=l["id"], cosa=cosa)
+        self.log(f"casa: '{cosa}' aggiunto a {self._nome_lista(l)}")
+        return {"ok": True, "lista": self._nome_lista(l), "aggiunto": cosa}
+
+    def spunta(self, cosa, quale="spesa"):
+        l = self._lista(quale)
+        voluto = str(cosa or "").lower().strip()
+        voci = [v for v in self._chiama("elementi", lista=l["id"]) if not v["fatto"]]
+        trovata = next((v for v in voci if v["nome"].lower() == voluto), None) or next(
+            (v for v in voci if voluto and voluto in v["nome"].lower()), None)
+        if not trovata:
+            raise ValueError(f"\"{cosa}\" non è nella {self._nome_lista(l)}")
+        self._chiama("spunta", lista=l["id"], id=trovata["id"], versione=trovata["versione"])
+        return {"ok": True, "lista": self._nome_lista(l), "spuntato": trovata["nome"]}
+
+    def sveglie(self):
+        """Sveglie, timer e promemoria attivi degli Echo, dal più vicino."""
+        tutti = self._chiama("programmi")
+        attivi = [p for p in tutti if p["stato"].upper() in ("ON", "ACTIVE", "") and p["quando"]]
+        return sorted(attivi, key=lambda p: p["quando"])
+
+    def sensori(self):
+        return self._chiama("sensori")
+
+    def storico(self):
+        return self._chiama("storico")
+
+    def annuncia(self, testo, echo=""):
+        """Jarvis parla dagli Echo: testo detto con la voce di Alexa su un Echo, o su tutti con echo="tutti"."""
+        testo = " ".join(str(testo or "").split())[:250]
+        if len(testo) < 2:
+            raise ValueError("cosa devo annunciare?")
+        if str(echo).lower() in ("tutti", "tutta la casa", "casa", "ovunque"):
+            self._assicura_fuori_blocco()
+            for d in list(self._dispositivi):
+                self._chiama("annuncio", echo=d, testo=testo)
+            dove = "tutti gli Echo"
+        else:
+            self._assicura_fuori_blocco()
+            with self._blocco:
+                d = self._scegli_echo(echo, self._leggi())
+            self._chiama("annuncio", echo=d, testo=testo)
+            dove = d[1]
+        self.log(f"casa: annuncio su {dove}")
+        return {"ok": True, "dove": dove}
+
+    def _assicura_fuori_blocco(self):
+        with self._blocco:
+            try:
+                self._assicura()
+            except ValueError:
+                raise
+            except Exception as e:
+                raise ValueError(f"Alexa non risponde: {_breve(e)}") from None
+
+    def routine_elenco(self):
+        return self._chiama("routine_elenco")
+
+    def routine(self, nome, da="pannello"):
+        """Avvia una routine dell'app Alexa per nome (anche solo una parte del nome, se è una sola)."""
+        voluto = " ".join(str(nome or "").split()).strip(" .!?").lower()
+        if VIETATI.search(voluto):
+            raise ValueError("routine con acquisti, chiamate, messaggi o serrature: falla partire dall'app Alexa")
+        nomi = self.routine_elenco()
+        scelta = next((n for n in nomi if n.lower() == voluto), None)
+        if scelta is None:
+            simili = [n for n in nomi if voluto and voluto in n.lower()]
+            if len(simili) != 1:
+                raise ValueError(f"nessuna routine \"{nome}\" su Alexa: ci sono {', '.join(nomi) or 'nessuna routine'}")
+            scelta = simili[0]
+        if VIETATI.search(scelta):
+            raise ValueError("routine con acquisti, chiamate, messaggi o serrature: falla partire dall'app Alexa")
+        self._chiama("routine", nome=scelta)
+        self.log(f"casa ({da}): routine '{scelta}'")
+        return {"ok": True, "routine": scelta}
+
+    def musica(self, comando, echo=""):
+        """pausa | riprendi | avanti | indietro | stop su un Echo (vuoto: quello scelto nelle impostazioni)."""
+        tasto = MEDIA.get(str(comando or "").lower().strip())
+        if not tasto:
+            raise ValueError("si può: pausa, riprendi, avanti, indietro, stop")
+        self._chiama("media", echo=echo, comando=tasto)
+        return {"ok": True}
+
+    def pausa_musica(self):
+        """Mette in pausa gli Echo che stanno suonando (mentre parli a Jarvis). I seriali, per riprendi_musica."""
+        stati = self._chiama("musica_stato")
+        fermati = []
+        with self._blocco:
+            echo = {d[0]: d for d in self._dispositivi}
+        for seriale, stato in stati.items():
+            if stato.upper() == "PLAYING" and seriale in echo:
+                try:
+                    self._chiama("media", echo=echo[seriale], comando="Pause")
+                    fermati.append(seriale)
+                except ValueError as e:
+                    self.log("casa: pausa non riuscita su", echo[seriale][1], e)
+        return {"ok": True, "fermati": fermati}
+
+    def riprendi_musica(self, seriali):
+        with self._blocco:
+            echo = {d[0]: d for d in self._dispositivi}
+        for seriale in seriali or []:
+            if seriale in echo:
+                self._chiama("media", echo=echo[seriale], comando="Play")
+        return {"ok": True}
+
+    def azione(self, d):
+        """POST /api/casa/azione dal tablet, da Jarvis o dalle impostazioni: {"azione": ..., argomenti}."""
+        a = str(d.get("azione") or "")
+        if a == "lista":
+            return self.lista(d.get("lista") or "spesa")
+        if a == "aggiungi":
+            return self.aggiungi_a_lista(d.get("cosa"), d.get("lista") or "spesa")
+        if a == "spunta":
+            return self.spunta(d.get("cosa"), d.get("lista") or "spesa")
+        if a == "liste":
+            return {"liste": [self._nome_lista(l) for l in self._chiama("liste")]}
+        if a == "sveglie":
+            return {"sveglie": self.sveglie()}
+        if a == "sensori":
+            return {"sensori": self.sensori()}
+        if a == "storico":
+            return {"storico": self.storico()}
+        if a == "annuncio":
+            return self.annuncia(d.get("testo"), d.get("echo") or "")
+        if a == "routine":
+            return self.routine(d.get("nome"), da=str(d.get("da") or "pannello")[:20])
+        if a == "routine_elenco":
+            return {"routine": self.routine_elenco()}
+        if a == "musica":
+            return self.musica(d.get("comando"), d.get("echo") or "")
+        if a == "pausa_musica":
+            return self.pausa_musica()
+        if a == "riprendi_musica":
+            return self.riprendi_musica([str(s) for s in (d.get("seriali") or [])][:20])
+        raise ValueError(f"azione della casa sconosciuta: {a}")
 
     # ------------------------------------------------------------ stato
     def stato(self, aggiorna=False):

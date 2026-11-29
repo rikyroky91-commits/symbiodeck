@@ -1673,6 +1673,8 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, self.aggiorna_config(dati, livello))
             if u.path == "/api/casa":   # dal tablet, da Jarvis o dalle impostazioni: un comando ad Alexa
                 return self.manda(200, self.comando_casa(dati))
+            if u.path == "/api/casa/azione":   # liste, sveglie, sensori, annunci, routine, musica (casa.py)
+                return self.manda(200, self.casa().azione(dati))
             if livello == "pc" and u.path == "/api/pc/casa/accedi":
                 return self.manda(200, self.casa().accedi(dati.get("email"), dati.get("password"), dati.get("codice")))
             if livello == "pc" and u.path == "/api/pc/casa/esci":

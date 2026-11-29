@@ -6,6 +6,8 @@ fa l'esecutore, un Claude Code completo in un processo a parte. Questi strumenti
   stato_lavoro()     - a che punto è l'esecutore
   ferma_lavoro()     - ferma il lavoro in corso
   casa(comando)      - luci, TV e dispositivi di casa attraverso Alexa (server/casa.py)
+  chiedi_ad_alexa, alexa_lista, alexa_info, alexa_annuncio, alexa_routine, alexa_musica - il resto di Alexa
+                       (domande ad Alexa+, liste, sveglie, sensori, annunci, routine, musica; dal 2026-11-29)
   ricorda(fatto)     - salva un fatto nella memoria a lungo termine (memoria.py)
   dimentica(numero)  - toglie dalla memoria il fatto con quel numero
   promemoria(...)    - un promemoria a un'ora precisa (quelli semplici li capisce Jarvis da solo, senza Claude)
@@ -74,6 +76,67 @@ def casa(comando: str) -> str:
     except OSError as e:
         return f"Casa non raggiungibile: {e}"
     return "Fatto: Alexa ha ricevuto il comando." if d.get("ok") else f"Non fatto: {d.get('dettaglio', '')}"
+
+
+def _alexa(azione, **args):
+    try:
+        d = _jarvis("alexa", {"azione": azione, "args": args}, attesa=70)
+    except OSError as e:
+        return f"Alexa non raggiungibile: {e}"
+    return d.get("testo") or ("Fatto." if d.get("ok") else "Non fatto.")
+
+
+@server.tool()
+def chiedi_ad_alexa(domanda: str) -> str:
+    """Passa una domanda ad Alexa (l'utente ha Alexa+): meteo, notizie, traffico, calendario, orari dei negozi,
+    musica da mettere ("metti musica rilassante in cucina"), timer e sveglie da impostare. Risponde lei a voce
+    dall'Echo, gratis: usalo invece dell'esecutore per queste cose. Tu non senti la risposta: dopo, taci."""
+    return _alexa("chiedi", comando=domanda[:200])
+
+
+@server.tool()
+def alexa_lista(azione: str, cosa: str = "", lista: str = "spesa") -> str:
+    """Le liste di Alexa (le stesse dell'app Alexa sul telefono). azione: "leggi", "aggiungi" (cosa = una voce,
+    senza articolo: "latte"), "spunta" (toglie la voce cosa), "elenco" (quali liste ci sono). lista: "spesa",
+    "cose da fare" o il nome di una lista creata nell'app. Più voci: una chiamata per voce."""
+    nomi = {"leggi": "lista", "aggiungi": "aggiungi", "spunta": "spunta", "togli": "spunta", "elenco": "liste"}
+    if azione not in nomi:
+        return "azione: leggi, aggiungi, spunta o elenco"
+    return _alexa(nomi[azione], cosa=cosa[:100], lista=lista[:40])
+
+
+@server.tool()
+def alexa_info(cosa: str) -> str:
+    """Dati di casa letti da Alexa, da dire all'utente. cosa: "sveglie" (sveglie, timer e promemoria degli Echo),
+    "temperatura" (sensori degli Echo), "storico" (l'ultima richiesta fatta ad Alexa, su quale Echo e da chi: utile
+    per sapere in che stanza è l'utente), "routine" (i nomi delle routine di Alexa)."""
+    nomi = {"sveglie": "sveglie", "temperatura": "sensori", "sensori": "sensori", "storico": "storico",
+            "routine": "routine_elenco"}
+    if cosa not in nomi:
+        return "cosa: sveglie, temperatura, storico o routine"
+    return _alexa(nomi[cosa])
+
+
+@server.tool()
+def alexa_annuncio(testo: str, echo: str = "tutti") -> str:
+    """Fa dire una frase dagli Echo di casa, con la voce di Alexa: echo = "tutti" o il nome di un Echo (vedi
+    alexa_info("storico") per sapere dove è l'utente). Per avvisare chi è in casa ("La cena è pronta"). Mai per
+    gli eventi della sentinella se l'utente non l'ha chiesto."""
+    return _alexa("annuncio", testo=testo[:250], echo=echo[:60])
+
+
+@server.tool()
+def alexa_routine(nome: str) -> str:
+    """Avvia una routine dell'app Alexa per nome ("Buonanotte", "Esco di casa"). Se non sai i nomi:
+    alexa_info("routine")."""
+    return _alexa("routine", nome=nome[:80])
+
+
+@server.tool()
+def alexa_musica(comando: str, echo: str = "") -> str:
+    """La musica che sta suonando su un Echo: comando = pausa, riprendi, avanti, indietro o stop; echo = il nome
+    dell'Echo (vuoto: quello scelto nelle impostazioni). Per mettere musica nuova usa chiedi_ad_alexa."""
+    return _alexa("musica", comando=comando[:20], echo=echo[:60])
 
 
 @server.tool()
