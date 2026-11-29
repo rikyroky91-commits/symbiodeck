@@ -68,6 +68,12 @@ PREDEFINITE = {
     "parola_quasi_sicura": 0.75,
     "seguito": 10,                 # secondi in cui ascolta ancora dopo aver finito di rispondere
     "pausa": 1.4,                  # secondi di silenzio che chiudono una frase (più lunga: puoi pensare)
+    # velocità a costo zero (nessun token in più, solo un po' di calcolo sul PC):
+    "anticipa_trascrizione": True, # Whisper comincia a trascrivere al primo mezzo secondo di silenzio
+    "pausa_rapida": 0.8,           # una domanda già completa ("…?") si chiude dopo questo silenzio invece di "pausa"
+    "esito_diretto": True,         # esito breve dell'esecutore detto subito, senza un altro turno della voce
+    "rinfresca_voce": 20,          # minuti senza turni dopo cui la voce riparte leggera (con riassunto); 0 = mai
+    "preavvio": True,              # voce ed esecutore avviati prima della domanda (zero token)
     "conferme": "irreversibili",   # irreversibili | sempre | mai
     "stt": "auto",
     "stt_cpu": "medium",           # modello del processore (gioco, modello locale): medium preciso, small veloce
@@ -155,6 +161,22 @@ def log(*parti):
             print(riga, flush=True)
         except (OSError, ValueError):
             pass
+
+
+# parole dopo cui una frase non è finita, anche se Whisper ci mette il punto di domanda
+_SOSPESE = {"e", "o", "ma", "che", "di", "a", "da", "in", "con", "su", "per", "tra", "fra", "il", "lo", "la", "i",
+            "gli", "le", "un", "uno", "una", "del", "della", "dei", "al", "alla", "nel", "nella", "se", "quando",
+            "perché", "poi", "anche", "come", "cioè", "tipo", "ehm", "allora", "quindi", "oppure", "mio", "mia"}
+
+
+def domanda_completa(testo):
+    """True se la trascrizione è una domanda finita ("Che ore sono?"): allora basta una pausa breve per chiuderla.
+    Un'esitazione dopo una domanda completa è rara; dopo "e", "di", "che" la frase continua quasi sempre."""
+    t = (testo or "").strip()
+    if not t.endswith("?"):
+        return False
+    parole = re.findall(r"[\wàèéìòù']+", t.lower())
+    return len(parole) >= 2 and parole[-1] not in _SOSPESE
 
 
 def carica_impostazioni():
@@ -289,6 +311,8 @@ class Jarvis:
         self.imp["parola_sicura"] = max(0.5, min(1.01, float(self.imp["parola_sicura"])))
         self.imp["seguito"] = max(0, min(30, int(self.imp["seguito"])))
         self.imp["pausa"] = max(0.6, min(4.0, float(self.imp["pausa"])))
+        self.imp["pausa_rapida"] = max(0.5, min(self.imp["pausa"], float(self.imp["pausa_rapida"])))
+        self.imp["rinfresca_voce"] = max(0, min(240, int(self.imp["rinfresca_voce"])))
         salva_impostazioni(self.imp)
         self._applica()
         self.evento(impostazioni=self.impostazioni_pubbliche())
@@ -579,6 +603,10 @@ class Jarvis:
         # parola chiave incerta: Whisper controlla gli ultimi 2 s in un altro thread; intanto si tiene da parte quello
         # che segue, così se era davvero "Jarvis" la richiesta detta di fila non si perde
         prima, verifica = [], None
+        # trascrizione anticipata: al primo mezzo secondo di silenzio Whisper parte su quello che hai detto; se
+        # riprendi a parlare si butta. A fine frase il testo è già pronto (o quasi), e una domanda completa si chiude
+        # prima (pausa_rapida). Solo calcolo sul PC, nessun token
+        anticipo = None
         while True:
             try:
                 blocco = self.blocchi.get(timeout=1)
@@ -681,8 +709,15 @@ class Jarvis:
             if voce:
                 parlato, silenzio = True, 0
                 self.utente_parla = True
+                anticipo = None              # hai ripreso a parlare: quella trascrizione non vale più
             elif parlato:
                 silenzio += 1
+                if anticipo is None and self.stato != "conferma" and self.imp.get("anticipa_trascrizione", True) \
+                        and silenzio == max(3, round(min(0.5, self.imp["pausa"] * 0.5) / 0.08)) \
+                        and not getattr(self, "_anticipo_in_corso", False):
+                    anticipo = {"fatto": threading.Event(), "testo": None, "errore": None}
+                    threading.Thread(target=self._anticipa, args=(np.concatenate(frase), anticipo),
+                                     daemon=True).start()
             if not parlato:
                 frase = frase[-4:]  # 320 ms prima dell'inizio, per non tagliare la prima sillaba
                 if self.stato in ("penso", "lavoro") or self.claude.lavora_in_sottofondo() or self.dettatura:
@@ -701,7 +736,11 @@ class Jarvis:
                     inizio_ascolto = 0
                 continue
             durata = len(frase) * audio.BLOCCO_IN / audio.FREQ_IN
-            if silenzio >= round(self.imp["pausa"] / 0.08) or durata > 40:  # la frase è finita
+            rapida = anticipo is not None and anticipo["fatto"].is_set() and silenzio >= round(
+                self.imp.get("pausa_rapida", 0.8) / 0.08) and domanda_completa(anticipo["testo"])
+            if rapida or silenzio >= round(self.imp["pausa"] / 0.08) or durata > 40:  # la frase è finita
+                if rapida:
+                    log("frase chiusa prima: domanda completa", f"({silenzio * 0.08:.1f}s di silenzio)")
                 pcm = np.concatenate(frase)
                 frase, parlato, silenzio, inizio_ascolto = [], False, 0, 0
                 self.utente_parla = False
@@ -713,7 +752,29 @@ class Jarvis:
                     if self.stato not in ("lavoro",):
                         self.imposta_stato("penso")
                     self._suona("capito")
-                    self.richieste.put(("voce", pcm))
+                    self.richieste.put(("voce", (pcm, anticipo)) if anticipo is not None else ("voce", pcm))
+                anticipo = None
+
+    def _anticipa(self, pcm, anticipo):
+        """Thread: la trascrizione anticipata (una per volta: sul processore dura ~3,5 s)."""
+        self._anticipo_in_corso = True
+        try:
+            anticipo["testo"] = self.stt.trascrivi(pcm)
+        except Exception as e:
+            anticipo["errore"] = e
+        finally:
+            self._anticipo_in_corso = False
+            anticipo["fatto"].set()
+
+    def _trascrivi_frase(self, dato):
+        """Testo di una frase del microfono: quello della trascrizione anticipata se c'è (se serve la si aspetta),
+        se no Whisper adesso."""
+        if isinstance(dato, tuple):
+            pcm, anticipo = dato
+            if anticipo["fatto"].wait(30) and anticipo["errore"] is None and anticipo["testo"] is not None:
+                return anticipo["testo"]
+            return self.stt.trascrivi(pcm)
+        return self.stt.trascrivi(dato)
 
     def _coda_eco(self, aec):
         """Appena finito un suono o una frase, la sua eco arriva ancora al microfono per il ritardo casse ->
@@ -814,8 +875,9 @@ class Jarvis:
             try:
                 if tipo == "voce":
                     t0 = time.time()
-                    testo = self.stt.trascrivi(dato)
-                    log("capito", f"({time.time() - t0:.1f}s):", testo)
+                    testo = self._trascrivi_frase(dato)
+                    log("capito", f"({time.time() - t0:.1f}s{', anticipato' if isinstance(dato, tuple) else ''}):",
+                        testo)
                     testo = self._unisci_seguito(testo)
                     if not testo:
                         if not self.claude.occupato and not self.claude.lavora_in_sottofondo():
@@ -1137,7 +1199,7 @@ class Jarvis:
             if tipo != "voce":
                 self.richieste.put((tipo, dato))   # non è il seguito: torna in coda
                 return testo
-            seguito = self.stt.trascrivi(dato)
+            seguito = self._trascrivi_frase(dato)
             log("seguito unito:", seguito)
             testo = (testo.rstrip(" .") + " " + seguito).strip() if seguito else testo
             fine = time.time() + attesa
@@ -1302,6 +1364,10 @@ class Jarvis:
         while True:
             time.sleep(5)
             c = self.claude
+            minuti = self.imp.get("rinfresca_voce", 20)
+            if minuti and hasattr(c, "rinfresca_voce") and self.stato in ("riposo", "spento") \
+                    and self.online_permesso() and not self.uscita.parla:
+                c.rinfresca_voce(minuti * 60, self._riassumi_per_voce)
             if not self.imp.get("consegna_app") or not c.sessione or c.nell_app():
                 continue
             if c.occupato or c.lavora_in_sottofondo() or self.uscita.parla or not self.da_dire.empty():
@@ -1313,6 +1379,7 @@ class Jarvis:
                 if sessione:
                     log("conversazione visibile nell'app Claude:", sessione)
                     self.evento(nell_app=sessione)
+                    self._preavvia()   # l'esecutore riprende subito la sessione (--resume), senza messaggi
             except Exception as e:
                 log("conversazione non mostrata nell'app:", repr(e))
                 time.sleep(60)
@@ -1332,8 +1399,43 @@ class Jarvis:
                                      "finestre usa gli strumenti visore_*]" if self.visori else ""
             if not locale:
                 nuovo.su_errore = self.emergenza.errore_claude
+                nuovo.di_esito = self._di_esito
             self.claude = nuovo
         self.evento(cervello="locale" if locale else "claude")
+        self._preavvia()
+
+    def _preavvia(self, esecutore=True):
+        """Voce ed esecutore avviati in sottofondo prima della domanda: nessun messaggio, quindi zero token."""
+        c = self.claude
+        if c is None or getattr(c, "locale", False) or not hasattr(c, "prepara") \
+                or not self.imp.get("preavvio", True) or not self.online_permesso():
+            return
+        threading.Thread(target=c.prepara, kwargs={"esecutore": esecutore}, daemon=True, name="preavvio").start()
+
+    def _di_esito(self, esito):
+        """L'esito breve dell'esecutore, detto subito (vedi Cervello._diretto). False: lo racconta la voce."""
+        if not self.imp.get("esito_diretto", True) or self.scarta:
+            return False
+        frasi = Frasi()
+        parti = frasi.aggiungi(esito) + frasi.fine()
+        if not parti:
+            return False
+        self.evento(jarvis=" ".join(parti), fine=True)
+        for f in parti:
+            self.da_dire.put(f)
+        self.da_dire.put(None)
+        if not self.claude.lavora_in_sottofondo():
+            self.memoria.dopo_il_turno(self.richiesta, esito)
+        return True
+
+    def _riassumi_per_voce(self, testo):
+        """Riassunto della conversazione per la voce che riparte: il modello locale se è già acceso (zero token),
+        se no niente (Cervello usa gli ultimi scambi accorciati)."""
+        if self.in_gioco or not llm_locale.attivo():
+            return None
+        return llm_locale.frase("Riassumi in italiano, in massimo 4 frasi brevi, di cosa parlavano l'utente e "
+                                "Jarvis e cosa è rimasto in sospeso. Solo il riassunto.", testo, max_token=200,
+                                attesa=30, una_riga=False)
 
     def di_subito(self, testo):
         """Una frase di servizio (es. cambio di cervello), detta anche se Jarvis era a riposo."""

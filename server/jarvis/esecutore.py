@@ -323,6 +323,18 @@ class Esecutore:
                                                           "data": base64.b64encode(immagine).decode()}}]
             self._scrivi({"type": "user", "message": {"role": "user", "content": contenuto}})
 
+    def prepara(self):
+        """Avvia il processo senza mandargli niente: zero token (nessun messaggio, nessuna chiamata al modello), ma la
+        prima domanda non aspetta più l'avvio di Claude Code e dei suoi server MCP. True se il processo è pronto."""
+        with self._blocco:
+            if self.occupato:
+                return self._vivo()
+            if self._vivo() and self._modello_avviato != self._firma():
+                self.ferma()
+            if not self._vivo():
+                self._avvia()
+            return True
+
     def interrompi(self):
         if self._vivo() and self.occupato:
             try:
