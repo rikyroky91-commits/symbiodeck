@@ -100,9 +100,9 @@ def test_passi_jarvis_e_davanti():
     cfg = {"app": [{"id": "a0", "nome": "Discord", "target": "x"}]}
     pannello.os.startfile = aperte.append if not hasattr(pannello.os, "startfile") else pannello.os.startfile
     try:
-        pannello.esegui_sequenza(cfg, None, "jarvis:ascolta; jarvis:sì; jarvis:no; jarvis:zitto")
+        pannello.esegui_sequenza(cfg, None, "jarvis:ascolta; jarvis:sì; jarvis:no; jarvis:zitto; jarvis:rapporto")
         assert chiamate == [("/jarvis/tocca", {}), ("/jarvis/risposta", {"si": True}), ("/jarvis/risposta", {"si": False}),
-                            ("/jarvis/taci", {})]
+                            ("/jarvis/taci", {}), ("/jarvis/rapporto", {})]
         pannello.esegui_sequenza(cfg, None, "davanti:Claude")
         assert davanti == ["Claude"]
         try:   # né aperta né nella griglia

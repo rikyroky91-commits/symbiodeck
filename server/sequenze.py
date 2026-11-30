@@ -12,7 +12,8 @@ Passi:
   davanti:<nome>         porta in primo piano la finestra di un'app già aperta (nome del programma o parte del
                          titolo, es. "davanti:Claude"); se non è aperta la apre dalla griglia (dal 2026-11-30)
   jarvis:<cosa>          ascolta (come "Hey Jarvis"), sì / no (risponde alla domanda o conferma in corso),
-                         zitto (smette di parlare) (dal 2026-11-30, per i gesti)
+                         zitto (smette di parlare), rapporto (stato di CPU, GPU e memoria detto da Jarvis, senza
+                         Claude) (dal 2026-11-30, per i gesti)
 Al massimo 16 passi e 15 s di pause in tutto. Idea dalle "sequence" di MacroPads in Homedroid (GPL-3.0), riscritta.
 """
 import re
@@ -24,7 +25,8 @@ _ATTESA = re.compile(r"^(?:attendi|aspetta|pausa|wait)\s+(\d+(?:[.,]\d+)?)\s*(ms
 _PREFISSO = re.compile(r"^(apri|open|scrivi|testo|text|alexa|casa|davanti|jarvis)\s*:\s*(.*)$", re.I | re.S)
 # jarvis:<cosa> -> l'azione per il pannello
 JARVIS = {"ascolta": "ascolta", "ascoltami": "ascolta", "sì": "si", "si": "si", "ok": "si", "conferma": "si",
-          "no": "no", "annulla": "no", "zitto": "zitto", "taci": "zitto", "basta": "zitto"}
+          "no": "no", "annulla": "no", "zitto": "zitto", "taci": "zitto", "basta": "zitto",
+          "rapporto": "rapporto", "stato": "rapporto", "status": "rapporto"}
 
 
 def e_sequenza(testo):
@@ -67,7 +69,7 @@ def leggi(testo, leggi_tasti, casa_valida=None):
                 passi.append(("davanti", valore[:100]))
             elif tipo == "jarvis":
                 if valore.lower() not in JARVIS:
-                    raise ValueError(f"passo {n}: jarvis:ascolta, jarvis:sì, jarvis:no o jarvis:zitto")
+                    raise ValueError(f"passo {n}: jarvis:ascolta, jarvis:sì, jarvis:no, jarvis:zitto o jarvis:rapporto")
                 passi.append(("jarvis", JARVIS[valore.lower()]))
             else:
                 passi.append(("alexa", casa_valida(valore) if casa_valida else valore[:200]))

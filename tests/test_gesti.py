@@ -15,8 +15,8 @@ from gesti import Gesti, Interprete, Riconoscitore, correggi, impostazioni  # no
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 100 + b"\xff\xd9"
 
 
-def mano(gesto="None", p=0.9, x=0.5, y=0.5, dita="", pizzico=False):
-    return [{"gesto": gesto, "p": p, "x": x, "y": y, "dita": dita, "pizzico": pizzico}]
+def mano(gesto="None", p=0.9, x=0.5, y=0.5, dita="", pizzico=False, s=0.0):
+    return [{"gesto": gesto, "p": p, "x": x, "y": y, "dita": dita, "pizzico": pizzico, "s": s}]
 
 
 def scorri(i, da, a, gesto, passo=0.1, **k):
@@ -440,6 +440,68 @@ def test_pollice_risponde_a_jarvis():
     # nessuna domanda (o vecchia): niente, nessun token speso
     for j in (finto(), finto(domanda=True, parlato=time.time() - 600)):
         assert J.risposta_gesto(j, True) == {"ok": False, "a": None} and j.scritti == []
+
+
+def test_niente_tasti_di_nvidia_e_gesti_alla_iron_man():
+    """2026-11-30 sera: i tasti di NVIDIA non li usa; al loro posto finestre e rapporto di Jarvis."""
+    a = impostazioni({})["azioni"]
+    assert not any(v in ("alt+f10", "alt+f1", "alt+f9") for v in a.values())
+    assert a["Victory"] == "win+tab" and a["Corna"] == "win+shift+right" and a["ILoveYou"] == "jarvis:rapporto"
+    assert a["swipe_avanti"] == "win+d" and a["swipe_giu"] == "alexa:abbassa la luce"
+
+
+def test_le_vecchie_di_serie_salvate_passano_alle_nuove():
+    """config.json aveva tutte le azioni di serie di prima: quelle rimaste uguali seguono le nuove, le scelte no."""
+    salvate = {"attivi": True, "azioni": {"Victory": "alt+f10", "ILoveYou": "alt+f1", "Corna": "volume_up",
+                                          "swipe_giu": "alexa:imposta tutte le luci al 20 per cento"}}
+    a = impostazioni({"gesti": salvate})["azioni"]
+    assert a["Victory"] == "win+tab" and a["ILoveYou"] == "jarvis:rapporto" and a["swipe_giu"] == "alexa:abbassa la luce"
+    assert a["Corna"] == "volume_up"                                    # scelta dell'utente: resta
+    # si salvano solo le azioni diverse da quelle di serie
+    cfg = {"gesti": salvate}
+    g = Gesti(cfg, riconoscitore=RiconoscitoreFinto())
+    g.cambia_impostazioni({"attivi": True})
+    assert cfg["gesti"]["azioni"] == {"Corna": "volume_up"}, cfg["gesti"]["azioni"]
+    assert g.impostazioni()["azioni"]["Victory"] == "win+tab"
+
+
+def test_spinta_verso_il_tablet():
+    i = Interprete()
+    fuori = []
+    for k, grande in enumerate((0.10, 0.11, 0.13, 0.15, 0.17)):        # la mano aperta si avvicina, ferma
+        g = i.passo(k * 0.1, mano("Open_Palm", x=0.5 + 0.01 * k, s=grande), True)
+        if g:
+            fuori.append(g)
+    assert fuori == ["swipe_avanti"], fuori
+    # a pugno, o spostandosi di lato, o senza grandezza (processo vecchio): niente spinta
+    for gesto, dx, crescita in (("Closed_Fist", 0, 0.02), ("Open_Palm", 0.1, 0.02), ("Open_Palm", 0, 0)):
+        i = Interprete()
+        visti = [i.passo(k * 0.1, mano(gesto, x=0.3 + dx * k, s=(0.1 + crescita * k) if crescita else 0), True)
+                 for k in range(5)]
+        assert "swipe_avanti" not in visti, (gesto, dx, crescita, visti)
+    # una spinta lenta (la mano che arriva piano) non vale
+    i = Interprete()
+    visti = [i.passo(k * 0.1, mano("Open_Palm", s=0.1 + 0.005 * k), True) for k in range(20)]
+    assert "swipe_avanti" not in visti
+
+
+def test_rapporto_di_jarvis_senza_modelli():
+    from jarvis import principale as p
+    for frase in ("rapporto", "dammi un rapporto", "rapporto di stato", "status report", "stato dei sistemi"):
+        assert p._RAPPORTO.match(frase), frase
+    for frase in ("rapporto con mia sorella", "scrivi un rapporto", "come stai"):
+        assert not p._RAPPORTO.match(frase), frase
+    d = {"cpu": {"carico": 11.3, "temp": 49.4}, "gpu": {"carico": 13.0, "temp": 38.0},
+         "ram": {"usata": 14884.0, "totale": 32693.7}, "fps": {"ora": None}}
+    f = p.frase_rapporto(d)
+    assert f == ("Tutti i sistemi operativi. Processore: 11 per cento, 49 gradi. Scheda video: 13 per cento, "
+                 "38 gradi. Memoria: 15 giga su 32."), f
+    d["gpu"]["temp"], d["fps"]["ora"] = 86, 143.6
+    f = p.frase_rapporto(d)
+    assert f.startswith("Attenzione: scheda video molto calda.") and f.endswith("Gioco a 144 fotogrammi al secondo."), f
+    d["cpu"]["temp"] = 90
+    assert p.frase_rapporto(d).startswith("Attenzione: processore e scheda video molto caldi.")
+    assert "pannello" in p.frase_rapporto(None)
 
 
 if __name__ == "__main__":

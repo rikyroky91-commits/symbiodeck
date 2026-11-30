@@ -140,6 +140,9 @@ _SENTINELLA_STATO = re.compile(r"^(?:com'?è|come va|com'?è messa|qual è lo st
 # gesti davanti al tablet (server/gesti.py): accesi e spenti senza passare da Claude
 _GESTI_NO = re.compile(r"^(?:disattiva|spegni|ferma|togli|chiudi|stacca)\w*\b.*\bgesti(?: per favore| grazie)?$")
 _GESTI_SI = re.compile(r"^(?:attiva|accendi|avvia|metti|fai partire)\w*\b.*\bgesti(?: per favore| grazie)?$")
+# "Jarvis, rapporto": stato del PC detto subito, senza modelli (anche dal gesto 🤟, server/gesti.py)
+_RAPPORTO = re.compile(r"^(?:dammi |fammi )?(?:un |il )?(?:rapporto(?: di stato| sui sistemi| sul pc)?|status(?: report)?"
+                       r"|stato dei sistemi|diagnostica(?: rapida)?)(?: per favore| grazie)?$")
 _PRIVATA_NO = re.compile(r"^(?:(?:esci|disattiva|spegni|togli|chiudi)\b.*\bmodalit[aà] (?:privata|locale)"
                          r"|torna (?:a|con) claude|modalit[aà] normale)$")
 
@@ -503,6 +506,12 @@ class Jarvis:
             self.di("Gesti spenti: la telecamera del tablet si spegne.")
         else:
             self.di("Gesti attivi: tieni fermo un gesto davanti al tablet per un attimo, oppure passa la mano di lato.")
+        self._torna_libero()
+
+    def rapporto(self):
+        """Rapporto di stato alla Iron Man (gesto 🤟 o "Jarvis, rapporto"): CPU, GPU, memoria e FPS dai dati che il
+        pannello legge ogni secondo. Niente modelli e niente token: la frase si compone qui."""
+        self.di(frase_rapporto(stato_pannello()))
         self._torna_libero()
 
     def comanda_casa(self, comando, dire=True):
@@ -1101,6 +1110,9 @@ class Jarvis:
             return True
         if _GESTI_NO.match(t) or _GESTI_SI.match(t):
             threading.Thread(target=self.comanda_gesti, args=(not _GESTI_NO.match(t),), daemon=True).start()
+            return True
+        if _RAPPORTO.match(t):
+            threading.Thread(target=self.rapporto, daemon=True).start()
             return True
         # luci e TV di casa: dritte ad Alexa, senza nessun modello (anche in modalità privata: la frase va solo ad
         # Amazon, come se l'avessi detta all'Echo)
@@ -1962,6 +1974,39 @@ def stato_pannello():
         return None
 
 
+def frase_rapporto(d):
+    """Il rapporto di stato da dire, dai dati di /api/stato del pannello (None se il pannello non risponde)."""
+    if not d:
+        return "Non ricevo i dati del pannello: il rapporto non posso fartelo."
+    cpu, gpu, ram = d.get("cpu") or {}, d.get("gpu") or {}, d.get("ram") or {}
+    fps = (d.get("fps") or {}).get("ora")
+
+    def n(v):
+        return None if v is None else int(round(float(v)))
+
+    caldi = []
+    if (n(cpu.get("temp")) or 0) >= 85:
+        caldi.append(("processore", "caldo"))
+    if (n(gpu.get("temp")) or 0) >= 83:
+        caldi.append(("scheda video", "calda"))
+    if len(caldi) == 2:
+        pezzi = ["Attenzione: processore e scheda video molto caldi."]
+    elif caldi:
+        pezzi = [f"Attenzione: {caldi[0][0]} molto {caldi[0][1]}."]
+    else:
+        pezzi = ["Tutti i sistemi operativi."]
+    for nome, x in (("Processore", cpu), ("Scheda video", gpu)):
+        carico, temp = n(x.get("carico")), n(x.get("temp"))
+        parti = ([f"{carico} per cento"] if carico is not None else []) + ([f"{temp} gradi"] if temp is not None else [])
+        if parti:
+            pezzi.append(f"{nome}: {', '.join(parti)}.")
+    if ram.get("usata") and ram.get("totale"):
+        pezzi.append(f"Memoria: {round(ram['usata'] / 1024)} giga su {round(ram['totale'] / 1024)}.")
+    if fps:
+        pezzi.append(f"Gioco a {n(fps)} fotogrammi al secondo.")
+    return " ".join(pezzi)
+
+
 def api_pannello(percorso, corpo):
     """POST al pannello sul PC (127.0.0.1:47800) con la chiave del tablet. None se non risponde."""
     import urllib.request
@@ -2277,7 +2322,7 @@ class Gestore(BaseHTTPRequestHandler):
             if u.path == "/jarvis/impostazioni":
                 j.cambia(d)
                 return self.manda(200, j.istantanea())
-            if u.path in ("/jarvis/scrivi", "/jarvis/tocca", "/jarvis/prova-voce", "/jarvis/risposta"):
+            if u.path in ("/jarvis/scrivi", "/jarvis/tocca", "/jarvis/prova-voce", "/jarvis/risposta", "/jarvis/rapporto"):
                 j.solo_remoto = False
             if u.path == "/jarvis/scrivi":
                 testo = str(d.get("testo", "")).strip()[:2000]
@@ -2337,6 +2382,9 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, {"ok": True})
             if u.path == "/jarvis/risposta":   # pollice su / giù davanti al tablet (gesti del pannello)
                 return self.manda(200, j.risposta_gesto(bool(d.get("si"))))
+            if u.path == "/jarvis/rapporto":   # gesto 🤟 davanti al tablet
+                threading.Thread(target=j.rapporto, daemon=True).start()
+                return self.manda(200, {"ok": True})
             if u.path == "/jarvis/taci":
                 j.uscita.taci()
                 j.claude.interrompi()

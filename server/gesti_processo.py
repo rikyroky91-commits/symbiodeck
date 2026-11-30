@@ -81,7 +81,7 @@ def immagine(cv2, np, jpeg, rotazione):
 
 
 def mani_da(r):
-    """GestureRecognizerResult -> [{"gesto", "p", "x", "y", "dita", "pizzico"}], centro del palmo in 0..1."""
+    """GestureRecognizerResult -> [{"gesto", "p", "x", "y", "dita", "pizzico", "s"}], centro del palmo in 0..1."""
     mani = []
     for i, punti in enumerate(r.hand_landmarks):
         migliore = r.gestures[i][0] if i < len(r.gestures) and r.gestures[i] else None
@@ -90,7 +90,9 @@ def mani_da(r):
                      "p": round(float(migliore.score), 3) if migliore else 0.0,
                      "x": round(sum(punti[k].x for k in PALMO) / len(PALMO), 4),
                      "y": round(sum(punti[k].y for k in PALMO) / len(PALMO), 4),
-                     "dita": dita, "pizzico": pizzico})
+                     "dita": dita, "pizzico": pizzico,
+                     # grandezza della mano (polso -> base del medio): cresce se la spingi verso il tablet
+                     "s": round(_d(punti[0], punti[9]), 4)})
     return mani
 
 
