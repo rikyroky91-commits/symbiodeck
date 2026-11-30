@@ -59,6 +59,17 @@ if ($casa -match '^[sSyY]') {
     }
 }
 
+# 2d. Gesti (facoltativo): la telecamera davanti del tablet guarda la mano, questo PC riconosce il gesto (MediaPipe)
+$gesti = Read-Host "Comandare il PC con i gesti davanti al tablet (play/pausa, volume, Jarvis...)? ~500 MB di librerie, tutto in locale. [s/N]"
+if ($gesti -match '^[sSyY]') {
+    # in una cartella a parte (server\gesti-librerie): non tocca le librerie di Jarvis
+    & python.exe -m pip install --upgrade --quiet --disable-pip-version-check --target (Join-Path $server "gesti-librerie") -r (Join-Path $qui "requirements-gesti.txt")
+    # primo avvio del riconoscitore: scarica il modello e controlla che tutto parta
+    $prova = $null | & python.exe (Join-Path $server "gesti_processo.py") | Select-Object -First 1
+    if ($prova -match '"pronto"') { Write-Host "      Gesti installati: si accendono dalle impostazioni del pannello, sezione Gesti." }
+    else { Write-Host "      Gesti NON pronti: $prova" -ForegroundColor Yellow }
+}
+
 # 3. Avvio automatico all'accesso a Windows (attivita' pianificata dell'utente corrente)
 $azione = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$(Join-Path $server 'avvia-pannello.vbs')`"" -WorkingDirectory $server
 $quando = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME

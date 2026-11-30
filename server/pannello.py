@@ -34,6 +34,7 @@ except ImportError:  # il pannello funziona lo stesso, con meno dati
 
 import carica
 import casa as casa_alexa
+import gesti as gesti_mano
 import risveglio
 import sequenze
 from rivatuner import RivaTuner
@@ -415,13 +416,25 @@ class Campionatore(threading.Thread):
     stato_pc = "acceso"   # "spegnimento" o "sospensione": il tablet spegne lo schermo
     versione_config = 1   # cambia a ogni salvataggio: il pannello ricarica app e scorciatoie
     sentinella = None     # Sentinella: impostazioni, comando e stato nel flusso (il tablet li legge da lì)
+    gesti = None          # Gesti: se il tablet deve guardare la mano (va nella parte "sentinella" del flusso)
+    gesto = None          # l'ultimo gesto che ha fatto qualcosa: il tablet lo fa vedere
 
     def _sentinella(self):
         try:
-            return self.sentinella.per_flusso() if self.sentinella else None
+            s = self.sentinella.per_flusso() if self.sentinella else None
+            if s is not None and self.gesti:
+                s = dict(s, gesti=self.gesti.per_flusso())
+            return s
         except Exception as e:
             log("sentinella nel flusso:", repr(e))
             return None
+
+    def gesto_visto(self, nome, etichetta):
+        """Un gesto davanti al tablet ha fatto qualcosa: il pannello lo fa vedere (avviso in basso)."""
+        self.gesto = {"nome": nome, "etichetta": etichetta, "t": time.time()}
+        with self.cond:
+            self.ultima = dict(self.ultima or {}, gesto=self.gesto, t=time.time())
+            self.cond.notify_all()
 
     portal = None         # PortalBoost: la "P" sul tablet, stato letto una volta al secondo
 
@@ -479,6 +492,7 @@ class Campionatore(threading.Thread):
             dati["sentinella"] = self._sentinella()
             dati["mouse_vero"] = self.mouse_vero
             dati["portal"] = self._portal()
+            dati["gesto"] = self.gesto
             with self.cond:
                 self.ultima = dati
                 self.cond.notify_all()
@@ -1559,6 +1573,8 @@ class Gestore(BaseHTTPRequestHandler):
                 quanti = 60
             return self.manda(200, {"imp": s.impostazioni(), "tablet": s.stato_tablet(), "non_visti": s.non_visti,
                                     "eventi": s.elenco(quanti)})
+        if u.path == "/api/gesti":
+            return self.manda(200, self.server.gesti.stato())
         if u.path == "/api/sentinella/file":
             f = self.server.sentinella.file((q.get("id") or [""])[0], (q.get("nome") or [""])[0])
             if not f:
@@ -1660,6 +1676,8 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(401, {"errore": "token mancante o sbagliato"})
         if u.path == "/api/sentinella/file":
             return self.file_sentinella(q)
+        if u.path == "/api/gesti/fotogramma":
+            return self.fotogramma_gesti(q)
         try:
             dati = self.corpo_json()
             if u.path == "/api/azione":
@@ -1683,6 +1701,10 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, self.casa().scegli_dispositivo(dati.get("nome")))
             if u.path.startswith("/api/sentinella/"):
                 return self.api_sentinella(u.path, dati)
+            if u.path == "/api/gesti/impostazioni":   # dalle impostazioni o dal tablet
+                imp = self.server.gesti.cambia_impostazioni(dati)
+                self.server.campionatore.sentinella_cambiata()   # al tablet subito: telecamera accesa o spenta
+                return self.manda(200, {"imp": imp})
             if livello == "pc" and u.path == "/api/pc/abbina":
                 Abbinamento.apri()
                 return self.manda(200, {"abbinamento": Abbinamento.secondi_rimasti()})
@@ -1744,6 +1766,23 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(500, {"errore": str(e)})
         return self.manda(200, r)
 
+    def fotogramma_gesti(self, q):
+        """Un fotogramma della telecamera davanti per i gesti (JPEG grezzo, non si salva). Risponde subito: se il PC
+        ha visto una mano da poco il tablet continua a mandare."""
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > gesti_mano.MAX_FOTOGRAMMA:
+            self.close_connection = True
+            return self.manda(413, {"errore": "fotogramma troppo grande"})
+        dati = self.rfile.read(n) if n else b""
+        try:
+            rot = int((q.get("rot") or ["0"])[0])
+        except ValueError:
+            rot = 0
+        try:
+            return self.manda(200, self.server.gesti.fotogramma(dati, rot, (q.get("davanti") or ["1"])[0] != "0"))
+        except ValueError as e:
+            return self.manda(400, {"errore": str(e)})
+
     def azione(self, d):
         cfg = self.server.cfg
         tipo = d.get("tipo")
@@ -1802,25 +1841,7 @@ class Gestore(BaseHTTPRequestHandler):
 
     def esegui_sequenza(self, testo):
         """Una scorciatoia: una combinazione di tasti o più passi separati da ";" (sequenze.py)."""
-        cfg = self.server.cfg
-        passi = sequenze.leggi(testo, leggi_tasti, casa_alexa.pulisci_comando)
-
-        def apri(nome):
-            if re.match(r"^https?://", nome, re.I):
-                os.startfile(nome)
-                return
-            voce = next((a for a in cfg["app"] if a["nome"].lower() == nome.lower()), None) \
-                or next((a for a in cfg["app"] if nome.lower() in a["nome"].lower()), None)
-            if not voce:
-                raise ValueError(f"nella griglia non c'è un'app che si chiama {nome}")
-            os.startfile(voce["target"])
-
-        def scrivi(t):
-            from jarvis import tastiera
-            tastiera.scrivi(t)
-
-        sequenze.esegui(passi, {"tasti": premi, "apri": apri, "scrivi": scrivi,
-                                "alexa": lambda c: self.casa().esegui(c, da="scorciatoia")}, time.sleep)
+        esegui_sequenza(self.server.cfg, self.casa, testo)
 
     def aggiorna_config(self, d, livello):
         cfg = self.server.cfg
@@ -1856,6 +1877,45 @@ class Gestore(BaseHTTPRequestHandler):
         return {"app": cfg["app"], "scorciatoie": cfg["scorciatoie"], "monitor_app": cfg.get("monitor_app", []),
                 "casa": self.casa().per_pannello(cfg),
                 "versione": self.server.campionatore.versione_config}
+
+
+def esegui_sequenza(cfg, casa, testo, da="scorciatoia"):
+    """Una scorciatoia: una combinazione di tasti o più passi separati da ";" (sequenze.py). `casa()` dà Alexa."""
+    passi = sequenze.leggi(testo, leggi_tasti, casa_alexa.pulisci_comando)
+
+    def apri(nome):
+        if re.match(r"^https?://", nome, re.I):
+            os.startfile(nome)
+            return
+        voce = next((a for a in cfg["app"] if a["nome"].lower() == nome.lower()), None) \
+            or next((a for a in cfg["app"] if nome.lower() in a["nome"].lower()), None)
+        if not voce:
+            raise ValueError(f"nella griglia non c'è un'app che si chiama {nome}")
+        os.startfile(voce["target"])
+
+    def scrivi(t):
+        from jarvis import tastiera
+        tastiera.scrivi(t)
+
+    sequenze.esegui(passi, {"tasti": premi, "apri": apri, "scrivi": scrivi,
+                            "alexa": lambda c: casa().esegui(c, da=da)}, time.sleep)
+
+
+def valida_scorciatoia(testo):
+    """Come si salva una scorciatoia (anche quelle dei gesti); ValueError se un passo non va."""
+    t = sequenze.normalizza(testo)
+    sequenze.leggi(t, leggi_tasti, casa_alexa.pulisci_comando)
+    return t
+
+
+def esegui_gesto(cfg, srv, nome, azione):
+    """L'azione di un gesto davanti al tablet: "jarvis" (si mette in ascolto) o una scorciatoia."""
+    if azione == gesti_mano.JARVIS:
+        if cfg.get("jarvis") is False:
+            raise ValueError("Jarvis è spento")
+        a_jarvis(cfg, "/jarvis/tocca", {}, chi="gesti")
+        return
+    esegui_sequenza(cfg, lambda: srv.casa, azione, da="gesto")
 
 
 # ---------------------------------------------------------------- collegamento USB
@@ -1980,7 +2040,7 @@ def avvisa_sentinella(cfg, ev):
     a_jarvis(cfg, "/jarvis/sentinella", corpo)
 
 
-def a_jarvis(cfg, percorso, corpo):
+def a_jarvis(cfg, percorso, corpo, chi="sentinella"):
     import urllib.request
     r = urllib.request.Request(f"http://127.0.0.1:{PORTA_JARVIS}{percorso}", method="POST",
                                data=json.dumps(corpo).encode("utf-8"),
@@ -1989,7 +2049,7 @@ def a_jarvis(cfg, percorso, corpo):
         with urllib.request.urlopen(r, timeout=10) as risposta:
             risposta.read()
     except OSError as e:
-        log("sentinella: Jarvis non avvisato:", repr(e))
+        log(f"{chi}: Jarvis non avvisato:", repr(e))
 
 
 def stato_sentinella_a_jarvis(cfg, stato):
@@ -2307,6 +2367,10 @@ def main():
     SENTINELLA.cambiato = camp.sentinella_cambiata
     SENTINELLA.su_stato = lambda st: stato_sentinella_a_jarvis(cfg, st)
     camp.sentinella = SENTINELLA
+    srv_pronto = {}   # il server nasce dopo: l'azione di un gesto lo trova qui (Alexa sta in srv.casa)
+    gesti = gesti_mano.Gesti(cfg, salva_config, log, avvisa=camp.gesto_visto, valida=valida_scorciatoia,
+                             esegui=lambda nome, azione: esegui_gesto(cfg, srv_pronto["srv"], nome, azione))
+    camp.gesti = gesti
     camp.portal = PortalBoost(cfg.get("portal_boost") or Path.home() / "Downloads" / "ps5-portal-relay")
     camp.start()
     threading.Thread(target=pulizia_sentinella, daemon=True, name="pulizia-sentinella").start()
@@ -2332,6 +2396,8 @@ def main():
     srv.cfg = cfg
     srv.campionatore = camp
     srv.sentinella = SENTINELLA
+    srv.gesti = gesti
+    srv_pronto["srv"] = srv
     srv.casa = casa_alexa.Casa(QUI, log)
     srv.jarvis = cfg.get("jarvis") is not False and jarvis_installato()
     threading.Thread(target=custode_jarvis, args=(cfg,), daemon=True).start()

@@ -1111,6 +1111,52 @@ cartella sul Desktop, funzionante anche a PC spento, modalità notte automatica 
 - Installare con il Quest collegato via USB: adb vede due dispositivi e lo script si ferma ("more than one device"). Si
   sceglie il tablet con `ANDROID_SERIAL=<seriale del tablet> python android/costruisci.py --installa`.
 
+## Gesti davanti al tablet (dal 2026-11-30, app 1.14.0)
+La telecamera davanti del tablet guarda la mano e il PC riconosce il gesto: play/pausa, brano dopo o prima, volume,
+Jarvis in ascolto senza dire "Hey Jarvis", un comando ad Alexa, una scorciatoia qualsiasi. Richieste dell'utente del
+2026-11-30: tutto in locale, zero token, il tablet non deve lavorare (né scaldare) per niente.
+
+- **Chi fa cosa.** Il tablet (`Sentinella.java`, stessa telecamera e stessa analisi del movimento della sentinella)
+  tiene la telecamera accesa per i gesti solo se: i gesti sono attivi nelle impostazioni, il PC è acceso (il comando
+  arriva nel flusso del pannello ogni secondo, parte `sentinella.gesti`: a PC spento scade in 5 s e la telecamera si
+  chiude), la sentinella è spenta (con la sentinella non sei in casa) e il visore non è addosso (le mani le muovi
+  per il visore). A riposo fa solo l'analisi leggera del movimento, 5 volte al secondo, senza encoder e senza mandare
+  nulla. Quando qualcosa si muove davanti (macchia di almeno 6 celle della griglia 64×48) manda al PC ~10 JPEG al
+  secondo 640×480 (qualità 70) per 3 s, allungati finché il PC risponde di aver visto una mano
+  (`POST /api/gesti/fotogramma?rot=&davanti=`, un fotogramma per volta: se il PC è lento si saltano). Notifica fissa
+  "Gesti attivi" finché la telecamera è accesa per loro.
+- **Il PC** (`server/gesti.py`) passa l'ultimo fotogramma a MediaPipe Gesture Recognizer in un **processo a parte**
+  (`server/gesti_processo.py`, con le librerie in `server\gesti-librerie`: mediapipe porta `opencv-contrib-python`,
+  che nel Python di Jarvis si pesterebbe con `opencv-python-headless`; e le librerie native accanto a quelle di
+  Jarvis hanno già fatto cadere un processo). Il processo parte al primo fotogramma e si chiude dopo 10 minuti senza
+  fotogrammi. Le immagini restano in memoria: non si salvano e non escono dal PC. Se MediaPipe o il modello mancano,
+  il tablet smette di mandare per 10 minuti e l'errore si vede nelle impostazioni.
+- **Quando un gesto vale** (`Interprete`): lo stesso gesto, con la mano quasi ferma, per 0,5 s (impostabile 0,2-2 s)
+  e almeno 3 fotogrammi; poi non riscatta finché non lo lasci per 0,4 s (abbassi la mano o cambi gesto); pollice su e
+  giù invece si ripetono tenendoli, un passo ogni 0,6 s. Dopo un gesto 1 s di pausa. **Swipe**: la mano attraversa
+  almeno il 22% della larghezza in 0,6 s, più di lato che in verticale (con la telecamera davanti l'immagine è al
+  contrario: "verso destra" è la tua destra). Punteggio minimo del modello 0,6.
+- **Gesti e azioni di serie** (si cambiano dalle impostazioni, sezione ✋ Gesti): ✋ mano aperta = play/pausa,
+  👉/👈 swipe = brano dopo/prima, 👍/👎 = volume su/giù, ☝️ indice in su = Jarvis in ascolto (`jarvis`). ✊ pugno,
+  ✌️ vittoria e 🤟 senza azione: il pugno capita per caso (mano sul mouse). Le azioni si scrivono come le scorciatoie a
+  più passi (stessi controlli: tasti sconosciuti, acquisti e serrature di Alexa rifiutati), es. `alexa:spegni le luci`.
+  Quando un gesto fa qualcosa il pannello del tablet lo mostra in basso per un attimo (`gesto` nel flusso).
+- **Accenderli e spegnerli**: impostazioni del PC (sezione ✋ Gesti, con lo stato dal vivo: fotogrammi al secondo,
+  millisecondi per fotogramma, gesto visto e punteggio: utile per provare) oppure a voce, senza Claude: "Jarvis,
+  attiva i gesti" / "disattiva i gesti". Spenti di serie.
+- **Installazione** (facoltativa, ~500 MB con opencv e matplotlib che mediapipe si porta dietro): `installa.ps1` lo chiede; a mano
+  `python -m pip install --upgrade --target server\gesti-librerie -r requirements-gesti.txt`. Il modello
+  (`gesture_recognizer.task`) si scarica al primo avvio da Hugging Face (litert-community) o dallo storage di
+  MediaPipe; si può anche mettere a mano in `server\gesti-librerie`.
+- **Limiti**: senza infrarossi al buio non vede la mano; a più di ~2 m la mano è troppo piccola nei 640×480; mentre sei
+  seduto al PC e ti muovi il tablet manda fotogrammi spesso (il PC ci mette pochi millisecondi per fotogramma).
+- **API** (chiave del pannello): `GET /api/gesti` (impostazioni, nomi, stato), `POST /api/gesti/impostazioni`
+  (`attivi`, `tenuta_ms`, `azioni`), `POST /api/gesti/fotogramma` (JPEG grezzo, al massimo 1 MB; risponde
+  `{"attivi", "mano"}`).
+- **Provato**: test Python senza tablet né MediaPipe (`tests/test_gesti.py`: impostazioni, interprete, giro dei
+  fotogrammi, processo finto, comandi a voce; `tests/test_pannello_gesti.py`, su Windows: indirizzi HTTP, flusso,
+  azioni). Da provare dal vero: app 1.14.0 sul tablet e MediaPipe sul PC (qui il modello non era scaricabile).
+
 ## Abbinamento automatico (APK generico, dal 2026-11-15)
 - `python android/costruisci.py --generico` crea in `android/build-generico/` un APK senza IP né chiave: è quello
   pubblicato nelle Release per chiunque. La build personale (`costruisci.py` senza opzioni) resta com'era.

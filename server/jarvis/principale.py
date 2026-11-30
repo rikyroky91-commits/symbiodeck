@@ -137,6 +137,9 @@ _SENTINELLA_SI = re.compile(r"^(?:attiva|accendi|avvia|metti|inserisci|arma|fai 
 _SENTINELLA_STATO = re.compile(r"^(?:com'?è|come va|com'?è messa|qual è lo stato|stato|cosa ha (?:visto|sentito)|"
                                r"(?:ha|hai) visto qualcosa|novità|è attiva|è accesa)\b.*\bsentinella\b.*$"
                                r"|^(?:la )?sentinella (?:ha (?:visto|sentito)|è attiva|è accesa)\b.*$")
+# gesti davanti al tablet (server/gesti.py): accesi e spenti senza passare da Claude
+_GESTI_NO = re.compile(r"^(?:disattiva|spegni|ferma|togli|chiudi|stacca)\w*\b.*\bgesti(?: per favore| grazie)?$")
+_GESTI_SI = re.compile(r"^(?:attiva|accendi|avvia|metti|fai partire)\w*\b.*\bgesti(?: per favore| grazie)?$")
 _PRIVATA_NO = re.compile(r"^(?:(?:esci|disattiva|spegni|togli|chiudi)\b.*\bmodalit[aà] (?:privata|locale)"
                          r"|torna (?:a|con) claude|modalit[aà] normale)$")
 
@@ -489,6 +492,17 @@ class Jarvis:
             if self.visore_immersivo:
                 frase += " Finché hai il visore il microfono del tablet resta spento: guardo solo con la telecamera."
             self.di(frase)
+        self._torna_libero()
+
+    def comanda_gesti(self, attivi):
+        """"Jarvis, attiva i gesti": la telecamera del tablet guarda la mano (server/gesti.py, nel pannello)."""
+        r = api_pannello("/api/gesti/impostazioni", {"attivi": attivi})
+        if r is None:
+            self.di("Il pannello sul PC non risponde: i gesti non riesco a comandarli.")
+        elif not attivi:
+            self.di("Gesti spenti: la telecamera del tablet si spegne.")
+        else:
+            self.di("Gesti attivi: tieni fermo un gesto davanti al tablet per un attimo, oppure passa la mano di lato.")
         self._torna_libero()
 
     def comanda_casa(self, comando, dire=True):
@@ -1084,6 +1098,9 @@ class Jarvis:
             return True
         if _SENTINELLA_STATO.match(t):
             threading.Thread(target=self.racconta_sentinella, daemon=True).start()
+            return True
+        if _GESTI_NO.match(t) or _GESTI_SI.match(t):
+            threading.Thread(target=self.comanda_gesti, args=(not _GESTI_NO.match(t),), daemon=True).start()
             return True
         # luci e TV di casa: dritte ad Alexa, senza nessun modello (anche in modalità privata: la frase va solo ad
         # Amazon, come se l'avessi detta all'Echo)
