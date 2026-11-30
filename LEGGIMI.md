@@ -128,6 +128,15 @@ Provato con pagine di Amazon finte (`tests/test_casa_accesso.py`, gira con il Py
 un Alexa finto; **non** con Amazon vero: le pagine vere possono avere nomi diversi (allora l'errore dice il titolo
 della pagina inattesa).
 
+### Primo uso vero (2026-11-30): "collegato ma non funziona"
+- Accesso riuscito (Echo letti), ma ogni comando tornava `CannotAuthenticate: Unauthorized` da
+  `alexa.amazon.it/api/behaviors/preview`, e il pannello diceva "fatto": la libreria manda testo, annunci, routine
+  e stop in sottofondo e l'errore finisce solo nel registro (`casa-processo.log`). Con l'accesso ripreso dai dati
+  salvati lo stesso comando passa (provato: l'Echo ha detto l'ora). Ora dopo il login la sessione si chiude e si
+  riparte dai dati salvati (come Home Assistant), e `_Alexa._invia` aspetta l'invio e alza l'errore di Amazon.
+- Poi Amazon ha risposto "Too Many Requests": ogni tentativo fallito rifaceva accesso e lettura degli Echo (una
+  decina di richieste). Ora con un 429 per 2 minuti non si chiede niente ad Amazon (`Casa.CALMA`) e il messaggio lo dice.
+
 ### Il resto di Alexa per Jarvis (2026-11-29, "aggiungi tutto")
 L'utente ha Alexa+. Il suo modello non è raggiungibile (nessuna API: i comandi scritti arrivano ad Alexa, ma la
 risposta la dice l'Echo e non torna come testo), quindi Alexa+ si usa come **aiutante gratis** e il resto come dati.
