@@ -151,6 +151,9 @@ nome o un indirizzo http(s), `scrivi:` testo nella finestra davanti, `alexa:` un
 impostazioni del PC il pulsante **Passi** passa il campo dalla registrazione dei tasti alla scrittura a mano.
 `server/sequenze.py`; si ferma al primo passo che non va e il tablet dice quale. Idea dalle sequenze di MacroPads
 (Homedroid), riscritta. Le combinazioni semplici funzionano come prima.
+Dal 2026-11-30 (per i gesti, valgono ovunque): `davanti:Claude` porta in primo piano la finestra già aperta di quel
+programma (nome dell'eseguibile, poi parte del titolo; ridotta a icona si ripristina; se non è aperta la apre dalla
+griglia) e `jarvis:ascolta`, `jarvis:sì`, `jarvis:no`, `jarvis:zitto` (vedi Gesti).
 
 ## Salute del tablet (2026-11-29, app 1.13.0)
 Lo SHIELD è sempre in carica: `Salute.java` legge batteria (livello, temperatura, stato) e la zona termica più calda;
@@ -1112,9 +1115,10 @@ cartella sul Desktop, funzionante anche a PC spento, modalità notte automatica 
   sceglie il tablet con `ANDROID_SERIAL=<seriale del tablet> python android/costruisci.py --installa`.
 
 ## Gesti davanti al tablet (dal 2026-11-30, app 1.14.0)
-La telecamera davanti del tablet guarda la mano e il PC riconosce il gesto: play/pausa, brano dopo o prima, volume,
-Jarvis in ascolto senza dire "Hey Jarvis", un comando ad Alexa, una scorciatoia qualsiasi. Richieste dell'utente del
-2026-11-30: tutto in locale, zero token, il tablet non deve lavorare (né scaldare) per niente.
+La telecamera davanti del tablet guarda la mano e il PC riconosce il gesto: Jarvis in ascolto senza dire "Hey
+Jarvis" e risposte sì/no, Claude in primo piano, luci di Alexa, tasti per giocare, qualsiasi scorciatoia. Richieste
+dell'utente del 2026-11-30: tutto in locale, zero token, il tablet non deve lavorare (né scaldare) per niente;
+niente play/pausa, avanti e volume (non gli servono), sì a quattro gesti precisi e ad altri per giocare.
 
 - **Chi fa cosa.** Il tablet (`Sentinella.java`, stessa telecamera e stessa analisi del movimento della sentinella)
   tiene la telecamera accesa per i gesti solo se: i gesti sono attivi nelle impostazioni, il PC è acceso (il comando
@@ -1131,16 +1135,30 @@ Jarvis in ascolto senza dire "Hey Jarvis", un comando ad Alexa, una scorciatoia 
   Jarvis hanno già fatto cadere un processo). Il processo parte al primo fotogramma e si chiude dopo 10 minuti senza
   fotogrammi. Le immagini restano in memoria: non si salvano e non escono dal PC. Se MediaPipe o il modello mancano,
   il tablet smette di mandare per 10 minuti e l'errore si vede nelle impostazioni.
-- **Quando un gesto vale** (`Interprete`): lo stesso gesto, con la mano quasi ferma, per 0,5 s (impostabile 0,2-2 s)
-  e almeno 3 fotogrammi; poi non riscatta finché non lo lasci per 0,4 s (abbassi la mano o cambi gesto); pollice su e
-  giù invece si ripetono tenendoli, un passo ogni 0,6 s. Dopo un gesto 1 s di pausa. **Swipe**: la mano attraversa
-  almeno il 22% della larghezza in 0,6 s, più di lato che in verticale (con la telecamera davanti l'immagine è al
-  contrario: "verso destra" è la tua destra). Punteggio minimo del modello 0,6.
-- **Gesti e azioni di serie** (si cambiano dalle impostazioni, sezione ✋ Gesti): ✋ mano aperta = play/pausa,
-  👉/👈 swipe = brano dopo/prima, 👍/👎 = volume su/giù, ☝️ indice in su = Jarvis in ascolto (`jarvis`). ✊ pugno,
-  ✌️ vittoria e 🤟 senza azione: il pugno capita per caso (mano sul mouse). Le azioni si scrivono come le scorciatoie a
-  più passi (stessi controlli: tasti sconosciuti, acquisti e serrature di Alexa rifiutati), es. `alexa:spegni le luci`.
-  Quando un gesto fa qualcosa il pannello del tablet lo mostra in basso per un attimo (`gesto` nel flusso).
+- **Quali gesti**: i 7 del modello di MediaPipe (✋ ✊ 👍 👎 ☝️ ✌️ 🤟), 5 capiti qui dalle dita alzate
+  (`gesti_processo.py` manda quali dita sono alzate, misurando dal polso, e se pollice e indice si toccano): 🤘 corna
+  (indice e mignolo), 🤙 telefono (pollice e mignolo), 👌 cerchio dell'ok, 3️⃣ tre dita (indice-medio-anulare o
+  pollice-indice-medio), 4️⃣ quattro dita; contano le dita solo se il modello non è sicuro del suo gesto. Più 4 swipe.
+- **Quando un gesto vale** (`Interprete`): lo stesso gesto, con la mano quasi ferma, per la sua tenuta (0,5 s di
+  serie, la mano aperta 1 s, quattro dita 1,5 s; ognuna impostabile 0,2-3 s) e almeno 3 fotogrammi; poi non riscatta
+  finché non lo lasci per 0,4 s (abbassi la mano o cambi gesto). Si ripetono tenendoli solo i gesti la cui azione è
+  soltanto volume su/giù, uno ogni 0,6 s. Dopo un gesto 1 s di pausa. **Swipe**: la mano APERTA (almeno un terzo dei
+  fotogrammi) si sposta di almeno il 22% dell'immagine in 0,6 s, di lato o in verticale (con la telecamera davanti
+  l'immagine è al contrario: "verso destra" è la tua destra); un pugno che passa (la mano che torna sul mouse) non
+  conta. Punteggio minimo del modello 0,6.
+- **Gesti e azioni di serie** (si cambiano dalle impostazioni, sezione ✋ Gesti). Chiesti dall'utente: ✋ mano aperta
+  1 s = Jarvis in ascolto (`jarvis:ascolta`), 👉 swipe a destra = Claude in primo piano (`davanti:Claude`), ✊ pugno =
+  spegni tutte le luci (`alexa:spegni tutte le luci`), 👍 = "ok" a Jarvis (`jarvis:sì`). Aggiunti: 👎 = "no" a Jarvis,
+  ☝️ = Jarvis zitto, 👈 = alt+tab (torna al gioco), ✌️ = alt+F10 (NVIDIA: salva il replay), 🤟 = alt+F1 (NVIDIA:
+  screenshot), 🤘 = alt+F9 (NVIDIA: registra/ferma), 🤙 = ctrl+shift+M (Discord: microfono), 👌 = win+G (Game Bar),
+  3️⃣ = PC muto, 👆 = accendi tutte le luci, 👇 = luci al 20%; 4️⃣ libero. I tasti di NVIDIA e Discord sono quelli di
+  serie delle loro app: se li hai cambiati, cambiali anche qui. Le azioni si scrivono come le scorciatoie a più passi
+  (stessi controlli: tasti sconosciuti, acquisti e serrature di Alexa rifiutati). Quando un gesto fa qualcosa il
+  pannello del tablet lo mostra in basso per un attimo (`gesto` nel flusso).
+- **👍/👎 a Jarvis** (`POST /jarvis/risposta`, `Jarvis.risposta_gesto`): risponde alla conferma o alla domanda in corso
+  (come il tocco sul pannello); se non ce n'è ma Jarvis ha appena fatto una domanda a voce (negli ultimi 2 minuti),
+  scrive "ok"/"no" come se l'avessi detto; altrimenti non fa niente (nessun token). Le azioni delicate (conferma
+  "alta") vogliono comunque il tocco sul tablet: il pollice, come la voce, può solo annullarle.
 - **Accenderli e spegnerli**: impostazioni del PC (sezione ✋ Gesti, con lo stato dal vivo: fotogrammi al secondo,
   millisecondi per fotogramma, gesto visto e punteggio: utile per provare) oppure a voce, senza Claude: "Jarvis,
   attiva i gesti" / "disattiva i gesti". Spenti di serie.
@@ -1153,8 +1171,8 @@ Jarvis in ascolto senza dire "Hey Jarvis", un comando ad Alexa, una scorciatoia 
 - **API** (chiave del pannello): `GET /api/gesti` (impostazioni, nomi, stato), `POST /api/gesti/impostazioni`
   (`attivi`, `tenuta_ms`, `azioni`), `POST /api/gesti/fotogramma` (JPEG grezzo, al massimo 1 MB; risponde
   `{"attivi", "mano"}`).
-- **Provato**: test Python senza tablet né MediaPipe (`tests/test_gesti.py`: impostazioni, interprete, giro dei
-  fotogrammi, processo finto, comandi a voce; `tests/test_pannello_gesti.py`, su Windows: indirizzi HTTP, flusso,
+- **Provato**: test Python senza tablet né MediaPipe (`tests/test_gesti.py`: impostazioni, interprete, gesti dalle
+  dita, swipe, giro dei fotogrammi, processo finto, comandi a voce, 👍/👎 a Jarvis; `tests/test_pannello_gesti.py`, su Windows: indirizzi HTTP, flusso,
   azioni). Da provare dal vero: app 1.14.0 sul tablet e MediaPipe sul PC (qui il modello non era scaricabile).
 
 ## Abbinamento automatico (APK generico, dal 2026-11-15)

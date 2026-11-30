@@ -76,14 +76,14 @@ def test_fotogrammi_dal_tablet_e_azione():
         srv.gesti.cambia_impostazioni({"attivi": True})
         assert _chiama(base, "/api/gesti/fotogramma?rot=90&davanti=1", grezzo=b"non un jpeg")[0] == 400
         assert _chiama(base, "/api/gesti/fotogramma", grezzo=JPEG, token="sbagliato")[0] == 401
-        for _ in range(12):
+        for _ in range(16):                      # mano aperta ferma per più di 1 s
             codice, r = _chiama(base, "/api/gesti/fotogramma?rot=90&davanti=1", grezzo=JPEG)
             assert codice == 200 and r["attivi"] is True
-            time.sleep(0.08)
+            time.sleep(0.09)
         fine = time.time() + 3
         while not srv.eseguiti and time.time() < fine:
             time.sleep(0.02)
-        assert srv.eseguiti == [("Open_Palm", "media_play_pause")], srv.eseguiti
+        assert srv.eseguiti == [("Open_Palm", "jarvis:ascolta")], srv.eseguiti
         assert srv.gesti.riconoscitore.visti[0][1] == 90
         assert srv.campionatore.gesto["nome"] == "Open_Palm"        # il tablet lo fa vedere
         assert _chiama(base, "/api/gesti/fotogramma", grezzo=JPEG)[1]["mano"] is True
@@ -91,27 +91,34 @@ def test_fotogrammi_dal_tablet_e_azione():
         srv.shutdown()
 
 
-def test_azione_jarvis_e_scorciatoia():
-    import gesti
+def test_passi_jarvis_e_davanti():
     import pannello
-    chiamate, sequenze = [], []
-    vecchie = pannello.a_jarvis, pannello.esegui_sequenza
-    pannello.a_jarvis = lambda cfg, percorso, corpo, chi="": chiamate.append((percorso, chi))
-    pannello.esegui_sequenza = lambda cfg, casa, testo, da="": sequenze.append((testo, da))
+    chiamate, davanti, aperte = [], [], []
+    vecchie = pannello.a_jarvis, pannello.porta_davanti
+    pannello.a_jarvis = lambda cfg, percorso, corpo, chi="": chiamate.append((percorso, corpo))
+    pannello.porta_davanti = lambda nome: davanti.append(nome) or nome == "Claude"
+    cfg = {"app": [{"id": "a0", "nome": "Discord", "target": "x"}]}
+    pannello.os.startfile = aperte.append if not hasattr(pannello.os, "startfile") else pannello.os.startfile
     try:
-        srv = type("Srv", (), {"casa": None})()
-        pannello.esegui_gesto({}, srv, "Pointing_Up", gesti.JARVIS)
-        assert chiamate == [("/jarvis/tocca", "gesti")]
-        pannello.esegui_gesto({}, srv, "Open_Palm", "media_play_pause")
-        assert sequenze == [("media_play_pause", "gesto")]
+        pannello.esegui_sequenza(cfg, None, "jarvis:ascolta; jarvis:sì; jarvis:no; jarvis:zitto")
+        assert chiamate == [("/jarvis/tocca", {}), ("/jarvis/risposta", {"si": True}), ("/jarvis/risposta", {"si": False}),
+                            ("/jarvis/taci", {})]
+        pannello.esegui_sequenza(cfg, None, "davanti:Claude")
+        assert davanti == ["Claude"]
+        try:   # né aperta né nella griglia
+            pannello.esegui_sequenza(cfg, None, "davanti:Blender")
+        except ValueError as e:
+            assert "Blender" in str(e)
+        else:
+            raise AssertionError("Blender non c'è")
         try:
-            pannello.esegui_gesto({"jarvis": False}, srv, "Pointing_Up", gesti.JARVIS)
+            pannello.esegui_sequenza({"jarvis": False}, None, "jarvis:ascolta")
         except ValueError:
             pass
         else:
             raise AssertionError("Jarvis spento: niente")
     finally:
-        pannello.a_jarvis, pannello.esegui_sequenza = vecchie
+        pannello.a_jarvis, pannello.porta_davanti = vecchie
 
 
 if __name__ == "__main__":
