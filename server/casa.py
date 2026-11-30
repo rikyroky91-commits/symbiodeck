@@ -113,7 +113,25 @@ class _Alexa:
             from aioamazondevices.structures import AmazonSaveDataConfig
             argomenti["save_data"] = AmazonSaveDataConfig(path=str(self.cartella / "casa-debug"))
         self.api = AmazonEchoApi(self.sessione, email, password, **argomenti)
+        self._comunicazioni_facoltative()
         return self.api
+
+    def _comunicazioni_facoltative(self):
+        """Le preferenze di chiamate e Drop In (alexa-comms-mobile-service.amazon.com) non servono al pannello, ma
+        la libreria le legge a ogni get_devices_data e, se Amazon risponde "Too Many Requests" (2026-11-30: sempre,
+        su quell'indirizzo), fa fallire tutta la lettura degli Echo. Qui un errore lì diventa "nessuna preferenza"."""
+        gestore = getattr(self.api, "_communication_handler", None)
+        originale = getattr(gestore, "get_communication_preferences", None)
+        if originale is None:
+            return
+
+        async def facoltative():
+            try:
+                return await originale()
+            except Exception as e:   # noqa: BLE001
+                logging.getLogger(__name__).warning("preferenze di chiamata non lette: %s", e)
+                return {}
+        gestore.get_communication_preferences = facoltative
 
     def _accesso(self):
         return getattr(self.api, "login", self.api)   # dalla 13: api.login.login_mode_*; prima: api.login_mode_*
