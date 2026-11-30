@@ -83,6 +83,10 @@ import java.util.concurrent.TimeUnit;
  *   (files/sentinella-coda, al massimo 300 MB e mai sotto 500 MB liberi, i più vecchi si buttano) e partono appena
  *   il PC torna. Impostazioni e stato attiva/spenta sono salvati nel tablet: funziona anche a PC spento.
  * - Niente scatti da soli: armamento (20 s), e ogni cambio di schermo ferma il movimento per 3 s.
+ * - GESTI (dal 2026-11-30, server/gesti.py): la stessa telecamera, quando la sentinella è spenta, il PC li vuole
+ *   (flusso del pannello, ogni secondo: a PC spento scadono in 5 s) e il visore non è addosso. A riposo solo
+ *   l'analisi del movimento qui sopra, 5 volte al secondo, e nessun video; se qualcosa si muove davanti, ~10 JPEG
+ *   al secondo al PC (/api/gesti/fotogramma) per 3 s, di più finché il PC vede una mano. Il PC riconosce il gesto.
  */
 final class Sentinella {
     interface Ascoltatore { void cambiata(); }
@@ -167,6 +171,20 @@ final class Sentinella {
     private Evento evento;
     private final Thread invio;
 
+    // gesti (vedi in cima): impostazioni dal PC nel flusso, fotogrammi al PC solo quando qualcosa si muove
+    private volatile boolean gestiDalPc = false;
+    private volatile long gestiFino = 0;            // elapsedRealtime: il PC li vuole fino a qui (PC spento: scade)
+    private volatile long gestiSvegliFino = 0;      // si mandano fotogrammi fino a qui
+    private volatile boolean gestiAccesi = false;   // cambia solo sul thread della telecamera
+    private long ultimoGesto = 0;
+    private final Object slotGesto = new Object();
+    private byte[] gestoDaMandare;                  // solo l'ultimo: se il PC è lento i fotogrammi si saltano
+    private int rotGesto;
+    private Thread invioGesti;
+    private volatile String urlGesti = null;        // l'indirizzo che ha risposto l'ultima volta (USB o rete)
+    private volatile boolean pcGestiOk = true;
+    private static final int MACCHIA_GESTI = 6;     // celle 64x48 cambiate per svegliarsi (una mano a 2 m ne fa decine)
+
     private static final class Evento {
         String id, tipo;
         double valore;
@@ -240,6 +258,31 @@ final class Sentinella {
         return "";
     }
 
+    /** I gesti vogliono la telecamera: il PC li chiede (e il flusso arriva), sentinella spenta, visore tolto. */
+    boolean gestiAttivi() {
+        return gestiDalPc && !attiva && !visore && SystemClock.elapsedRealtime() < gestiFino;
+    }
+
+    /** Qualcuno vuole la telecamera aperta: la sentinella o i gesti. */
+    private boolean serveTelecamera() { return attiva || gestiAttivi(); }
+
+    /** I gesti si sono accesi o spenti (PC, sentinella, visore, flusso scaduto): telecamera e avviso di conseguenza. */
+    private final Runnable aggiornaGesti = new Runnable() {
+        @Override public void run() {
+            boolean on = gestiAttivi();
+            if (on != gestiAccesi) {
+                gestiAccesi = on;
+                Log.i(TAG, on ? "gesti: telecamera davanti accesa per i gesti" : "gesti: spenti");
+                notificaGesti(on);
+                if (!on) gestiSvegliFino = 0;
+            }
+            if (on) apri();
+            else if (!serveTelecamera() && prestata == 0) chiudi();
+        }
+    };
+
+    private void controllaGesti() { h.post(aggiornaGesti); }
+
     /** La sentinella vuole il microfono (JarvisServizio lo apre anche se Jarvis non lo usa). */
     boolean vuoleMicrofono() { return attiva && rumoreOn && !visore; }
 
@@ -269,19 +312,26 @@ final class Sentinella {
                 armataDa = SystemClock.elapsedRealtime() + armamento * 1000L;
                 eventiDaAccensione = 0;
                 fondo = Float.NaN;
-                h.post(new Runnable() { @Override public void run() { apri(); } });
+                h.post(new Runnable() {
+                    @Override public void run() {
+                        // telecamera già aperta per i gesti: resta quella, parte solo il video
+                        if (telecamera != null || aprendo) avviaVideo(); else apri();
+                    }
+                });
             } else {
                 synchronized (this) { if (evento != null) chiudiEvento(true); }
                 h.post(new Runnable() {
                     @Override public void run() {
-                        chiudi();
                         video.ferma();
                         videoOk = false;
                         notte = false;
+                        synchronized (Sentinella.this) { anello.clear(); }
+                        if (!serveTelecamera()) chiudi();   // i gesti la tengono
                     }
                 });
             }
         }
+        controllaGesti();
         notifica();
         JarvisServizio.svegliaMicrofono();
         if (si && !"riavvio".equals(da)) mostraPannello();
@@ -327,6 +377,12 @@ final class Sentinella {
             calma(1500);
             avvisaAscoltatori();
         }
+        JSONObject g = s.optJSONObject("gesti");
+        boolean voluti = g != null && g.optBoolean("attivi", false);
+        boolean prima = gestiAttivi();
+        gestiDalPc = voluti;
+        if (voluti) gestiFino = SystemClock.elapsedRealtime() + 5000;
+        if (prima != gestiAttivi()) controllaGesti();
         JSONObject c = s.optJSONObject("comando");
         if (c != null) {
             String id = c.optString("id", "");
@@ -356,6 +412,7 @@ final class Sentinella {
         if (si == visore) return;
         visore = si;
         Log.i(TAG, si ? "visore addosso: la sentinella non usa il microfono" : "visore tolto");
+        controllaGesti();   // col visore addosso i gesti davanti al tablet no: muoveresti le mani per il visore
         JarvisServizio.svegliaMicrofono();
         avvisaAscoltatori();
         notifica();
@@ -390,11 +447,24 @@ final class Sentinella {
                 .build());
     }
 
+    private void notificaGesti(boolean on) {
+        NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (!on) { nm.cancel(49); return; }
+        PendingIntent apri = PendingIntent.getActivity(app, 0, new Intent(app, Pannello.class), 0);
+        nm.notify(49, new Notification.Builder(app, "sentinella")
+                .setContentTitle("Gesti attivi")
+                .setContentText("Telecamera davanti accesa. Le immagini vanno solo al PC e non si salvano.")
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setOngoing(true)
+                .setContentIntent(apri)
+                .build());
+    }
+
     // ------------------------------------------------------------------ telecamera
     private final Runnable riapri = new Runnable() { @Override public void run() { apri(); } };
 
     private void apri() {
-        if (!attiva || telecamera != null || prestata > 0 || aprendo) return;
+        if (!serveTelecamera() || telecamera != null || prestata > 0 || aprendo) return;
         if (app.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             erroreTelecamera = "permesso della telecamera non concesso";
             Log.w(TAG, erroreTelecamera);
@@ -435,18 +505,14 @@ final class Sentinella {
             }, h);
             larghezza = misura.getWidth();
             altezza = misura.getHeight();
-            if (!video.attivo()) {
-                ultimaProvaVideo = SystemClock.elapsedRealtime();
-                videoOk = video.avvia(misura.getWidth(), misura.getHeight());
-                erroreVideo = videoOk ? "" : "encoder non disponibile";
-            }
+            avviaVideo();   // solo per la sentinella: per i gesti niente encoder
             aprendo = true;
             Log.i(TAG, "apro la telecamera " + scelta + (davanti ? " (davanti)" : "") + " " + misura + " fps " + fps
                     + " (possibili " + Arrays.toString(campi) + ")");
             cm.openCamera(scelta, new CameraDevice.StateCallback() {
                 @Override public void onOpened(final CameraDevice d) {
                     aprendo = false;
-                    if (!attiva || prestata > 0) { d.close(); return; }
+                    if (!serveTelecamera() || prestata > 0) { d.close(); return; }
                     telecamera = d;
                     try {
                         d.createCaptureSession(Collections.singletonList(lettore.getSurface()),
@@ -488,7 +554,15 @@ final class Sentinella {
         chiudi();
         avvisaAscoltatori();
         h.removeCallbacks(riapri);
-        if (attiva) h.postDelayed(riapri, 10_000);
+        if (serveTelecamera()) h.postDelayed(riapri, 10_000);
+    }
+
+    /** L'encoder H.264 della clip, se la sentinella è attiva e non è già partito. Sul thread della telecamera. */
+    private void avviaVideo() {
+        if (!attiva || video.attivo() || larghezza <= 0) return;
+        ultimaProvaVideo = SystemClock.elapsedRealtime();
+        videoOk = video.avvia(larghezza, altezza);
+        erroreVideo = videoOk ? "" : "encoder non disponibile";
     }
 
     private void chiudi() {
@@ -543,13 +617,15 @@ final class Sentinella {
     private void fotogramma(Image im) {
         long ora = SystemClock.elapsedRealtime();
         ultimoFotogramma = ora;
+        if (!serveTelecamera()) { controllaGesti(); return; }   // gesti scaduti (PC spento): si chiude
         boolean analisi = ora - ultimaAnalisi >= 200;
-        boolean codifica = videoOk && ora - ultimoCodificato >= 62;       // ~15 al secondo
+        boolean codifica = attiva && videoOk && ora - ultimoCodificato >= 62;       // ~15 al secondo
         Evento ev;
         synchronized (this) { ev = evento; }
         boolean serveFoto = ev != null && !ev.fotoChiusa;
-        boolean serveJpeg = serveFoto || (!videoOk && ora - ultimoJpeg >= 500);
-        if (!analisi && !codifica && !serveJpeg) return;
+        boolean serveJpeg = serveFoto || (attiva && !videoOk && ora - ultimoJpeg >= 500);
+        boolean gesto = gestiAttivi() && ora < gestiSvegliFino && ora - ultimoGesto >= 95 && slotGestoLibero();
+        if (!analisi && !codifica && !serveJpeg && !gesto) return;
         int w = im.getWidth(), hh = im.getHeight();
         if (luma == null || luma.length != w * hh) {
             luma = new byte[w * hh];
@@ -563,8 +639,13 @@ final class Sentinella {
             ultimaAnalisi = ora;
             analizza(luma, w, hh, ora);
         }
-        if (!codifica && !serveJpeg) return;
+        if (!codifica && !serveJpeg && !gesto) return;
         elabora(im, w, hh);
+        if (gesto) {
+            ultimoGesto = ora;
+            byte[] j = jpeg(w, hh, 70);
+            if (j != null) mandaGesto(j, rotazione());
+        }
         if (codifica) {
             ultimoCodificato = ora;
             try {
@@ -725,6 +806,7 @@ final class Sentinella {
         if (cambi > n * 0.35f && (piu > cambi * 0.85f || piu < cambi * 0.15f)) { rifaiSfondo(ora); return; }
         int minimo = Math.max(3, Math.round(200f * (float) Math.pow(0.63, sensMovimento - 1)));
         boolean mosso = macchia >= minimo;
+        if (macchia >= MACCHIA_GESTI && gestiAttivi()) svegliaGesti(ora, 3000);
         sopraDiFila = mosso ? sopraDiFila + 1 : 0;
         float a = mosso ? 0.01f : 0.08f;      // lo sfondo segue i cambiamenti lenti; fermo mentre qualcosa si muove
         for (int i = 0; i < n; i++) sfondo[i] = sfondo[i] * (1 - a) + griglia[i] * a;
@@ -790,14 +872,16 @@ final class Sentinella {
     }
 
     /** yOut/uOut/vOut -> NV21 -> JPEG, con l'orientamento nell'EXIF. */
-    private byte[] jpeg(int w, int hh) {
+    private byte[] jpeg(int w, int hh) { return jpeg(w, hh, 80); }
+
+    private byte[] jpeg(int w, int hh, int qualita) {
         try {
             byte[] nv21 = new byte[w * hh * 3 / 2];
             System.arraycopy(yOut, 0, nv21, 0, w * hh);
             int pos = w * hh;
             for (int k = 0; k < uOut.length; k++) { nv21[pos++] = vOut[k]; nv21[pos++] = uOut[k]; }
             ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024);
-            new YuvImage(nv21, ImageFormat.NV21, w, hh, null).compressToJpeg(new Rect(0, 0, w, hh), 80, out);
+            new YuvImage(nv21, ImageFormat.NV21, w, hh, null).compressToJpeg(new Rect(0, 0, w, hh), qualita, out);
             return conOrientamento(out.toByteArray(), rotazione());
         } catch (Exception e) {
             Log.w(TAG, "jpeg: " + e);
@@ -1057,11 +1141,12 @@ final class Sentinella {
      *  un'altra app, servizio della telecamera riavviato) -> la si chiude e riapre. Encoder video che non era partito
      *  (su questo tablet a volte il servizio dei codec non risponde all'avvio) -> si riprova ogni 5 minuti. */
     private void guardia() {
-        if (!attiva) return;
+        if (gestiAccesi != gestiAttivi()) controllaGesti();   // anche a PC spento: i gesti scadono
+        if (!serveTelecamera()) return;
         final long ora = SystemClock.elapsedRealtime();
         h.post(new Runnable() {
             @Override public void run() {
-                if (!attiva || prestata > 0 || aprendo) return;
+                if (!serveTelecamera() || prestata > 0 || aprendo) return;
                 if (telecamera != null && ultimoFotogramma > 0 && ora - ultimoFotogramma > 20_000) {
                     riaperture++;
                     Log.w(TAG, "guardia: nessun fotogramma da " + (ora - ultimoFotogramma) / 1000 + " s, riapro la telecamera");
@@ -1071,7 +1156,7 @@ final class Sentinella {
                 } else if (telecamera == null && !aprendo) {
                     apri();
                 }
-                if (!videoOk && larghezza > 0 && ora - ultimaProvaVideo > 300_000) {
+                if (attiva && !videoOk && larghezza > 0 && ora - ultimaProvaVideo > 300_000) {
                     ultimaProvaVideo = ora;
                     video.ferma();
                     videoOk = video.avvia(larghezza, altezza);
@@ -1192,6 +1277,102 @@ final class Sentinella {
             }
         }
         return b;
+    }
+
+    // ------------------------------------------------------------------ gesti: fotogrammi al PC
+    private void svegliaGesti(long ora, long ms) {
+        if (ora + ms > gestiSvegliFino) gestiSvegliFino = ora + ms;
+    }
+
+    private boolean slotGestoLibero() {
+        synchronized (slotGesto) { return gestoDaMandare == null; }
+    }
+
+    private void mandaGesto(byte[] jpeg, int rot) {
+        synchronized (slotGesto) {
+            gestoDaMandare = jpeg;
+            rotGesto = rot;
+            slotGesto.notifyAll();
+            if (invioGesti == null) {
+                invioGesti = new Thread(new Runnable() { @Override public void run() { cicloGesti(); } }, "gesti-invio");
+                invioGesti.setDaemon(true);
+                invioGesti.start();
+            }
+        }
+    }
+
+    private void cicloGesti() {
+        while (true) {
+            byte[] j;
+            int rot;
+            synchronized (slotGesto) {
+                while (gestoDaMandare == null) {
+                    try { slotGesto.wait(); } catch (InterruptedException e) { return; }
+                }
+                j = gestoDaMandare;
+                rot = rotGesto;
+            }
+            String risposta = postGesto(j, rot);
+            synchronized (slotGesto) { if (gestoDaMandare == j) gestoDaMandare = null; }
+            long ora = SystemClock.elapsedRealtime();
+            if (risposta == null) {
+                if (pcGestiOk) Log.w(TAG, "gesti: il PC non riceve i fotogrammi");
+                pcGestiOk = false;
+                gestiSvegliFino = 0;            // si riprova al prossimo movimento
+                continue;
+            }
+            if (!pcGestiOk) Log.i(TAG, "gesti: il PC riceve di nuovo i fotogrammi");
+            pcGestiOk = true;
+            try {
+                JSONObject o = new JSONObject(risposta);
+                if (!o.optBoolean("attivi", true)) gestiSvegliFino = 0;
+                else if (o.optBoolean("mano", false)) svegliaGesti(ora, 1500);
+            } catch (Exception e) { /* risposta strana: si continua finché dura la sveglia */ }
+        }
+    }
+
+    /** Un fotogramma al PC: prima l'indirizzo che ha risposto l'ultima volta (connessione tenuta viva), poi gli altri.
+     *  Il corpo della risposta, o null se nessun indirizzo risponde. */
+    private String postGesto(byte[] corpo, int rot) {
+        String coda = "&rot=" + rot + "&davanti=" + (davanti ? 1 : 0);
+        List<String> provati = new ArrayList<>();
+        if (urlGesti != null) provati.add(urlGesti);
+        for (String pagina : Applicazione.indirizzi(app)) {
+            Uri u = Uri.parse(pagina);
+            String t = u.getQueryParameter("t");
+            String url = u.getScheme() + "://" + u.getEncodedAuthority() + "/api/gesti/fotogramma?t=" + Uri.encode(t == null ? "" : t);
+            if (!provati.contains(url)) provati.add(url);
+        }
+        for (String url : provati) {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(url + coda).openConnection();
+                c.setConnectTimeout(1500);
+                c.setReadTimeout(4000);
+                c.setDoOutput(true);
+                c.setRequestMethod("POST");
+                c.setRequestProperty("Content-Type", "image/jpeg");
+                c.setFixedLengthStreamingMode(corpo.length);
+                try (OutputStream o = c.getOutputStream()) { o.write(corpo); }
+                int codice = c.getResponseCode();
+                InputStream in = codice == 200 ? c.getInputStream() : c.getErrorStream();
+                ByteArrayOutputStream b = new ByteArrayOutputStream(256);
+                if (in != null) {
+                    byte[] buf = new byte[1024];
+                    for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
+                    in.close();   // letta tutta e chiusa senza disconnect: la connessione si riusa
+                }
+                if (codice == 200) {
+                    urlGesti = url;
+                    return new String(b.toByteArray(), StandardCharsets.UTF_8);
+                }
+                Log.d(TAG, "gesti su " + url.replaceAll("t=[^&]*", "t=…") + ": " + codice);
+            } catch (IOException e) {
+                if (c != null) c.disconnect();
+                Log.d(TAG, "gesti: " + e);
+            }
+        }
+        return null;
     }
 
     /** POST al pannello del PC (gli stessi indirizzi della pagina: USB e poi rete). true se 200. */
