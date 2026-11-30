@@ -219,8 +219,8 @@ public class JarvisServizio extends Service {
             String errore = null;
             try {
                 final Sentinella s = Sentinella.di(this);
-                // la sentinella tiene aperta la stessa telecamera: la presta per la foto e poi la riprende
-                jpeg = s.attiva() ? s.prestaTelecamera(() -> Fotocamera.scatta(this)) : Fotocamera.scatta(this);
+                // la sentinella (o i gesti) tiene aperta la stessa telecamera: la presta per la foto e poi la riprende
+                jpeg = s.attiva() || s.gestiAttivi() ? s.prestaTelecamera(() -> Fotocamera.scatta(this)) : Fotocamera.scatta(this);
             } catch (Exception e) {
                 errore = e.getMessage() != null ? e.getMessage() : e.toString();
                 Log.w(TAG, "foto non riuscita", e);
