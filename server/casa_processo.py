@@ -9,9 +9,10 @@ JSON per richiesta:
     entra: {"id": 3, "op": "testo", "args": {"seriale": "G0...", "comando": "spegni la tv"}}
     esce:  {"id": 3, "ok": true, "risultato": null}   oppure   {"id": 3, "ok": false, "errore": "Tipo: motivo"}
 
-Operazioni: verifica, accedi, ripristina, dispositivi, testo, chiama (il resto: casa.METODI), chiudi. La password
-arriva solo per "accedi", dal tubo (mai dalla riga di comando) e non si scrive da nessuna parte. Lo stdout è riservato alle risposte: quello che la
-libreria stampasse finisce su stderr.
+Operazioni: verifica, accedi, accedi_inizia, accedi_codice, ripristina, dispositivi, testo, chiama (il resto:
+casa.METODI), chiudi. La password arriva solo per "accedi" e "accedi_inizia", dal tubo (mai dalla riga di comando)
+e non si scrive da nessuna parte. Lo stdout è riservato alle risposte: quello che la libreria stampasse finisce su
+stderr.
 """
 import asyncio
 import json
@@ -37,6 +38,10 @@ async def principale(cartella):
             return {"python": sys.version.split()[0]}
         if op == "accedi":
             return await alexa.accedi(a["email"], a["password"], a["otp"])
+        if op == "accedi_inizia":     # accesso in due passi: il codice arriva dopo, per SMS o email
+            return await alexa.accedi_inizia(a["email"], a["password"])
+        if op == "accedi_codice":
+            return await alexa.accedi_codice(a["codice"])
         if op == "ripristina":
             return await alexa.ripristina(a["email"], a["login_data"])
         if op == "dispositivi":

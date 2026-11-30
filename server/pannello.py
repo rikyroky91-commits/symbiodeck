@@ -1677,6 +1677,8 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, self.casa().azione(dati))
             if livello == "pc" and u.path == "/api/pc/casa/accedi":
                 return self.manda(200, self.casa().accedi(dati.get("email"), dati.get("password"), dati.get("codice")))
+            if livello == "pc" and u.path == "/api/pc/casa/codice":   # il codice arrivato per SMS o email
+                return self.manda(200, self.casa().accedi_codice(dati.get("codice")))
             if livello == "pc" and u.path == "/api/pc/casa/esci":
                 return self.manda(200, self.casa().esci())
             if livello == "pc" and u.path == "/api/pc/casa/dispositivo":

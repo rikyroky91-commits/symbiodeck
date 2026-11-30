@@ -22,6 +22,17 @@ class AlexaFinto:
         self.accessi.append((email, password, otp))
         return {"site": "https://www.amazon.it", "token": "segreto"}
 
+    async def accedi_inizia(self, email, password):     # accesso in due passi: codice per SMS
+        self.accessi.append((email, password, None))
+        if email.startswith("sms"):
+            return {"serve_codice": True, "messaggio": "Codice inviato al ***-***-123"}
+        return {"fatto": {"site": "https://www.amazon.it", "token": "segreto"}}
+
+    async def accedi_codice(self, codice):
+        if codice == "000000":
+            raise RuntimeError("ValueError: Amazon: Il codice non è valido")
+        return {"fatto": {"site": "https://www.amazon.it", "token": "segreto"}}
+
     async def ripristina(self, email, login_data):
         self.ripristini += 1
         assert login_data["token"] == "segreto"
@@ -251,6 +262,27 @@ def _collegata():
     c = nuova(a)
     c.accedi("io@esempio.it", "pw", "123456")
     return a, c
+
+
+def test_accesso_con_codice_per_sms():
+    a = AlexaFinto()
+    c = nuova(a)
+    s = c.accedi("sms@esempio.it", "pw", "")
+    assert s["serve_codice"] and "***-***-123" in s["messaggio"] and not s["collegata"]
+    for male, motivo in (("12", "solo cifre"), ("000000", "non è valido")):
+        try:
+            c.accedi_codice(male)
+            assert False
+        except ValueError as e:
+            assert motivo in str(e) and "RuntimeError" not in str(e), e
+    s = c.accedi_codice("123 456")
+    assert s["collegata"] and s["dispositivi"] == ["Echo Dot soggiorno", "Echo camera"]
+    try:
+        c.accedi_codice("123456")          # già usato: niente in attesa
+        assert False
+    except ValueError as e:
+        assert "ricomincia" in str(e)
+    assert nuova(a).accedi("io@esempio.it", "pw", "")["collegata"]   # nessuna verifica: entra subito
 
 
 def test_liste_di_alexa():

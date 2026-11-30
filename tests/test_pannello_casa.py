@@ -69,6 +69,12 @@ def test_casa_dal_tablet_e_dalle_impostazioni():
         assert _chiama(base, "/api/casa/azione", {"azione": "routine", "nome": "apri il garage"})[0] == 400
         assert _chiama(base, "/api/casa/azione", {"azione": "boh"})[0] == 400
         assert _chiama(base, "/api/casa/azione", {"azione": "lista"}, token="sbagliato")[0] == 401
+        # accesso in due passi: il codice per SMS dopo la password, solo dal PC
+        codice, s = _chiama(base, "/api/pc/casa/accedi", {"email": "sms@esempio.it", "password": "pw"}, token="pc-prova")
+        assert codice == 200 and s["serve_codice"]
+        assert _chiama(base, "/api/pc/casa/codice", {"codice": "123456"})[0] == 404
+        codice, s = _chiama(base, "/api/pc/casa/codice", {"codice": "123456"}, token="pc-prova")
+        assert codice == 200 and s["collegata"] and not s.get("serve_codice")
         codice, st = _chiama(base, "/api/casa")
         # "compra" non è mai arrivato ad Alexa: l'ultimo comando resta quello di prima
         assert codice == 200 and st["collegata"] and st["ultimo"]["comando"] == "accendi le luci" and st["ultimo"]["ok"]
