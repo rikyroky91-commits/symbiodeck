@@ -47,7 +47,7 @@ class AlexaFinto:
         self.comandi.append((dispositivo, comando))
 
     async def chiudi(self):
-        pass
+        self.chiusure = getattr(self, "chiusure", 0) + 1
 
     # il resto di Alexa (casa._Alexa.m_*): dati finti in memoria
     async def chiama(self, metodo, echo, args):
@@ -161,7 +161,9 @@ def test_dopo_un_riavvio_si_ripristina_e_riprova():
     c2.cartella, c2.file = c.cartella, c.file
     a.fallisci = True                   # la prima chiamata trova la chiave scaduta
     assert c2.esegui("spegni la tv")["ok"]
-    assert a.ripristini == 2 and a.comandi[-1][1] == "spegni la tv"
+    # 3: dopo l'accesso, dopo il "riavvio" e dopo la chiave scaduta (dal 2026-11-30 l'accesso riparte sempre dai
+    # dati salvati: la sessione nata dal login Amazon la rifiutava per i comandi)
+    assert a.ripristini == 3 and a.comandi[-1][1] == "spegni la tv"
 
 
 def test_esci_cancella_la_chiave():
@@ -263,6 +265,82 @@ def _collegata():
     c = nuova(a)
     c.accedi("io@esempio.it", "pw", "123456")
     return a, c
+
+
+def test_dopo_l_accesso_riparte_dai_dati_salvati():
+    a = AlexaFinto()
+    c = nuova(a)
+    c.accedi("io@esempio.it", "pw", "123456")
+    assert a.chiusure == 1 and a.ripristini == 1     # chiusa la sessione del login, ripresa quella salvata
+
+
+def test_troppe_richieste_si_aspetta():
+    """Amazon "Too Many Requests": per 2 minuti niente richieste, e niente nuovo accesso a ogni tentativo."""
+    a, c = _collegata()
+    ripristini = a.ripristini
+
+    async def troppe(echo, comando):
+        raise RuntimeError("CannotRetrieveData: Request failed: Too Many Requests")
+    a.testo = troppe
+    for _ in range(3):
+        try:
+            c.esegui("accendi la luce")
+            assert False
+        except ValueError as e:
+            assert "rallentare" in str(e), e
+    assert a.ripristini == ripristini                 # il blocco non si alimenta con nuovi accessi
+    c._calma_fino = 0
+    del a.testo
+    assert c.esegui("accendi la luce")["ok"]
+
+
+def test_preferenze_di_chiamata_facoltative():
+    """Il servizio chiamate/Drop In di Amazon con "Too Many Requests" non deve far fallire la lettura degli Echo."""
+    import asyncio
+
+    class Comunicazioni:
+        async def get_communication_preferences(self):
+            raise RuntimeError("CannotRetrieveData: Request failed: Too Many Requests")
+    alexa = casa._Alexa(Path(tempfile.mkdtemp()))
+    alexa.api = type("Api", (), {"_communication_handler": Comunicazioni()})()
+    alexa._comunicazioni_facoltative()
+    assert asyncio.run(alexa.api._communication_handler.get_communication_preferences()) == {}
+
+
+def test_comando_rifiutato_in_sottofondo():
+    """La libreria manda i comandi in sottofondo e scrive l'errore solo nel registro: deve diventare un errore."""
+    import asyncio
+    import logging
+
+    class SequenzeFinte:
+        def __init__(self):
+            self._tasks = set()
+
+    class ApiFinta:
+        def __init__(self, rifiuta):
+            self._sequence_handler, self.rifiuta = SequenzeFinte(), rifiuta
+
+        async def call_alexa_text_command(self, echo, comando):
+            async def manda():
+                await asyncio.sleep(0.05)
+                try:
+                    if self.rifiuta:
+                        raise RuntimeError("Unauthorized")
+                except Exception:
+                    logging.getLogger("aioamazondevices").exception("Failed to send batch of %d operations", 1)
+            t = asyncio.create_task(manda())
+            self._sequence_handler._tasks.add(t)
+            t.add_done_callback(self._sequence_handler._tasks.discard)
+    alexa = casa._Alexa(Path(tempfile.mkdtemp()))
+    alexa.api = ApiFinta(rifiuta=False)
+    asyncio.run(alexa.testo(None, "che ore sono"))
+    alexa.api = ApiFinta(rifiuta=True)
+    try:
+        asyncio.run(alexa.testo(None, "che ore sono"))
+        assert False
+    except RuntimeError as e:
+        assert "Unauthorized" in str(e)
+    logging.getLogger("aioamazondevices").removeHandler(alexa._errori)
 
 
 def test_accesso_con_codice_per_sms():
