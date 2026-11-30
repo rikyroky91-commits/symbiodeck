@@ -293,6 +293,19 @@ def test_troppe_richieste_si_aspetta():
     assert c.esegui("accendi la luce")["ok"]
 
 
+def test_preferenze_di_chiamata_facoltative():
+    """Il servizio chiamate/Drop In di Amazon con "Too Many Requests" non deve far fallire la lettura degli Echo."""
+    import asyncio
+
+    class Comunicazioni:
+        async def get_communication_preferences(self):
+            raise RuntimeError("CannotRetrieveData: Request failed: Too Many Requests")
+    alexa = casa._Alexa(Path(tempfile.mkdtemp()))
+    alexa.api = type("Api", (), {"_communication_handler": Comunicazioni()})()
+    alexa._comunicazioni_facoltative()
+    assert asyncio.run(alexa.api._communication_handler.get_communication_preferences()) == {}
+
+
 def test_comando_rifiutato_in_sottofondo():
     """La libreria manda i comandi in sottofondo e scrive l'errore solo nel registro: deve diventare un errore."""
     import asyncio
