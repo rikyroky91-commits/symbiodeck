@@ -17,6 +17,7 @@ Sicurezza: da qui non passano acquisti né serrature/porte/cancelli (VIETATI): q
 import asyncio
 import inspect
 import json
+import logging
 import os
 import queue
 import re
@@ -76,11 +77,28 @@ def pulsanti(cfg):
     return cfg["casa"]
 
 
+class _ErroriInvio(logging.Handler):
+    """La libreria manda i comandi (testo, annunci, routine) in sottofondo e un errore lo scrive solo nel registro
+    ("Failed to send batch"): qui lo si raccoglie per dire davvero se Amazon ha rifiutato (dal 2026-11-30: con la
+    sessione nata dal login i comandi tornavano "Unauthorized" e il pannello diceva "fatto")."""
+
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.errori = []
+
+    def emit(self, record):
+        if "Failed to send" in record.getMessage():
+            e = record.exc_info[1] if record.exc_info else None
+            self.errori.append(f"{type(e).__name__}: {e}" if e else record.getMessage())
+
+
 class _Alexa:
     """Il poco di aioamazondevices che serve, isolato qui: la libreria cambia spesso e le prove usano un finto."""
 
     def __init__(self, cartella):
         self.cartella = cartella
+        self._errori = _ErroriInvio()
+        logging.getLogger("aioamazondevices").addHandler(self._errori)
         self.sessione = None
         self.api = None
 
@@ -95,7 +113,25 @@ class _Alexa:
             from aioamazondevices.structures import AmazonSaveDataConfig
             argomenti["save_data"] = AmazonSaveDataConfig(path=str(self.cartella / "casa-debug"))
         self.api = AmazonEchoApi(self.sessione, email, password, **argomenti)
+        self._comunicazioni_facoltative()
         return self.api
+
+    def _comunicazioni_facoltative(self):
+        """Le preferenze di chiamate e Drop In (alexa-comms-mobile-service.amazon.com) non servono al pannello, ma
+        la libreria le legge a ogni get_devices_data e, se Amazon risponde "Too Many Requests" (2026-11-30: sempre,
+        su quell'indirizzo), fa fallire tutta la lettura degli Echo. Qui un errore lì diventa "nessuna preferenza"."""
+        gestore = getattr(self.api, "_communication_handler", None)
+        originale = getattr(gestore, "get_communication_preferences", None)
+        if originale is None:
+            return
+
+        async def facoltative():
+            try:
+                return await originale()
+            except Exception as e:   # noqa: BLE001
+                logging.getLogger(__name__).warning("preferenze di chiamata non lette: %s", e)
+                return {}
+        gestore.get_communication_preferences = facoltative
 
     def _accesso(self):
         return getattr(self.api, "login", self.api)   # dalla 13: api.login.login_mode_*; prima: api.login_mode_*
@@ -230,8 +266,20 @@ class _Alexa:
             trovati.append((seriale, str(getattr(d, "account_name", seriale)), d))
         return trovati
 
+    async def _invia(self, chiamata):
+        """Una chiamata che passa dalla coda dei comandi della libreria: aspetta che parta davvero e, se Amazon la
+        rifiuta, alza l'errore invece di far finta di niente."""
+        prima = len(self._errori.errori)
+        await chiamata
+        coda = getattr(getattr(self.api, "_sequence_handler", None), "_tasks", None) or ()
+        if coda:
+            await asyncio.wait_for(asyncio.gather(*list(coda), return_exceptions=True), 30)
+        nuovi = self._errori.errori[prima:]
+        if nuovi:
+            raise RuntimeError(f"Amazon ha rifiutato il comando ({nuovi[-1]})")
+
     async def testo(self, dispositivo, comando):
-        await self.api.call_alexa_text_command(dispositivo, comando)
+        await self._invia(self.api.call_alexa_text_command(dispositivo, comando))
 
     # ------------------------------------------------------------ il resto (dal 2026-11-29, per Jarvis)
     # Ognuna riceve l'Echo scelto da Casa (o None) e argomenti JSON, e restituisce dati JSON: così le stesse
@@ -284,13 +332,13 @@ class _Alexa:
         return sorted(fuori, key=lambda r: -r["quando"])
 
     async def m_annuncio(self, echo, testo):
-        await self.api.call_alexa_announcement(echo, testo)
+        await self._invia(self.api.call_alexa_announcement(echo, testo))
 
     async def m_routine_elenco(self, _echo):
         return list(self.api.routines or [])
 
     async def m_routine(self, _echo, nome):
-        await self.api.call_routine(nome)
+        await self._invia(self.api.call_routine(nome))
 
     async def m_musica_stato(self, _echo):
         """{seriale: "PLAYING"|"PAUSED"|...} degli Echo che stanno suonando qualcosa."""
@@ -300,7 +348,7 @@ class _Alexa:
 
     async def m_media(self, echo, comando):
         from aioamazondevices.structures import AmazonMediaControls
-        await self.api.send_media_command(echo, AmazonMediaControls[comando])
+        await self._invia(self.api.send_media_command(echo, AmazonMediaControls[comando]))
 
     async def chiama(self, metodo, echo, args):
         if metodo not in METODI:
@@ -583,7 +631,13 @@ class Casa:
         vecchi = self._leggi()
         self._scrivi({"email": email, "login_data": login_data, "dispositivo": vecchi.get("dispositivo", ""),
                       "dal": time.strftime("%Y-%m-%d %H:%M")})
-        self._pronta, self.errore, self._letti_alle = True, None, 0.0
+        # la sessione nata dal login non va bene per i comandi (Amazon: "Unauthorized", provato il 2026-11-30);
+        # quella ripresa dai dati salvati sì, come fa Home Assistant: si chiude e _assicura la riprende
+        try:
+            self._esegui(self._alexa.chiudi(), 20)
+        except Exception as e:
+            self.log("casa: chiusura dopo l'accesso:", _breve(e))
+        self._pronta, self._dispositivi, self.errore, self._letti_alle = False, [], None, 0.0
         self.log("casa: collegata ad Alexa con", email)
 
     def esci(self):
@@ -608,10 +662,12 @@ class Casa:
         dati = self._leggi()
         if not dati.get("login_data"):
             raise ValueError("Alexa non è collegata: impostazioni del pannello sul PC, sezione Casa")
+        self._calma_se_serve()
         if not self._pronta:
             try:
                 self._esegui(self._alexa.ripristina(dati.get("email", ""), dati["login_data"]))
             except Exception as e:
+                self._rallenta_se_troppe(e)
                 self.errore = f"accesso ad Alexa scaduto o rifiutato: {_breve(e)}. Ricollegala dalle impostazioni"
                 raise ValueError(self.errore) from None
             self._pronta = True
@@ -620,12 +676,29 @@ class Casa:
                 self._dispositivi = self._esegui(self._alexa.dispositivi())
                 self._letti_alle = time.time()
             except Exception as e:
+                self._rallenta_se_troppe(e)
                 self._pronta = False
                 self.errore = f"Alexa non risponde: {_breve(e)}"
                 raise ValueError(self.errore) from None
         if not self._dispositivi:
             raise ValueError("nessun Echo acceso trovato sull'account Amazon")
         return dati
+
+    # Amazon "Too Many Requests" (2026-11-30): ogni tentativo fallito rifaceva accesso e lettura degli Echo (una
+    # decina di richieste) e teneva vivo il blocco. Ora per 2 minuti non si chiede niente ad Amazon.
+    CALMA = 120
+
+    def _calma_se_serve(self):
+        resta = getattr(self, "_calma_fino", 0) - time.time()
+        if resta > 0:
+            raise ValueError(f"Amazon ha chiesto di rallentare (troppe richieste): riprova tra {int(resta) + 1} secondi")
+
+    def _rallenta_se_troppe(self, e):
+        if re.search(r"too many requests|\b429\b", str(e), re.I):
+            self._calma_fino = time.time() + self.CALMA
+            self.errore = "Amazon ha chiesto di rallentare (troppe richieste): riprovo tra 2 minuti"
+            self.log("casa:", self.errore)
+            raise ValueError(self.errore) from None
 
     def _echo(self, dati):
         voluto = str(dati.get("dispositivo") or "").lower()
@@ -657,6 +730,7 @@ class Casa:
                 try:
                     self._esegui(self._alexa.testo(echo[2], comando))
                 except Exception as e:
+                    self._rallenta_se_troppe(e)
                     # chiave scaduta durante la sessione: si riprova una volta dopo un nuovo ripristino
                     self._pronta, self._dispositivi = False, []
                     self.log("casa: primo tentativo fallito, riprovo:", _breve(e))
@@ -702,6 +776,7 @@ class Casa:
                 except ValueError:
                     raise
                 except Exception as e:
+                    self._rallenta_se_troppe(e)
                     self._pronta, self._dispositivi = False, []
                     self.log(f"casa: {metodo} non riuscito, riprovo:", _breve(e))
                     return una()
