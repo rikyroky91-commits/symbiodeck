@@ -52,7 +52,15 @@ if ($casa -match '^[sSyY]') {
     }
     if ($pyCasa) {
         $exe, $resto = $pyCasa
-        & $exe @resto -m pip install --user --quiet --disable-pip-version-check -r (Join-Path $qui "requirements-casa.txt")
+        if ($exe -eq "python.exe") {
+            & python.exe -m pip install --user --quiet --disable-pip-version-check -r (Join-Path $qui "requirements-casa.txt")
+        } else {
+            # non con --user: il Python dello Store (il pannello) nasconde AppData\Roaming ai processi che avvia, e il
+            # 3.12 non vedrebbe le sue librerie. In server\casa-librerie, dove casa.py le cerca. PIP_USER=0 come per i gesti.
+            $env:PIP_USER = "0"
+            & $exe @resto -m pip install --upgrade --quiet --disable-pip-version-check --target (Join-Path $server "casa-librerie") -r (Join-Path $qui "requirements-casa.txt")
+            Remove-Item Env:PIP_USER
+        }
         Write-Host "      Casa installata ($($pyCasa -join ' ')): collega Alexa dalle impostazioni del pannello, sezione Casa."
     } else {
         Write-Host "      Casa NON installata: serve Python 3.12 o piu' nuovo (winget install Python.Python.3.12), poi rilancia."
