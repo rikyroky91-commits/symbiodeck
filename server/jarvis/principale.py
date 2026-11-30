@@ -1804,6 +1804,27 @@ class Jarvis:
         self.da_dire.put(frase)
         c["esito"].set()
 
+    def risposta_gesto(self, si):
+        """Pollice su o giù davanti al tablet (server/gesti.py): "sì"/"no" alla conferma o alla domanda in corso,
+        oppure, se Jarvis ha appena fatto una domanda a voce, "ok"/"no" come se l'avessi detto. Le azioni delicate
+        (conferma "alta") restano al tocco sul tablet, come a voce."""
+        c = self.conferma
+        if c:
+            if c.get("domanda"):
+                self.conferma_dal_pannello(c["id"], si, testo="ok" if si else "no")
+                self.da_dire.put("Ricevuto.")
+            else:
+                self._risposta_conferma(si, "sì (gesto)" if si else "no (gesto)")
+            log("gesto: risposta", "sì" if si else "no", "a", c["descrizione"][:80])
+            return {"ok": True, "a": "conferma"}
+        if self.domanda and time.time() - self.fine_parlato < 120:
+            self.domanda = False
+            log("gesto: risposta", "ok" if si else "no", "alla domanda di Jarvis")
+            self.evento(utente="👍 ok" if si else "👎 no")
+            self.scrivi("ok" if si else "no")
+            return {"ok": True, "a": "domanda"}
+        return {"ok": False, "a": None}
+
     def conferma_dal_pannello(self, id_, ok, sempre=False, testo=None):
         c = self.conferma
         if c and c["id"] == id_ and c.get("domanda"):
@@ -2256,7 +2277,7 @@ class Gestore(BaseHTTPRequestHandler):
             if u.path == "/jarvis/impostazioni":
                 j.cambia(d)
                 return self.manda(200, j.istantanea())
-            if u.path in ("/jarvis/scrivi", "/jarvis/tocca", "/jarvis/prova-voce"):
+            if u.path in ("/jarvis/scrivi", "/jarvis/tocca", "/jarvis/prova-voce", "/jarvis/risposta"):
                 j.solo_remoto = False
             if u.path == "/jarvis/scrivi":
                 testo = str(d.get("testo", "")).strip()[:2000]
@@ -2314,6 +2335,8 @@ class Gestore(BaseHTTPRequestHandler):
             if u.path == "/jarvis/tocca":
                 j.tocca()
                 return self.manda(200, {"ok": True})
+            if u.path == "/jarvis/risposta":   # pollice su / giù davanti al tablet (gesti del pannello)
+                return self.manda(200, j.risposta_gesto(bool(d.get("si"))))
             if u.path == "/jarvis/taci":
                 j.uscita.taci()
                 j.claude.interrompi()

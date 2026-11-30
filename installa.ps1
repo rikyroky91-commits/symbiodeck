@@ -60,7 +60,7 @@ if ($casa -match '^[sSyY]') {
 }
 
 # 2d. Gesti (facoltativo): la telecamera davanti del tablet guarda la mano, questo PC riconosce il gesto (MediaPipe)
-$gesti = Read-Host "Comandare il PC con i gesti davanti al tablet (play/pausa, volume, Jarvis...)? ~500 MB di librerie, tutto in locale. [s/N]"
+$gesti = Read-Host "Comandare il PC con i gesti davanti al tablet (Jarvis, luci, replay e screenshot nei giochi...)? ~500 MB di librerie, tutto in locale. [s/N]"
 if ($gesti -match '^[sSyY]') {
     # in una cartella a parte (server\gesti-librerie): non tocca le librerie di Jarvis
     & python.exe -m pip install --upgrade --quiet --disable-pip-version-check --target (Join-Path $server "gesti-librerie") -r (Join-Path $qui "requirements-gesti.txt")

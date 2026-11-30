@@ -27,6 +27,22 @@ SORGENTI = [
     "gesture_recognizer.task",
 ]
 PALMO = (0, 5, 9, 13, 17)   # polso e basi delle dita: il centro della mano, stabile anche quando chiudi le dita
+# punti di MediaPipe per ogni dito (esclusi i pollici): (seconda falange, punta)
+DITA = ((6, 8), (10, 12), (14, 16), (18, 20))
+
+
+def _d(a, b):
+    return ((a.x - b.x) ** 2 + (a.y - b.y) ** 2) ** 0.5
+
+
+def dita_alzate(punti):
+    """"01001" = pollice, indice, medio, anulare, mignolo alzati o no, e il pizzico (punta del pollice sulla punta
+    dell'indice: il cerchio dell'ok). Distanze dal polso, quindi va bene anche con la mano girata."""
+    polso, palmo = punti[0], max(_d(punti[0], punti[9]), 1e-6)
+    pollice = _d(punti[4], punti[5]) > 0.55 * palmo and _d(punti[4], polso) > _d(punti[3], polso)
+    altre = [_d(punti[punta], polso) > 1.1 * _d(punti[falange], polso) for falange, punta in DITA]
+    dita = "".join("1" if a else "0" for a in [pollice] + altre)
+    return dita, _d(punti[4], punti[8]) < 0.3 * palmo
 
 
 def scarica_modello():
@@ -65,14 +81,16 @@ def immagine(cv2, np, jpeg, rotazione):
 
 
 def mani_da(r):
-    """GestureRecognizerResult -> [{"gesto", "p", "x", "y"}], con il centro del palmo in coordinate 0..1."""
+    """GestureRecognizerResult -> [{"gesto", "p", "x", "y", "dita", "pizzico"}], centro del palmo in 0..1."""
     mani = []
     for i, punti in enumerate(r.hand_landmarks):
         migliore = r.gestures[i][0] if i < len(r.gestures) and r.gestures[i] else None
+        dita, pizzico = dita_alzate(punti)
         mani.append({"gesto": migliore.category_name if migliore else "None",
                      "p": round(float(migliore.score), 3) if migliore else 0.0,
                      "x": round(sum(punti[k].x for k in PALMO) / len(PALMO), 4),
-                     "y": round(sum(punti[k].y for k in PALMO) / len(PALMO), 4)})
+                     "y": round(sum(punti[k].y for k in PALMO) / len(PALMO), 4),
+                     "dita": dita, "pizzico": pizzico})
     return mani
 
 

@@ -15,8 +15,8 @@ from gesti import Gesti, Interprete, Riconoscitore, correggi, impostazioni  # no
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 100 + b"\xff\xd9"
 
 
-def mano(gesto="None", p=0.9, x=0.5, y=0.5):
-    return [{"gesto": gesto, "p": p, "x": x, "y": y}]
+def mano(gesto="None", p=0.9, x=0.5, y=0.5, dita="", pizzico=False):
+    return [{"gesto": gesto, "p": p, "x": x, "y": y, "dita": dita, "pizzico": pizzico}]
 
 
 def scorri(i, da, a, gesto, passo=0.1, **k):
@@ -31,19 +31,42 @@ def scorri(i, da, a, gesto, passo=0.1, **k):
 
 
 # ---------------------------------------------------------------- impostazioni
-def test_predefinite_spenti_e_azioni_utili():
+def test_predefinite_spenti_e_azioni_chieste():
     imp = impostazioni({})
     assert imp["attivi"] is False                       # la telecamera non si accende da sola
-    assert imp["azioni"]["Open_Palm"] == "media_play_pause"
-    assert imp["azioni"]["Pointing_Up"] == gesti.JARVIS
-    assert imp["azioni"]["Closed_Fist"] == ""           # il pugno capita per caso
+    # le quattro dell'utente (2026-11-30)
+    assert imp["azioni"]["Open_Palm"] == "jarvis:ascolta" and imp["tenute"]["Open_Palm"] == 1000
+    assert imp["azioni"]["swipe_destra"] == "davanti:Claude"
+    assert imp["azioni"]["Closed_Fist"] == "alexa:spegni tutte le luci"
+    assert imp["azioni"]["Thumb_Up"] == "jarvis:sì"
     assert set(imp["azioni"]) == set(gesti.GESTI)
+    assert sum(1 for a in imp["azioni"].values() if a) >= 14
+
+
+def test_le_azioni_di_serie_sono_scorciatoie_valide():
+    import sequenze
+    for nome, azione in impostazioni({})["azioni"].items():
+        if azione:
+            sequenze.leggi(sequenze.normalizza(azione), lambda t: [1])   # ValueError se un passo non va
+
+
+def test_tenute_per_gesto():
+    imp = correggi({"tenute": {"Victory": 800, "Open_Palm": None, "swipe_su": 900}}, impostazioni({}))
+    assert imp["tenute"] == {"Victory": 800, "Quattro_Dita": 1500}       # swipe: nessuna tenuta
+    assert impostazioni({"gesti": imp})["tenute"] == imp["tenute"]       # quella di serie tolta resta tolta
+    for sbagliata in ({"tenute": {"Victory": 50}}, {"tenute": {"Saluto": 500}}):
+        try:
+            correggi(sbagliata, imp)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(sbagliata)
 
 
 def test_salvate_si_uniscono_alle_predefinite():
     imp = impostazioni({"gesti": {"attivi": True, "azioni": {"Victory": "alexa:spegni le luci", "Ignoto": "x"}}})
     assert imp["attivi"] and imp["azioni"]["Victory"] == "alexa:spegni le luci"
-    assert "Ignoto" not in imp["azioni"] and imp["azioni"]["Open_Palm"] == "media_play_pause"
+    assert "Ignoto" not in imp["azioni"] and imp["azioni"]["Open_Palm"] == "jarvis:ascolta"
 
 
 def test_correggi_valida_le_azioni():
@@ -58,8 +81,8 @@ def test_correggi_valida_le_azioni():
     imp = correggi({"attivi": 1, "tenuta_ms": 700, "azioni": {"Victory": "  Alexa:Spegni   le luci ", "ILoveYou": "JARVIS",
                                                                "Thumb_Up": ""}}, base, valida)
     assert imp["attivi"] is True and imp["tenuta_ms"] == 700
-    assert imp["azioni"]["Victory"] == "alexa:spegni le luci" and viste == ["Alexa:Spegni le luci"]
-    assert imp["azioni"]["ILoveYou"] == gesti.JARVIS and imp["azioni"]["Thumb_Up"] == ""
+    assert imp["azioni"]["Victory"] == "alexa:spegni le luci" and viste == ["Alexa:Spegni le luci", "jarvis:ascolta"]
+    assert imp["azioni"]["ILoveYou"] == "jarvis:ascolta" and imp["azioni"]["Thumb_Up"] == ""   # "jarvis" delle prove
     assert base["attivi"] is False                      # le attuali non si toccano
     for sbagliate, parola in (({"azioni": {"Victory": "sconosciuto"}}, "vittoria"), ({"azioni": {"Saluto": "x"}}, "sconosciuto"),
                               ({"tenuta_ms": 50}, "tenuta"), ({"tenuta_ms": "tanto"}, "tenuta")):
@@ -103,11 +126,32 @@ def test_poco_sicuro_o_in_movimento_non_scatta():
     assert fuori == []
 
 
-def test_pollice_si_ripete_tenendolo():
-    i = Interprete(0.5)
+def test_solo_il_volume_si_ripete_tenendolo():
+    assert gesti.da_ripetere({"Thumb_Up": "volume_up; volume_up", "Thumb_Down": "jarvis:no", "Victory": ""}) == {"Thumb_Up"}
+    i = Interprete(0.5, ripeti={"Thumb_Up"})
     scattati = scorri(i, 0, 2.2, "Thumb_Up")
     assert [g for _, g in scattati] == ["Thumb_Up"] * 3, scattati   # 0,5 s, poi ogni 0,6 s
     assert scattati[0][0] == 0.5
+    j = Interprete(0.5)                                             # "sì" a Jarvis: una volta sola
+    assert scorri(j, 0, 2.2, "Thumb_Up") == [(0.5, "Thumb_Up")]
+
+
+def test_mano_aperta_vuole_un_secondo():
+    i = Interprete(0.5, tenute={"Open_Palm": 1.0})
+    assert scorri(i, 0, 3, "Open_Palm") == [(1.0, "Open_Palm")]
+
+
+def test_gesti_dalle_dita():
+    g = gesti.gesto_di
+    assert g({"gesto": "None", "p": 0, "dita": "01001"}) == "Corna"
+    assert g({"gesto": "None", "p": 0, "dita": "10001"}) == "Shaka"
+    assert g({"gesto": "None", "p": 0, "dita": "01110"}) == "Tre_Dita" == g({"gesto": "None", "dita": "11100"})
+    assert g({"gesto": "None", "p": 0, "dita": "00111", "pizzico": True}) == "Ok_Cerchio"
+    assert g({"gesto": "None", "p": 0, "dita": "00000", "pizzico": True}) is None     # pugno: niente cerchio
+    assert g({"gesto": "ILoveYou", "p": 0.8, "dita": "01001"}) == "ILoveYou"          # il modello sicuro vince
+    assert g({"gesto": "Open_Palm", "p": 0.4, "dita": "01111"}) == "Quattro_Dita"     # incerto: contano le dita
+    i = Interprete(0.5)
+    assert scorri(i, 0, 1, "None", dita="10001") == [(0.5, "Shaka")]
 
 
 def test_cambio_di_gesto_dopo_la_pausa():
@@ -117,25 +161,35 @@ def test_cambio_di_gesto_dopo_la_pausa():
     assert scorri(i, 0.9, 2.5, "Pointing_Up") == [(1.5, "Pointing_Up")]
 
 
-def test_swipe_verso_destra_e_sinistra_con_la_telecamera_davanti():
+def test_swipe_nelle_quattro_direzioni_con_la_telecamera_davanti():
     i = Interprete(0.5)
     # davanti: la tua destra è a sinistra nell'immagine (x cala)
     fuori = [i.passo(t / 10, mano("Open_Palm", x=0.8 - 0.1 * t), True) for t in range(6)]
     assert [g for g in fuori if g] == ["swipe_destra"]
-    fuori = [i.passo(2 + t / 10, mano("None", x=0.2 + 0.1 * t), True) for t in range(6)]
+    fuori = [i.passo(2 + t / 10, mano("None", x=0.2 + 0.1 * t, dita="11111"), True) for t in range(6)]
     assert [g for g in fuori if g] == ["swipe_sinistra"]
+    fuori = [i.passo(4 + t / 10, mano("Open_Palm", y=0.8 - 0.1 * t), True) for t in range(6)]
+    assert [g for g in fuori if g] == ["swipe_su"]
+    fuori = [i.passo(6 + t / 10, mano("Open_Palm", y=0.2 + 0.1 * t), True) for t in range(6)]
+    assert [g for g in fuori if g] == ["swipe_giu"]
     # telecamera dietro: niente specchio
     j = Interprete(0.5)
-    assert [g for g in (j.passo(t / 10, mano("None", x=0.2 + 0.1 * t), False) for t in range(6)) if g] == ["swipe_destra"]
+    assert [g for g in (j.passo(t / 10, mano("Open_Palm", x=0.2 + 0.1 * t), False) for t in range(6)) if g] == ["swipe_destra"]
+
+
+def test_swipe_solo_a_mano_aperta():
+    i = Interprete(0.5)
+    fuori = [i.passo(t / 10, mano("Closed_Fist", x=0.8 - 0.1 * t, dita="00000"), True) for t in range(6)]
+    assert not any(fuori)                    # il pugno che passa (mano verso il mouse) non è uno swipe
 
 
 def test_movimento_lento_o_verticale_non_e_swipe():
     i = Interprete(0.5)
-    lento = [i.passo(t / 10, mano("None", x=0.3 + 0.02 * t), True) for t in range(20)]
-    assert not any(lento)
+    lento = [i.passo(t / 10, mano("Open_Palm", x=0.3 + 0.02 * t), True) for t in range(20)]
+    assert lento.count("Open_Palm") <= 1 and not any(g and g.startswith("swipe") for g in lento)
     j = Interprete(0.5)
-    su = [j.passo(t / 10, mano("None", x=0.5 + 0.06 * t, y=0.9 - 0.15 * t), True) for t in range(5)]
-    assert not any(su)
+    obliquo = [j.passo(t / 10, mano("Open_Palm", x=0.5 + 0.1 * t, y=0.9 - 0.1 * t), True) for t in range(5)]
+    assert not any(obliquo)
 
 
 def test_lo_swipe_non_fa_scattare_anche_la_mano_aperta():
@@ -212,28 +266,28 @@ def test_fotogramma_non_valido():
 
 def test_dal_fotogramma_al_comando():
     palmo = {"mani": mano("Open_Palm"), "ms": 9}
-    g, orologio, eseguiti, avvisi, _ = _gesti(risposte=[palmo] * 10)
+    g, orologio, eseguiti, avvisi, _ = _gesti(risposte=[palmo] * 20)
     assert g.per_flusso() == {"attivi": True}
-    for k in range(7):                                  # 10 al secondo, mano aperta ferma
+    for k in range(12):                                 # 10 al secondo, mano aperta ferma per più di 1 s
         orologio.t += 0.1
         assert g.elabora(JPEG, 90, True, orologio.t) in (None, "Open_Palm")
-    assert _aspetta(lambda: eseguiti == [("Open_Palm", "media_play_pause")]), eseguiti
+    assert _aspetta(lambda: eseguiti == [("Open_Palm", "jarvis:ascolta")]), eseguiti
     assert avvisi == [gesti.GESTI["Open_Palm"]]
     assert g.riconoscitore.visti[0] == (len(JPEG), 90)
     s = g.stato()
-    assert s["ultimo"]["nome"] == "Open_Palm" and s["visto"] == {"gesto": "Open_Palm", "p": 0.9} and s["ms"] == 9
+    assert s["ultimo"]["nome"] == "Open_Palm" and s["visto"] == {"gesto": "Open_Palm", "p": 0.9, "dita": ""} and s["ms"] == 9
     assert g.fotogramma(JPEG)["mano"] is True           # mano vista da poco: il tablet continua a mandare
     orologio.t += gesti.MANO_RECENTE + 0.1
     assert g.fotogramma(JPEG)["mano"] is False
 
 
 def test_gesto_senza_azione_non_fa_niente():
-    g, orologio, eseguiti, avvisi, _ = _gesti(risposte=[{"mani": mano("Closed_Fist")}] * 10)
-    for _ in range(8):
+    g, orologio, eseguiti, avvisi, _ = _gesti(risposte=[{"mani": mano("None", dita="01111")}] * 20)
+    for _ in range(18):
         orologio.t += 0.1
         g.elabora(JPEG, 0, True, orologio.t)
     time.sleep(0.05)
-    assert eseguiti == [] and avvisi == [] and g.stato()["ultimo"]["nome"] == "Closed_Fist"
+    assert eseguiti == [] and avvisi == [] and g.stato()["ultimo"]["nome"] == "Quattro_Dita"
 
 
 def test_il_giro_in_sottofondo_prende_l_ultimo_fotogramma():
@@ -342,6 +396,50 @@ def test_jarvis_a_voce_accende_e_spegne():
         assert p._GESTI_NO.match(frase), frase
     for frase in ("attiva la sentinella", "come gestisci i file", "accendi le luci"):
         assert not p._GESTI_SI.match(frase) and not p._GESTI_NO.match(frase), frase
+
+
+def test_pollice_risponde_a_jarvis():
+    import queue
+    import types
+    from jarvis import principale as p
+    p.REGISTRO = Path(tempfile.gettempdir()) / "jarvis-prove.log"
+    J = p.Jarvis
+
+    def finto(conferma=None, domanda=False, parlato=0.0):
+        j = types.SimpleNamespace(conferma=conferma, domanda=domanda, fine_parlato=parlato, da_dire=queue.Queue(),
+                                  scritti=[], eventi=[], stati=[])
+        j.scrivi = j.scritti.append
+        j.evento = lambda **d: j.eventi.append(d)
+        j.imposta_stato = j.stati.append
+        j._ascolta_conferma_dopo_domanda = lambda c: None
+        j._risposta_conferma = lambda ok, testo="", sempre=False: J._risposta_conferma(j, ok, testo, sempre)
+        j.conferma_dal_pannello = lambda *a, **k: J.conferma_dal_pannello(j, *a, **k)
+        return j
+
+    def conferma(**k):
+        return dict({"id": "c1", "descrizione": "cancellare foto.jpg: del foto.jpg", "esito": threading.Event(),
+                     "ok": False, "sempre": False, "sempre_ok": False, "alto": False}, **k)
+    # conferma normale: 👍 = sì
+    j = finto(conferma())
+    assert J.risposta_gesto(j, True) == {"ok": True, "a": "conferma"} and j.conferma["ok"] is True
+    assert j.conferma["esito"].is_set()
+    # azione delicata: il pollice non basta, serve il tocco (come a voce)
+    j = finto(conferma(alto=True))
+    J.risposta_gesto(j, True)
+    assert not j.conferma["esito"].is_set() and "tocco" in j.da_dire.get_nowait()
+    # 👎 annulla anche quella
+    J.risposta_gesto(j, False)
+    assert j.conferma["esito"].is_set() and j.conferma["ok"] is False
+    # domanda di un'altra sessione: "ok"
+    j = finto(conferma(domanda=True, testo=""))
+    J.risposta_gesto(j, True)
+    assert j.conferma["testo"] == "ok" and j.conferma["esito"].is_set()
+    # Jarvis ha appena chiesto qualcosa a voce: "ok" come se l'avessi detto
+    j = finto(domanda=True, parlato=time.time() - 5)
+    assert J.risposta_gesto(j, True) == {"ok": True, "a": "domanda"} and j.scritti == ["ok"] and j.domanda is False
+    # nessuna domanda (o vecchia): niente, nessun token speso
+    for j in (finto(), finto(domanda=True, parlato=time.time() - 600)):
+        assert J.risposta_gesto(j, True) == {"ok": False, "a": None} and j.scritti == []
 
 
 if __name__ == "__main__":

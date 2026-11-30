@@ -1897,8 +1897,58 @@ def esegui_sequenza(cfg, casa, testo, da="scorciatoia"):
         from jarvis import tastiera
         tastiera.scrivi(t)
 
+    def davanti(nome):
+        if not porta_davanti(nome):
+            apri(nome)   # non è aperta: la si apre dalla griglia (ValueError se non c'è)
+
     sequenze.esegui(passi, {"tasti": premi, "apri": apri, "scrivi": scrivi,
-                            "alexa": lambda c: casa().esegui(c, da=da)}, time.sleep)
+                            "alexa": lambda c: casa().esegui(c, da=da), "davanti": davanti,
+                            "jarvis": lambda c: comando_jarvis(cfg, c)}, time.sleep)
+
+
+def _titolo(hwnd):
+    n = user32.GetWindowTextLengthW(hwnd)
+    buf = ctypes.create_unicode_buffer(n + 1)
+    user32.GetWindowTextW(hwnd, buf, n + 1)
+    return buf.value
+
+
+def _programma(hwnd):
+    """Nome del programma della finestra, senza .exe ("claude", "chrome"); "" se non si sa."""
+    pid = wt.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    try:
+        return Path(psutil.Process(pid.value).name()).stem.lower() if psutil else ""
+    except Exception:
+        return ""
+
+
+def porta_davanti(nome):
+    """"davanti:Claude": la finestra già aperta di quel programma (o, se no, con quel nome nel titolo), la più in
+    alto, ripristinata se ridotta a icona e messa in primo piano. False se non ce n'è nessuna."""
+    n = nome.strip().lower()
+    finestre = finestre_principali()
+    scelta = next((h for h in finestre if _programma(h) == n), None) \
+        or next((h for h in finestre if n in _titolo(h).lower()), None)
+    if not scelta:
+        return False
+    if user32.IsIconic(scelta):
+        user32.ShowWindow(scelta, 9)   # SW_RESTORE
+    metti_davanti(scelta)
+    log("in primo piano:", nome, "->", _titolo(scelta)[:60])
+    return True
+
+
+JARVIS_GESTI = {"ascolta": ("/jarvis/tocca", {}), "zitto": ("/jarvis/taci", {}),
+                "si": ("/jarvis/risposta", {"si": True}), "no": ("/jarvis/risposta", {"si": False})}
+
+
+def comando_jarvis(cfg, cosa):
+    """"jarvis:ascolta|si|no|zitto" (scorciatoie e gesti): a Jarvis, che gira a parte sulla porta 47802."""
+    if cfg.get("jarvis") is False:
+        raise ValueError("Jarvis è spento")
+    percorso, corpo = JARVIS_GESTI[cosa]
+    a_jarvis(cfg, percorso, corpo, chi="jarvis:" + cosa)
 
 
 def valida_scorciatoia(testo):
@@ -1909,12 +1959,7 @@ def valida_scorciatoia(testo):
 
 
 def esegui_gesto(cfg, srv, nome, azione):
-    """L'azione di un gesto davanti al tablet: "jarvis" (si mette in ascolto) o una scorciatoia."""
-    if azione == gesti_mano.JARVIS:
-        if cfg.get("jarvis") is False:
-            raise ValueError("Jarvis è spento")
-        a_jarvis(cfg, "/jarvis/tocca", {}, chi="gesti")
-        return
+    """L'azione di un gesto davanti al tablet: una scorciatoia, anche con i passi jarvis: e davanti:."""
     esegui_sequenza(cfg, lambda: srv.casa, azione, da="gesto")
 
 
