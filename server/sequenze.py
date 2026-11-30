@@ -9,6 +9,10 @@ Passi:
   apri:<nome>            un'app della griglia del pannello (per nome) oppure un indirizzo http(s)://
   scrivi:<testo>         scrive il testo nella finestra davanti (anche lettere accentate)
   alexa:<comando>        un comando ad Alexa (sezione Casa), es. "alexa:spegni la tv"
+  davanti:<nome>         porta in primo piano la finestra di un'app già aperta (nome del programma o parte del
+                         titolo, es. "davanti:Claude"); se non è aperta la apre dalla griglia (dal 2026-11-30)
+  jarvis:<cosa>          ascolta (come "Hey Jarvis"), sì / no (risponde alla domanda o conferma in corso),
+                         zitto (smette di parlare) (dal 2026-11-30, per i gesti)
 Al massimo 16 passi e 15 s di pause in tutto. Idea dalle "sequence" di MacroPads in Homedroid (GPL-3.0), riscritta.
 """
 import re
@@ -17,7 +21,10 @@ MAX_PASSI = 16
 MAX_ATTESA_PASSO = 10_000
 MAX_ATTESA_TOTALE = 15_000
 _ATTESA = re.compile(r"^(?:attendi|aspetta|pausa|wait)\s+(\d+(?:[.,]\d+)?)\s*(ms|s|sec|secondi?)?$", re.I)
-_PREFISSO = re.compile(r"^(apri|open|scrivi|testo|text|alexa|casa)\s*:\s*(.*)$", re.I | re.S)
+_PREFISSO = re.compile(r"^(apri|open|scrivi|testo|text|alexa|casa|davanti|jarvis)\s*:\s*(.*)$", re.I | re.S)
+# jarvis:<cosa> -> l'azione per il pannello
+JARVIS = {"ascolta": "ascolta", "ascoltami": "ascolta", "sì": "si", "si": "si", "ok": "si", "conferma": "si",
+          "no": "no", "annulla": "no", "zitto": "zitto", "taci": "zitto", "basta": "zitto"}
 
 
 def e_sequenza(testo):
@@ -56,6 +63,12 @@ def leggi(testo, leggi_tasti, casa_valida=None):
                 passi.append(("apri", valore[:300]))
             elif tipo in ("scrivi", "testo", "text"):
                 passi.append(("scrivi", valore[:500]))
+            elif tipo == "davanti":
+                passi.append(("davanti", valore[:100]))
+            elif tipo == "jarvis":
+                if valore.lower() not in JARVIS:
+                    raise ValueError(f"passo {n}: jarvis:ascolta, jarvis:sì, jarvis:no o jarvis:zitto")
+                passi.append(("jarvis", JARVIS[valore.lower()]))
             else:
                 passi.append(("alexa", casa_valida(valore) if casa_valida else valore[:200]))
             continue
@@ -80,7 +93,7 @@ def normalizza(testo):
 
 def esegui(passi, azioni, dormi):
     """Esegue i passi in ordine. `azioni` = {"tasti": f(codici), "apri": f(nome), "scrivi": f(testo),
-    "alexa": f(comando)}; `dormi(secondi)`. Si ferma al primo errore (ValueError con il numero del passo)."""
+    "alexa": f(comando), "davanti": f(nome), "jarvis": f(cosa)}; `dormi(secondi)`. Si ferma al primo errore (ValueError con il numero del passo)."""
     for n, (tipo, valore) in enumerate(passi, 1):
         if tipo == "attendi":
             dormi(valore / 1000)
