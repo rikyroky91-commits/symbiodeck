@@ -644,10 +644,12 @@ class Casa:
         dati = self._leggi()
         if not dati.get("login_data"):
             raise ValueError("Alexa non è collegata: impostazioni del pannello sul PC, sezione Casa")
+        self._calma_se_serve()
         if not self._pronta:
             try:
                 self._esegui(self._alexa.ripristina(dati.get("email", ""), dati["login_data"]))
             except Exception as e:
+                self._rallenta_se_troppe(e)
                 self.errore = f"accesso ad Alexa scaduto o rifiutato: {_breve(e)}. Ricollegala dalle impostazioni"
                 raise ValueError(self.errore) from None
             self._pronta = True
@@ -656,12 +658,29 @@ class Casa:
                 self._dispositivi = self._esegui(self._alexa.dispositivi())
                 self._letti_alle = time.time()
             except Exception as e:
+                self._rallenta_se_troppe(e)
                 self._pronta = False
                 self.errore = f"Alexa non risponde: {_breve(e)}"
                 raise ValueError(self.errore) from None
         if not self._dispositivi:
             raise ValueError("nessun Echo acceso trovato sull'account Amazon")
         return dati
+
+    # Amazon "Too Many Requests" (2026-11-30): ogni tentativo fallito rifaceva accesso e lettura degli Echo (una
+    # decina di richieste) e teneva vivo il blocco. Ora per 2 minuti non si chiede niente ad Amazon.
+    CALMA = 120
+
+    def _calma_se_serve(self):
+        resta = getattr(self, "_calma_fino", 0) - time.time()
+        if resta > 0:
+            raise ValueError(f"Amazon ha chiesto di rallentare (troppe richieste): riprova tra {int(resta) + 1} secondi")
+
+    def _rallenta_se_troppe(self, e):
+        if re.search(r"too many requests|\b429\b", str(e), re.I):
+            self._calma_fino = time.time() + self.CALMA
+            self.errore = "Amazon ha chiesto di rallentare (troppe richieste): riprovo tra 2 minuti"
+            self.log("casa:", self.errore)
+            raise ValueError(self.errore) from None
 
     def _echo(self, dati):
         voluto = str(dati.get("dispositivo") or "").lower()
@@ -690,6 +709,7 @@ class Casa:
                 try:
                     self._esegui(self._alexa.testo(echo[2], comando))
                 except Exception as e:
+                    self._rallenta_se_troppe(e)
                     # chiave scaduta durante la sessione: si riprova una volta dopo un nuovo ripristino
                     self._pronta, self._dispositivi = False, []
                     self.log("casa: primo tentativo fallito, riprovo:", _breve(e))
@@ -735,6 +755,7 @@ class Casa:
                 except ValueError:
                     raise
                 except Exception as e:
+                    self._rallenta_se_troppe(e)
                     self._pronta, self._dispositivi = False, []
                     self.log(f"casa: {metodo} non riuscito, riprovo:", _breve(e))
                     return una()
