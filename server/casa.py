@@ -104,6 +104,113 @@ class _Alexa:
         await self._nuova(email, password, None)
         return await self._accesso().login_mode_interactive(otp)
 
+    # ------------------------------------------------------------ accesso in due passi (dal 2026-11-30)
+    # La libreria vuole il codice insieme alla password (login_mode_interactive): va solo con un'app di
+    # autenticazione. Senza verifica in due passaggi, o con l'SMS, il codice Amazon lo manda DOPO la password:
+    # qui il primo passo si ferma sulla pagina che chiede il codice e il secondo lo manda. Usa funzioni interne
+    # della libreria (AmazonLogin._oauth_login e seguenti, versione 17.x): se cambiano, rompe solo questo.
+    async def accedi_inizia(self, email, password):
+        await self._nuova(email, password, None)
+        login = self._accesso()
+        verificatore = login._create_code_verifier()
+        url, pagina = await login._oauth_login(verificatore)
+        self._in_attesa = None
+        return await self._dopo_pagina(login, verificatore, url, pagina)
+
+    async def accedi_codice(self, codice):
+        if not getattr(self, "_in_attesa", None):
+            raise ValueError("nessun accesso in attesa del codice: ricomincia da email e password")
+        tipo, login, verificatore, url, pagina = self._in_attesa
+        if tipo == "mfa":
+            campo = pagina.find("input", id="auth-mfa-otpcode")
+            extra = {"otpCode": codice, "mfaSubmit": "Submit", "rememberDevice": "false"}
+        else:
+            campo = pagina.find("input", {"name": "code"}) or pagina.find("input", id="cvf-input-code")
+            extra = {campo.get("name") or "code": codice}
+        url, pagina = await self._manda_modulo(login, pagina, url, extra, campo)
+        return await self._dopo_pagina(login, verificatore, url, pagina)
+
+    async def _manda_modulo(self, login, pagina, url, extra, dentro=None):
+        """Manda il modulo della pagina (quello che contiene `dentro`): campi nascosti, primo pulsante con nome, extra."""
+        from yarl import URL
+        modulo = (dentro.find_parent("form") if dentro is not None else None) or \
+            pagina.find("form", {"name": "signIn"}) or pagina.find("form")
+        if modulo is None:
+            raise ValueError("la pagina di Amazon non ha un modulo da mandare")
+        dati = {}
+        for campo in modulo.find_all("input"):
+            nome, tipo = campo.get("name"), (campo.get("type") or "").lower()
+            if nome and tipo == "hidden":
+                dati[nome] = campo.get("value", "")
+        pulsante = next((p for p in modulo.find_all(["input", "button"])
+                         if p.get("name") and (p.get("type") or "submit").lower() == "submit"), None)
+        if pulsante is not None:
+            dati[pulsante.get("name")] = pulsante.get("value", "")
+        dati.update(extra)
+        destinazione = URL(str(url)).join(URL(modulo.get("action") or str(url)))
+        pagina, risposta = await login._http_wrapper.session_request(
+            method=(modulo.get("method") or "post").upper(), url=destinazione, input_data=dati)
+        return risposta.url, pagina
+
+    @staticmethod
+    def _messaggio(pagina):
+        for t in pagina.find_all(["span", "p", "div", "h1", "h2", "label"]):
+            testo = " ".join(t.get_text(" ").split())
+            if 15 < len(testo) < 220 and re.search(r"inviat|sent|\*\*\*|SMS|cellulare|phone|e-?mail", testo, re.I):
+                return testo
+        return "Amazon ha mandato un codice di verifica (per SMS o per email)"
+
+    async def _dopo_pagina(self, login, verificatore, url, pagina):
+        """Dopo la password o il codice: entrato ({"fatto": login_data}), un codice da chiedere ({"serve_codice"}),
+        oppure ValueError con il motivo di Amazon."""
+        for _ in range(4):
+            if "openid.oa2.authorization_code" in getattr(url, "query", {}):
+                self._in_attesa = None
+                return {"fatto": await self._concludi(login, verificatore, login._extract_code_from_url(url))}
+            titolo = pagina.title.get_text(strip=True) if pagina.title else ""
+            errore = next((" ".join(b.get_text().split()) for b in (
+                pagina.find(id=i) for i in ("auth-error-message-box", "auth-warning-message-box",
+                                            "cvf-widget-alert", "invalid-otp-code-message")) if b is not None), "")
+            if pagina.find("form", id="cvf-aamation-challenge-form") or pagina.find("input", id="auth-captcha-guess") \
+                    or pagina.find("input", {"name": "cvf_captcha_input"}):
+                raise ValueError("Amazon chiede di riconoscere un'immagine (captcha): riprova tra qualche minuto")
+            if pagina.find("input", id="auth-mfa-otpcode"):
+                self._in_attesa = ("mfa", login, verificatore, url, pagina)
+                if errore:
+                    raise ValueError(f"Amazon: {errore}")
+                return {"serve_codice": True, "messaggio": self._messaggio(pagina)}
+            campo = pagina.find("input", {"name": "code"}) or pagina.find("input", id="cvf-input-code")
+            if campo is not None:
+                self._in_attesa = ("cvf", login, verificatore, url, pagina)
+                if errore:
+                    raise ValueError(f"Amazon: {errore}")
+                return {"serve_codice": True, "messaggio": self._messaggio(pagina)}
+            if errore:
+                raise ValueError(f"Amazon: {errore}")
+            # pagina "come vuoi ricevere il codice?": si sceglie l'SMS (o il telefono), se c'è
+            scelte = [r for r in pagina.find_all("input", {"type": "radio"}) if r.get("name")]
+            if scelte:
+                scelta = next((r for r in scelte if re.search(r"sms|phone|mobile", str(r.get("value", "")), re.I)),
+                              None) or next((r for r in scelte if r.has_attr("checked")), scelte[0])
+                url, pagina = await self._manda_modulo(login, pagina, url, {scelta["name"]: scelta.get("value", "")},
+                                                       scelta)
+                continue
+            raise ValueError(f"pagina di Amazon inattesa: \"{titolo or 'senza titolo'}\"")
+        raise ValueError("Amazon continua a chiedere passaggi: riprova dall'app Alexa e poi qui")
+
+    async def _concludi(self, login, verificatore, codice_autorizzazione):
+        """Quello che fa login_mode_interactive dopo il codice: registra il "dispositivo" e salva la chiave."""
+        dati = await login._register_device({"authorization_code": codice_autorizzazione,
+                                             "code_verifier": verificatore,
+                                             "domain": login._session_state_data.domain})
+        login._session_state_data.login_stored_data = dati
+        await login._domain_refresh_auth_cookies()
+        await login._register_device_capabilities()
+        await login.obtain_account_customer_id()
+        login._session_state_data.login_stored_data.update(
+            {"site": login._session_state_data.retail_site_url.human_repr().rstrip("/")})
+        return login._session_state_data.login_stored_data
+
     async def ripristina(self, email, login_data):
         await self._nuova(email, "", login_data)
         await self._accesso().login_mode_stored_data()
@@ -327,6 +434,12 @@ class _AlexaEsterna:
         return await asyncio.to_thread(self._chiama, "accedi",
                                        {"email": email, "password": password, "otp": otp}, 85)
 
+    async def accedi_inizia(self, email, password):
+        return await asyncio.to_thread(self._chiama, "accedi_inizia", {"email": email, "password": password}, 85)
+
+    async def accedi_codice(self, codice):
+        return await asyncio.to_thread(self._chiama, "accedi_codice", {"codice": codice}, 85)
+
     async def ripristina(self, email, login_data):
         await asyncio.to_thread(self._chiama, "ripristina", {"email": email, "login_data": login_data})
 
@@ -408,29 +521,70 @@ class Casa:
         return bool(self._leggi().get("login_data"))
 
     # ------------------------------------------------------------ accesso
-    def accedi(self, email, password, otp):
+    def accedi(self, email, password, otp=""):
+        """Con il codice dell'app di autenticazione: tutto in un passo. Senza codice (nessuna verifica in due
+        passaggi, o con l'SMS): primo passo, e se Amazon manda un codice risponde {"serve_codice": True, ...} e si
+        finisce con accedi_codice (dal 2026-11-30)."""
         email, otp = str(email or "").strip(), re.sub(r"\s", "", str(otp or ""))
         if "@" not in email or not password:
             raise ValueError("servono email e password dell'account Amazon")
-        if not re.fullmatch(r"\d{6}", otp):
-            raise ValueError("serve il codice di 6 cifre della verifica in due passaggi di Amazon")
+        if otp and not re.fullmatch(r"\d{6}", otp):
+            raise ValueError("il codice dell'app di autenticazione è di 6 cifre (oppure lascialo vuoto)")
         if not self.installata():
             raise ValueError(f"manca la libreria: {INSTALLA}")
         with self._blocco:
             try:
-                login_data = self._esegui(self._alexa.accedi(email, str(password), otp), 90)
+                if otp:
+                    esito = {"fatto": self._esegui(self._alexa.accedi(email, str(password), otp), 90)}
+                else:
+                    esito = self._esegui(self._alexa.accedi_inizia(email, str(password)), 90)
             except Exception as e:
-                self.errore = f"accesso non riuscito: {_breve(e)}"
+                self.errore = f"accesso non riuscito: {_pulito(e)}"
                 self.log("casa:", self.errore)
                 raise ValueError(self.errore) from None
-            if not login_data:
-                raise ValueError("Amazon non ha dato la chiave d'accesso: riprova con un codice nuovo")
-            vecchi = self._leggi()
-            self._scrivi({"email": email, "login_data": login_data, "dispositivo": vecchi.get("dispositivo", ""),
-                          "dal": time.strftime("%Y-%m-%d %H:%M")})
-            self._pronta, self.errore, self._letti_alle = True, None, 0.0
-        self.log("casa: collegata ad Alexa con", email)
+            if esito.get("serve_codice"):
+                self._in_attesa = {"email": email, "alle": time.time()}
+            else:
+                self._collegata(email, esito.get("fatto"))
+        return self._dopo_accesso(esito)
+
+    def accedi_codice(self, codice):
+        """Secondo passo: il codice che Amazon ha mandato per SMS o per email."""
+        codice = re.sub(r"\s", "", str(codice or ""))
+        if not re.fullmatch(r"\d{4,8}", codice):
+            raise ValueError("scrivi il codice che ti ha mandato Amazon (solo cifre)")
+        attesa = getattr(self, "_in_attesa", None)
+        if not attesa or time.time() - attesa["alle"] > 600:
+            raise ValueError("il codice è scaduto o non è stato chiesto: ricomincia da email e password")
+        with self._blocco:
+            try:
+                esito = self._esegui(self._alexa.accedi_codice(codice), 90)
+            except Exception as e:
+                self.errore = f"accesso non riuscito: {_pulito(e)}"
+                self.log("casa:", self.errore)
+                raise ValueError(self.errore) from None
+            if esito.get("serve_codice"):     # un altro codice (per esempio prima SMS e poi email)
+                attesa["alle"] = time.time()
+            else:
+                self._in_attesa = None
+                self._collegata(attesa["email"], esito.get("fatto"))
+        return self._dopo_accesso(esito)
+
+    def _dopo_accesso(self, esito):
+        if esito.get("serve_codice"):
+            self.log("casa: Amazon ha mandato un codice di verifica")
+            return dict(self.stato(), serve_codice=True, messaggio=str(esito.get("messaggio") or "")[:220])
         return self.stato(aggiorna=True)
+
+    def _collegata(self, email, login_data):
+        """Salva la chiave d'accesso (chiamata con il blocco preso)."""
+        if not login_data:
+            raise ValueError("Amazon non ha dato la chiave d'accesso: riprova")
+        vecchi = self._leggi()
+        self._scrivi({"email": email, "login_data": login_data, "dispositivo": vecchi.get("dispositivo", ""),
+                      "dal": time.strftime("%Y-%m-%d %H:%M")})
+        self._pronta, self.errore, self._letti_alle = True, None, 0.0
+        self.log("casa: collegata ad Alexa con", email)
 
     def esci(self):
         with self._blocco:
@@ -742,6 +896,17 @@ class Casa:
     def per_pannello(self, cfg):
         """Quello che serve alla finestra Casa del tablet."""
         return {"pronta": self.installata() and self.collegata(), "pulsanti": pulsanti(cfg)}
+
+
+def _pulito(e):
+    """Il motivo senza i nomi delle eccezioni accumulati passando dal processo a parte ("RuntimeError: ValueError:
+    Amazon: password sbagliata" -> "Amazon: password sbagliata")."""
+    testo = str(e) or type(e).__name__
+    while True:
+        nuovo = re.sub(r"^(?:[A-Z]\w*(?:Error|Exception|Authenticate|Connect)|CannotAuthenticate):\s*", "", testo)
+        if nuovo == testo:
+            return testo[:200]
+        testo = nuovo
 
 
 def _breve(e):

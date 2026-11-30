@@ -114,6 +114,20 @@ soggiorno", "accendi la tv"): funziona con tutto quello che Alexa sa comandare e
   account Amazon vero: le chiamate alla libreria (`_Alexa` in `casa.py`) seguono la sua versione 13.x e sono da
   verificare al primo accesso.
 
+### Accesso con il codice per SMS (2026-11-30)
+L'utente non ha la verifica in due passaggi e non aveva come avere il codice: la libreria (`login_mode_interactive`)
+vuole il codice insieme alla password, quindi va solo con un'app di autenticazione. Ora l'accesso è in due passi
+(`_Alexa.accedi_inizia` / `accedi_codice`, `Casa.accedi` senza codice e `Casa.accedi_codice`,
+`POST /api/pc/casa/codice`): email e password, poi se Amazon chiede una verifica (pagina "come vuoi ricevere il
+codice": si sceglie l'SMS; pagina del codice CVF; o la verifica in due passaggi via SMS) la pagina delle impostazioni
+mostra il messaggio di Amazon ("inviato al ***-***-123") e il campo per il codice, valido 10 minuti. Codice sbagliato:
+si riprova sulla stessa pagina. Se Amazon non chiede niente si entra subito. Captcha: errore, riprovare più tardi. Il
+codice dell'app di autenticazione si può ancora scrivere prima (un passo solo, come prima). Usa funzioni interne di
+`AmazonLogin` (`_oauth_login`, `_register_device`...: quello che fa `login_mode_interactive` dopo il codice).
+Provato con pagine di Amazon finte (`tests/test_casa_accesso.py`, gira con il Python 3.12 di `casa-librerie`) e con
+un Alexa finto; **non** con Amazon vero: le pagine vere possono avere nomi diversi (allora l'errore dice il titolo
+della pagina inattesa).
+
 ### Il resto di Alexa per Jarvis (2026-11-29, "aggiungi tutto")
 L'utente ha Alexa+. Il suo modello non è raggiungibile (nessuna API: i comandi scritti arrivano ad Alexa, ma la
 risposta la dice l'Echo e non torna come testo), quindi Alexa+ si usa come **aiutante gratis** e il resto come dati.
