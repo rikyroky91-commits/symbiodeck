@@ -160,6 +160,19 @@
       "spegni la sentinella", "com'è la sentinella?". Col visore addosso il microfono del tablet resta spento: guarda solo la telecamera.</p>
     <div id="sn-eventi" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px"></div>
   </section>
+  <section class="largo" id="gesti-sezione">
+    <h2>✋ Gesti <small>la telecamera davanti del tablet guarda la mano e questo PC riconosce il gesto · le immagini restano in memoria qui, non si salvano</small></h2>
+    <div class="barra"><span id="ge-stato" style="min-width:320px">…</span>
+      <button id="ge-accendi" class="primario">Attiva</button>
+      <span>tieni fermo il gesto</span><input id="ge-tenuta" type="number" min="200" max="2000" step="100" style="width:80px"> ms</div>
+    <div id="ge-azioni" style="display:grid;grid-template-columns:minmax(180px,auto) 1fr;gap:6px 10px;align-items:center;margin-top:6px"></div>
+    <p class="nota">Un gesto vale se lo tieni fermo per un attimo; per rifarlo abbassa la mano (pollice su e giù invece si
+      ripetono tenendoli). Le azioni si scrivono come le scorciatoie: tasti (<code>media_play_pause</code>,
+      <code>volume_up</code>, <code>ctrl+shift+m</code>), passi come <code>alexa:spegni le luci</code> o <code>apri:Spotify</code>
+      separati da <code>;</code>, oppure <code>jarvis</code> per far ascoltare Jarvis senza dire "Hey Jarvis". Vuoto = niente.
+      La telecamera si accende solo a PC acceso, con la sentinella spenta e senza visore; a riposo il tablet non manda
+      nulla, manda i fotogrammi solo quando qualcosa si muove davanti.</p>
+  </section>
   <section class="largo" id="jarvis-sezione">
     <h2>🎙️ Jarvis <small>comandi vocali: "Ehi Jarvis" vicino al tablet · tutte le impostazioni anche sul tablet (scorri dal bordo sinistro)</small></h2>
     <p class="nota" id="j-stato">…</p>
@@ -720,6 +733,57 @@
   });
   carica();
   setInterval(carica, 5000);
+})();
+</script>
+<script>
+(function () {
+  var token = location.hash.slice(1), $ = function (id) { return document.getElementById(id); };
+  if (!token) return;
+  function api(p, corpo) {
+    var o = { headers: { "X-Token": token } };
+    if (corpo !== undefined) { o.method = "POST"; o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(corpo); }
+    return fetch(p, o).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.errore || r.status); return j; }); });
+  }
+  var attivi = false, disegnati = false, nomi = {};
+  function cambia(d) {
+    return api("/api/gesti/impostazioni", d).then(carica, function (e) { $("ge-stato").textContent = "⚠ " + e.message; });
+  }
+  function disegna(imp) {
+    var box = $("ge-azioni");
+    box.innerHTML = "";
+    Object.keys(nomi).forEach(function (k) {
+      var l = document.createElement("span"), c = document.createElement("input");
+      l.textContent = nomi[k];
+      c.type = "text"; c.maxLength = 300; c.id = "ge-" + k; c.value = imp.azioni[k] || "";
+      c.placeholder = "nessuna azione";
+      c.onchange = function () { var a = {}; a[k] = this.value; cambia({ azioni: a }); };
+      box.appendChild(l); box.appendChild(c);
+    });
+    disegnati = true;
+  }
+  function carica() {
+    api("/api/gesti").then(function (d) {
+      attivi = d.imp.attivi;
+      nomi = d.nomi;
+      var t;
+      if (!attivi) t = "Spenti: la telecamera del tablet resta spenta";
+      else if (d.errore) t = "⚠ " + d.errore + (/librerie|mediapipe|modello/i.test(d.errore) ? " · " + d.installa : "");
+      else if (d.ultimo_fotogramma === null || d.ultimo_fotogramma > 10) t = "Attivi: il tablet manda i fotogrammi quando qualcosa si muove davanti";
+      else t = "Guarda: " + d.al_secondo + " fotogrammi/s, " + d.ms + " ms l'uno" + (d.visto ? " · vede " + (nomi[d.visto.gesto] || d.visto.gesto) + " " + d.visto.p : "");
+      if (d.ultimo && d.ultimo.secondi_fa < 120) t += " · ultimo: " + (nomi[d.ultimo.nome] || d.ultimo.nome) + " → " + (d.ultimo.azione || "niente") + " (" + d.ultimo.secondi_fa + " s fa)";
+      $("ge-stato").textContent = t;
+      $("ge-accendi").textContent = attivi ? "Spegni" : "Attiva";
+      if (document.activeElement.tagName !== "INPUT") {
+        $("ge-tenuta").value = d.imp.tenuta_ms;
+        if (!disegnati) disegna(d.imp);
+        else Object.keys(nomi).forEach(function (k) { $("ge-" + k).value = d.imp.azioni[k] || ""; });
+      }
+    }, function () { $("ge-stato").textContent = "Pannello non raggiungibile"; });
+  }
+  $("ge-accendi").onclick = function () { cambia({ attivi: !attivi }); };
+  $("ge-tenuta").onchange = function () { cambia({ tenuta_ms: Number(this.value) }); };
+  carica();
+  setInterval(carica, 2000);
 })();
 </script>
 </body>

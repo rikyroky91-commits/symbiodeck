@@ -37,3 +37,6 @@ server/casa-login.json
 server/casa-login.tmp
 server/casa-debug/
 server/casa-librerie/
+
+# gesti: MediaPipe e il modello (installati qui da requirements-gesti.txt)
+server/gesti-librerie/

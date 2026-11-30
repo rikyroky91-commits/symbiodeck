@@ -1,0 +1,6 @@
+# Gesti davanti al tablet (server/gesti.py), facoltativi: MediaPipe Gesture Recognizer in un processo a parte
+# (server/gesti_processo.py), con le librerie in una cartella del progetto fuori da git, così non tocca il Python
+# di Jarvis (mediapipe porta opencv-contrib-python, che si pesterebbe i piedi con opencv-python-headless):
+#   python -m pip install --upgrade --target server\gesti-librerie -r requirements-gesti.txt
+# Il modello (gesture_recognizer.task, ~8 MB) si scarica da solo al primo avvio nella stessa cartella.
+mediapipe>=0.10.14

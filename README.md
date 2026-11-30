@@ -24,6 +24,10 @@ controls, plus a one-tap second monitor.** Built to give a slow, forgotten table
   your Claude subscription, no other API keys. Swipe from the left edge for the
   animated Jarvis panel: live state, transcript, typed commands and all settings (mic/speakers on tablet or PC,
   voice, model, confirmations…). Local wake word (openWakeWord) and speech recognition (faster-whisper)
+- ✋ **Hand gestures** (optional): the tablet's front camera watches your hand and the PC recognises the gesture
+  locally with MediaPipe (open palm = play/pause, swipe = next/previous track, thumbs up/down = volume, index up =
+  Jarvis listens, or any shortcut). The camera only runs while the PC is on, and frames are sent only when something
+  moves in front of it; nothing is saved
 - ⏻ **Power button** on the panel: sleep, hibernate, restart or full shutdown of the PC, and **wake it back up from
   the tablet** (Wake-on-LAN: the tablet learns the PC's network card while it's on)
 - 🏠 **Home lights and TVs through Alexa** (optional): buttons and a "tell Alexa…" field on the tablet, and Jarvis
