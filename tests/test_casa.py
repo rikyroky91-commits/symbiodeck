@@ -273,6 +273,26 @@ def test_dopo_l_accesso_riparte_dai_dati_salvati():
     assert a.chiusure == 1 and a.ripristini == 1     # chiusa la sessione del login, ripresa quella salvata
 
 
+def test_troppe_richieste_si_aspetta():
+    """Amazon "Too Many Requests": per 2 minuti niente richieste, e niente nuovo accesso a ogni tentativo."""
+    a, c = _collegata()
+    ripristini = a.ripristini
+
+    async def troppe(echo, comando):
+        raise RuntimeError("CannotRetrieveData: Request failed: Too Many Requests")
+    a.testo = troppe
+    for _ in range(3):
+        try:
+            c.esegui("accendi la luce")
+            assert False
+        except ValueError as e:
+            assert "rallentare" in str(e), e
+    assert a.ripristini == ripristini                 # il blocco non si alimenta con nuovi accessi
+    c._calma_fino = 0
+    del a.testo
+    assert c.esegui("accendi la luce")["ok"]
+
+
 def test_comando_rifiutato_in_sottofondo():
     """La libreria manda i comandi in sottofondo e scrive l'errore solo nel registro: deve diventare un errore."""
     import asyncio
