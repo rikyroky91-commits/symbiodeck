@@ -137,6 +137,9 @@ _SENTINELLA_SI = re.compile(r"^(?:attiva|accendi|avvia|metti|inserisci|arma|fai 
 _SENTINELLA_STATO = re.compile(r"^(?:com'?è|come va|com'?è messa|qual è lo stato|stato|cosa ha (?:visto|sentito)|"
                                r"(?:ha|hai) visto qualcosa|novità|è attiva|è accesa)\b.*\bsentinella\b.*$"
                                r"|^(?:la )?sentinella (?:ha (?:visto|sentito)|è attiva|è accesa)\b.*$")
+# gesti davanti al tablet (server/gesti.py): accesi e spenti senza passare da Claude
+_GESTI_NO = re.compile(r"^(?:disattiva|spegni|ferma|togli|chiudi|stacca)\w*\b.*\bgesti(?: per favore| grazie)?$")
+_GESTI_SI = re.compile(r"^(?:attiva|accendi|avvia|metti|fai partire)\w*\b.*\bgesti(?: per favore| grazie)?$")
 _PRIVATA_NO = re.compile(r"^(?:(?:esci|disattiva|spegni|togli|chiudi)\b.*\bmodalit[aà] (?:privata|locale)"
                          r"|torna (?:a|con) claude|modalit[aà] normale)$")
 
@@ -489,6 +492,17 @@ class Jarvis:
             if self.visore_immersivo:
                 frase += " Finché hai il visore il microfono del tablet resta spento: guardo solo con la telecamera."
             self.di(frase)
+        self._torna_libero()
+
+    def comanda_gesti(self, attivi):
+        """"Jarvis, attiva i gesti": la telecamera del tablet guarda la mano (server/gesti.py, nel pannello)."""
+        r = api_pannello("/api/gesti/impostazioni", {"attivi": attivi})
+        if r is None:
+            self.di("Il pannello sul PC non risponde: i gesti non riesco a comandarli.")
+        elif not attivi:
+            self.di("Gesti spenti: la telecamera del tablet si spegne.")
+        else:
+            self.di("Gesti attivi: tieni fermo un gesto davanti al tablet per un attimo, oppure passa la mano di lato.")
         self._torna_libero()
 
     def comanda_casa(self, comando, dire=True):
@@ -1084,6 +1098,9 @@ class Jarvis:
             return True
         if _SENTINELLA_STATO.match(t):
             threading.Thread(target=self.racconta_sentinella, daemon=True).start()
+            return True
+        if _GESTI_NO.match(t) or _GESTI_SI.match(t):
+            threading.Thread(target=self.comanda_gesti, args=(not _GESTI_NO.match(t),), daemon=True).start()
             return True
         # luci e TV di casa: dritte ad Alexa, senza nessun modello (anche in modalità privata: la frase va solo ad
         # Amazon, come se l'avessi detta all'Echo)
@@ -1787,6 +1804,27 @@ class Jarvis:
         self.da_dire.put(frase)
         c["esito"].set()
 
+    def risposta_gesto(self, si):
+        """Pollice su o giù davanti al tablet (server/gesti.py): "sì"/"no" alla conferma o alla domanda in corso,
+        oppure, se Jarvis ha appena fatto una domanda a voce, "ok"/"no" come se l'avessi detto. Le azioni delicate
+        (conferma "alta") restano al tocco sul tablet, come a voce."""
+        c = self.conferma
+        if c:
+            if c.get("domanda"):
+                self.conferma_dal_pannello(c["id"], si, testo="ok" if si else "no")
+                self.da_dire.put("Ricevuto.")
+            else:
+                self._risposta_conferma(si, "sì (gesto)" if si else "no (gesto)")
+            log("gesto: risposta", "sì" if si else "no", "a", c["descrizione"][:80])
+            return {"ok": True, "a": "conferma"}
+        if self.domanda and time.time() - self.fine_parlato < 120:
+            self.domanda = False
+            log("gesto: risposta", "ok" if si else "no", "alla domanda di Jarvis")
+            self.evento(utente="👍 ok" if si else "👎 no")
+            self.scrivi("ok" if si else "no")
+            return {"ok": True, "a": "domanda"}
+        return {"ok": False, "a": None}
+
     def conferma_dal_pannello(self, id_, ok, sempre=False, testo=None):
         c = self.conferma
         if c and c["id"] == id_ and c.get("domanda"):
@@ -2239,7 +2277,7 @@ class Gestore(BaseHTTPRequestHandler):
             if u.path == "/jarvis/impostazioni":
                 j.cambia(d)
                 return self.manda(200, j.istantanea())
-            if u.path in ("/jarvis/scrivi", "/jarvis/tocca", "/jarvis/prova-voce"):
+            if u.path in ("/jarvis/scrivi", "/jarvis/tocca", "/jarvis/prova-voce", "/jarvis/risposta"):
                 j.solo_remoto = False
             if u.path == "/jarvis/scrivi":
                 testo = str(d.get("testo", "")).strip()[:2000]
@@ -2297,6 +2335,8 @@ class Gestore(BaseHTTPRequestHandler):
             if u.path == "/jarvis/tocca":
                 j.tocca()
                 return self.manda(200, {"ok": True})
+            if u.path == "/jarvis/risposta":   # pollice su / giù davanti al tablet (gesti del pannello)
+                return self.manda(200, j.risposta_gesto(bool(d.get("si"))))
             if u.path == "/jarvis/taci":
                 j.uscita.taci()
                 j.claude.interrompi()

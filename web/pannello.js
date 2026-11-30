@@ -65,7 +65,17 @@
     if (serie.length > STORIA) serie.shift();
   }
 
+  // gesti davanti al tablet (server/gesti.py): quello che ha fatto qualcosa si vede in basso per un attimo
+  var gestoVisto = null;
+  function gestoDati(g) {
+    if (gestoVisto === null) { gestoVisto = g ? g.t : 0; return; }   // al primo dato: niente avvisi vecchi
+    if (!g || g.t === gestoVisto) return;
+    gestoVisto = g.t;
+    avviso(g.etichetta || g.nome);
+  }
+
   function mostra(d) {
+    if (d) gestoDati(d.gesto);
     if (d && d.sentinella) sentinellaDati(d.sentinella);
     if (d && d.portal) portalDati(d.portal);
     if (d && d.config && config.versione && d.config !== config.versione) caricaConfig();  // cambiata dal companion
