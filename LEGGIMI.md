@@ -1163,12 +1163,25 @@ niente play/pausa, avanti e volume (non gli servono), sì a quattro gesti precis
 - **Gesti e azioni di serie** (si cambiano dalle impostazioni, sezione ✋ Gesti). Chiesti dall'utente: ✋ mano aperta
   1 s = Jarvis in ascolto (`jarvis:ascolta`), 👉 swipe a destra = Claude in primo piano (`davanti:Claude`), ✊ pugno =
   spegni tutte le luci (`alexa:spegni tutte le luci`), 👍 = "ok" a Jarvis (`jarvis:sì`). Aggiunti: 👎 = "no" a Jarvis,
-  ☝️ = Jarvis zitto, 👈 = alt+tab (torna al gioco), ✌️ = alt+F10 (NVIDIA: salva il replay), 🤟 = alt+F1 (NVIDIA:
-  screenshot), 🤘 = alt+F9 (NVIDIA: registra/ferma), 🤙 = ctrl+shift+M (Discord: microfono), 👌 = win+G (Game Bar),
-  3️⃣ = PC muto, 👆 = accendi tutte le luci, 👇 = luci al 20%; 4️⃣ libero. I tasti di NVIDIA e Discord sono quelli di
-  serie delle loro app: se li hai cambiati, cambiali anche qui. Le azioni si scrivono come le scorciatoie a più passi
+  ☝️ = Jarvis zitto, 👈 = alt+tab (torna al gioco), 🤙 = ctrl+shift+M (Discord: microfono), 👌 = win+G (Game Bar),
+  3️⃣ = PC muto, 👆 = accendi tutte le luci, 👇 = abbassa la luce; 4️⃣ libero. Il tasto di Discord è quello di serie:
+  se l'hai cambiato, cambialo anche qui. Le azioni si scrivono come le scorciatoie a più passi
   (stessi controlli: tasti sconosciuti, acquisti e serrature di Alexa rifiutati). Quando un gesto fa qualcosa il
   pannello del tablet lo mostra in basso per un attimo (`gesto` nel flusso).
+- **Iron Man / Minority Report** (2026-11-30 sera, al posto dei tasti di NVIDIA che l'utente non usa): ✌️ = tutte le
+  finestre davanti (win+Tab), 🤘 = lancia la finestra sull'altro schermo (win+shift+→), 🤟 = rapporto di stato di
+  Jarvis (`jarvis:rapporto`: "Tutti i sistemi operativi. Processore: 11 per cento, 49 gradi..." con CPU, GPU, memoria
+  e FPS da `/api/stato`, composto in locale senza modelli né token; anche a voce: "Jarvis, rapporto"), 🫸 spinta =
+  repulsore: la mano aperta che si avvicina di colpo al tablet (diventa 1,4 volte più grande in 0,6 s restando quasi
+  ferma: `"s"`, polso → base del medio, da `gesti_processo.py`) spazza via tutte le finestre (win+D; rifallo e
+  tornano). Le azioni di serie di prima rimaste in `config.json` passano da sole alle nuove (`gesti.VECCHIE`); da ora
+  si salvano solo le azioni diverse da quelle di serie.
+- **Luci con le routine di Alexa** (2026-11-30): "accendi tutte le luci" mandato come testo all'Echo arrivava ma non
+  faceva niente (lo storico lo mostra, senza risposta): le luci tutte insieme l'utente le ha in routine dell'app Alexa
+  ("Alexa, accendi tutte le luci", "Alexa, abbassa la luce"...), che a testo non partono. Ora `casa.esegui`, se il
+  comando è uguale al nome di una routine (senza "Alexa," e punteggiatura), avvia la routine: vale per gesti,
+  pulsanti e Jarvis. Per ✊ (spegni tutte le luci) serve una routine "Alexa, spegni tutte le luci" nell'app Alexa:
+  appena c'è, il pugno la usa da solo.
 - **👍/👎 a Jarvis** (`POST /jarvis/risposta`, `Jarvis.risposta_gesto`): risponde alla conferma o alla domanda in corso
   (come il tocco sul pannello); se non ce n'è ma Jarvis ha appena fatto una domanda a voce (negli ultimi 2 minuti),
   scrive "ok"/"no" come se l'avessi detto; altrimenti non fa niente (nessun token). Le azioni delicate (conferma
@@ -1186,8 +1199,10 @@ niente play/pausa, avanti e volume (non gli servono), sì a quattro gesti precis
   (`attivi`, `tenuta_ms`, `azioni`), `POST /api/gesti/fotogramma` (JPEG grezzo, al massimo 1 MB; risponde
   `{"attivi", "mano"}`).
 - **Provato**: test Python senza tablet né MediaPipe (`tests/test_gesti.py`: impostazioni, interprete, gesti dalle
-  dita, swipe, giro dei fotogrammi, processo finto, comandi a voce, 👍/👎 a Jarvis; `tests/test_pannello_gesti.py`, su Windows: indirizzi HTTP, flusso,
-  azioni). Da provare dal vero: app 1.14.0 sul tablet e MediaPipe sul PC (qui il modello non era scaricabile).
+  dita, swipe, spinta, giro dei fotogrammi, processo finto, comandi a voce, 👍/👎 a Jarvis, rapporto;
+  `tests/test_pannello_gesti.py`, su Windows: indirizzi HTTP, flusso, azioni; `tests/test_casa.py`: comando uguale a
+  una routine). **Dal vero** (2026-11-30): MediaPipe 1.2.3 sul PC (~12 ms a fotogramma), app 1.14.0 sul tablet;
+  ✋ Jarvis in ascolto e 👍 "ok" provati dall'utente; 👆/✊/👇 riconosciuti ma le luci non cambiavano (vedi routine).
 
 ## Abbinamento automatico (APK generico, dal 2026-11-15)
 - `python android/costruisci.py --generico` crea in `android/build-generico/` un APK senza IP né chiave: è quello

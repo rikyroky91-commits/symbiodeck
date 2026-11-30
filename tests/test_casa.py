@@ -86,7 +86,8 @@ class AlexaFinto:
             return [{"echo": "Echo camera", "quando": 2, "detto": "che ore sono", "risposta": "", "chi": "Marco"},
                     {"echo": "Echo Dot soggiorno", "quando": 1, "detto": "metti musica", "risposta": "", "chi": ""}]
         if metodo == "routine_elenco":
-            return ["Buonanotte", "Esco di casa", "Apri il garage"]
+            return ["Buonanotte", "Esco di casa", "Apri il garage", "Alexa, accendi tutte le luci",
+                    "Alexa, apri il garage"]
         if metodo == "musica_stato":
             return {"S1": "PLAYING", "S2": "IDLE"}
         return None    # annuncio, routine, media
@@ -466,6 +467,31 @@ def test_alexa_in_un_altro_python():
         assert not casa.Casa(cartella, log=lambda *x: None).installata()
     finally:
         casa.python_esterno, casa._libreria_qui = vecchio
+
+
+def test_comando_uguale_a_una_routine_fa_partire_la_routine():
+    """2026-11-30: "accendi tutte le luci" mandato come testo arrivava all'Echo ma non faceva niente; la frase era
+    quella di una routine dell'app Alexa. Ora un comando uguale al nome di una routine avvia la routine."""
+    a, c = _collegata()
+    r = c.esegui("Accendi tutte le luci!", da="gesto")
+    assert r["routine"] == "Alexa, accendi tutte le luci" and not a.comandi, (r, a.comandi)
+    assert ("routine", None, {"nome": "Alexa, accendi tutte le luci"}) in a.chiamate
+    # nessuna routine con quel nome: il testo come prima
+    assert c.esegui("spegni tutte le luci")["echo"] and a.comandi[-1][1] == "spegni tutte le luci"
+    # una parte del nome non basta (solo uguale); le routine vietate restano fuori (il comando è già rifiutato prima)
+    c.esegui("accendi tutte")
+    assert a.comandi[-1][1] == "accendi tutte"
+    assert c._routine_uguale("apri il garage") is None
+    # routine che non si leggono: si manda il testo
+    a2, c2 = _collegata()
+    vecchia = a2.chiama
+
+    async def rotta(metodo, echo, args):
+        if metodo == "routine_elenco":
+            raise RuntimeError("rete")
+        return await vecchia(metodo, echo, args)
+    a2.chiama = rotta
+    assert c2.esegui("accendi tutte le luci")["echo"] and a2.comandi[-1][1] == "accendi tutte le luci"
 
 
 if __name__ == "__main__":

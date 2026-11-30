@@ -1,6 +1,7 @@
 """Gesti davanti al tablet (dal 2026-11-30): la telecamera davanti del tablet guarda la mano, il PC riconosce il gesto
-e fa un'azione: Jarvis in ascolto o risposta sì/no, Claude in primo piano, luci di Alexa, tasti per giocare (replay,
-screenshot, registrazione di NVIDIA, microfono di Discord...), qualsiasi scorciatoia a più passi.
+e fa un'azione: Jarvis in ascolto o risposta sì/no, Claude in primo piano, luci di Alexa, finestre "alla Minority
+Report" (tutte davanti, lanciate sull'altro schermo, spazzate via con la spinta), il rapporto di stato di Jarvis,
+microfono di Discord, qualsiasi scorciatoia a più passi.
 
 Chi fa cosa (richiesta dell'utente: tutto in locale, zero token, il tablet non deve scaldare):
   - il tablet (Sentinella.java) tiene la telecamera accesa solo se i gesti sono attivi, il PC è acceso (le
@@ -10,7 +11,7 @@ Chi fa cosa (richiesta dell'utente: tutto in locale, zero token, il tablet non d
   - il PC riconosce la mano con MediaPipe Gesture Recognizer in un processo a parte (gesti_processo.py, con le sue
     librerie in server/gesti-librerie: non tocca il Python di Jarvis) e decide qui il gesto (Interprete): un gesto
     va TENUTO fermo ~0,5 s (la mano aperta 1 s), poi per rifarlo si abbassa la mano; lo swipe è la mano aperta che
-    attraversa l'immagine;
+    attraversa l'immagine; la spinta è la mano aperta che si avvicina di colpo al tablet (diventa più grande);
   - le immagini non si salvano da nessuna parte e non escono dal PC.
 
 Solo libreria standard: si prova senza Windows, senza tablet e senza MediaPipe (tests/test_gesti.py).
@@ -50,8 +51,9 @@ GESTI = {
     "swipe_sinistra": "👈 mano aperta verso sinistra",
     "swipe_su": "👆 mano aperta verso l'alto",
     "swipe_giu": "👇 mano aperta verso il basso",
+    "swipe_avanti": "🫸 spinta verso il tablet",
 }
-SWIPE = ("swipe_destra", "swipe_sinistra", "swipe_su", "swipe_giu")
+SWIPE = ("swipe_destra", "swipe_sinistra", "swipe_su", "swipe_giu", "swipe_avanti")   # di passaggio: niente tenuta
 # dita alzate (pollice, indice, medio, anulare, mignolo) -> gesto, per quelli che il modello di MediaPipe non conosce
 DITA = {"01001": "Corna", "10001": "Shaka", "01110": "Tre_Dita", "11100": "Tre_Dita", "01111": "Quattro_Dita"}
 JARVIS = "jarvis:ascolta"    # le azioni "jarvis" delle prime prove valgono come questa
@@ -59,7 +61,8 @@ PREDEFINITE = {
     "attivi": False,          # la telecamera resta spenta finché non li accendi tu
     "tenuta_ms": 500,         # quanto tenere fermo un gesto prima che valga
     "tenute": {"Open_Palm": 1000, "Quattro_Dita": 1500},   # per gesto, se diversa
-    # richieste dell'utente del 2026-11-30 (le prime quattro) e gesti per giocare (NVIDIA, Discord, Game Bar)
+    # richieste dell'utente del 2026-11-30: le prime quattro, poi (stessa sera) via i tasti di NVIDIA che non usa, al
+    # loro posto gesti "alla Iron Man / Minority Report"; le luci passano dalle routine di Alexa (casa.py)
     "azioni": {
         "Open_Palm": JARVIS,                          # mano aperta 1 s: Jarvis ascolta
         "swipe_destra": "davanti:Claude",             # Claude in primo piano sul desktop
@@ -68,17 +71,21 @@ PREDEFINITE = {
         "Thumb_Down": "jarvis:no",
         "Pointing_Up": "jarvis:zitto",                # Jarvis smette di parlare (in partita)
         "swipe_sinistra": "alt+tab",                  # torna alla finestra di prima (il gioco)
-        "Victory": "alt+f10",                         # NVIDIA: salva gli ultimi minuti di gioco (replay istantaneo)
-        "ILoveYou": "alt+f1",                         # NVIDIA: screenshot del gioco
-        "Corna": "alt+f9",                            # NVIDIA: registrazione avvia/ferma
+        "Victory": "win+tab",                         # tutte le finestre aperte davanti a te (Minority Report)
+        "ILoveYou": "jarvis:rapporto",                # Jarvis: rapporto di stato di CPU, GPU, memoria (Iron Man)
+        "Corna": "win+shift+right",                   # lancia la finestra davanti sull'altro schermo
         "Shaka": "ctrl+shift+m",                      # Discord: microfono muto/attivo
         "Ok_Cerchio": "win+g",                        # Game Bar: prestazioni, audio, acquisizioni
         "Tre_Dita": "volume_mute",                    # PC muto all'istante (telefono, bambina che dorme)
         "Quattro_Dita": "",                           # libero
         "swipe_su": "alexa:accendi tutte le luci",
-        "swipe_giu": "alexa:imposta tutte le luci al 20 per cento",   # luce da partita/film
+        "swipe_giu": "alexa:abbassa la luce",         # luce da partita/film (la routine "Alexa, abbassa la luce")
+        "swipe_avanti": "win+d",                      # repulsore: spazza via tutte le finestre (rifallo: tornano)
     },
 }
+# azioni di serie di prima: salvate in config.json così com'erano (non scelte dall'utente) -> valgono le nuove
+VECCHIE = {"Victory": "alt+f10", "ILoveYou": "alt+f1", "Corna": "alt+f9",
+           "swipe_giu": "alexa:imposta tutte le luci al 20 per cento"}
 LIMITI = {"tenuta_ms": (200, 3000)}
 INATTIVO = 600          # secondi senza fotogrammi: il processo di MediaPipe si chiude (libera la memoria)
 RIPROVA = 600           # secondi tra un tentativo di avvio fallito e il prossimo
@@ -100,8 +107,16 @@ def impostazioni(cfg):
             imp[k] = salvate[k]
     if "tenute" in salvate:   # salvate tutte insieme: così si può anche togliere una di serie
         imp["tenute"] = {k: v for k, v in (salvate.get("tenute") or {}).items() if k in GESTI}
-    imp["azioni"].update({k: _azione_salvata(v) for k, v in (salvate.get("azioni") or {}).items() if k in GESTI})
+    imp["azioni"].update({k: _azione_salvata(v) for k, v in (salvate.get("azioni") or {}).items()
+                          if k in GESTI and VECCHIE.get(k) != _azione_salvata(v)})
     return imp
+
+
+def da_salvare(imp):
+    """In config.json solo le azioni diverse da quelle di serie: così un'azione di serie cambiata qui arriva anche
+    a chi i gesti li ha già accesi."""
+    di_serie = PREDEFINITE["azioni"]
+    return dict(imp, azioni={k: v for k, v in imp["azioni"].items() if di_serie.get(k) != v})
 
 
 def _ms(v, cosa):
@@ -173,7 +188,9 @@ class Interprete:
       - poi lo stesso gesto non riscatta finché non lo lasci per un attimo (abbassi la mano, cambi gesto);
         quelli in `ripeti` (il volume) si ripetono tenendoli, uno ogni RIPETI_OGNI s;
       - dopo un gesto, PAUSA secondi in cui non scatta nient'altro;
-      - swipe: la mano APERTA si sposta di almeno SWIPE_DX in SWIPE_TEMPO secondi, di lato o in verticale.
+      - swipe: la mano APERTA si sposta di almeno SWIPE_DX in SWIPE_TEMPO secondi, di lato o in verticale;
+      - spinta (swipe_avanti): la mano APERTA diventa SPINTA volte più grande in SWIPE_TEMPO secondi restando
+        quasi dov'è (la avvicini di colpo al tablet), come il repulsore di Iron Man.
     Coordinate 0..1 dell'immagine dritta e NON specchiata: con la telecamera davanti la tua destra è a sinistra
     nell'immagine (`davanti` lo dice)."""
     SOGLIA = 0.6
@@ -185,6 +202,8 @@ class Interprete:
     SWIPE_DX = 0.22
     SWIPE_TEMPO = 0.6
     SWIPE_PAUSA = 0.8
+    SPINTA = 1.4
+    SPINTA_FERMA = 0.15
 
     def __init__(self, tenuta=0.5, tenute=None, ripeti=()):
         self.tenuta = tenuta
@@ -207,11 +226,15 @@ class Interprete:
     def _swipe(self, t, x, y, davanti):
         if t < self.pausa_fino or len(self.storia) < 3:
             return None
-        t0, x0, y0, _ = self.storia[0]
-        aperte = sum(1 for *_, a in self.storia if a)
+        t0, x0, y0, _, s0 = self.storia[0]
+        s = self.storia[-1][4]
+        aperte = sum(1 for _t, _x, _y, a, _s in self.storia if a)
         if aperte * 3 < len(self.storia):       # almeno un terzo dei fotogrammi a mano aperta
             return None
         dx, dy = x - x0, y - y0
+        spinta = s0 and s and s >= self.SPINTA * s0
+        if spinta and self.storia[-1][3] and abs(dx) <= self.SPINTA_FERMA and abs(dy) <= self.SPINTA_FERMA:
+            return "swipe_avanti"
         if abs(dx) >= self.SWIPE_DX and abs(dy) <= 0.7 * abs(dx):
             verso = -dx if davanti else dx
             return "swipe_destra" if verso > 0 else "swipe_sinistra"
@@ -220,7 +243,7 @@ class Interprete:
         return None
 
     def passo(self, t, mani, davanti=True):
-        """t in secondi (che cresce), mani = [{"gesto", "p", "x", "y", "dita", "pizzico"}]. Il gesto o None."""
+        """t in secondi (che cresce), mani = [{"gesto", "p", "x", "y", "dita", "pizzico", "s"}]. Il gesto o None."""
         mano = mani[0] if mani else None
         if mano is None:
             if t - self.ultima_mano > self.BUCO:
@@ -242,7 +265,11 @@ class Interprete:
             self.libero_da = t
 
         # swipe
-        self.storia.append((t, x, y, aperta(mano)))
+        try:
+            grande = float(mano.get("s") or 0)
+        except (TypeError, ValueError):
+            grande = 0.0
+        self.storia.append((t, x, y, aperta(mano), grande))
         while self.storia and t - self.storia[0][0] > self.SWIPE_TEMPO:
             self.storia.popleft()
         s = self._swipe(t, x, y, davanti)
@@ -400,7 +427,7 @@ class Gesti:
 
     def cambia_impostazioni(self, nuove):
         imp = correggi(nuove, self.impostazioni(), self.valida)
-        self.cfg["gesti"] = imp
+        self.cfg["gesti"] = da_salvare(imp)
         if self.salva_config:
             self.salva_config(self.cfg)
         self._regola(imp)

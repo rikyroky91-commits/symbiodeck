@@ -647,6 +647,9 @@ class Casa:
         comando = pulisci_comando(comando)
         if comando.lower().startswith("routine:"):   # pulsante o passo "routine:Buonanotte": una routine di Alexa
             return dict(self.routine(comando[8:], da=da), comando=comando)
+        routine = self._routine_uguale(comando)
+        if routine:
+            return dict(self.routine(routine, da=da), comando=comando)
         with self._blocco:
             try:
                 dati = self._assicura()
@@ -794,6 +797,28 @@ class Casa:
 
     def routine_elenco(self):
         return self._chiama("routine_elenco")
+
+    @staticmethod
+    def _frase(testo):
+        """"Alexa, accendi tutte le luci!" -> "accendi tutte le luci": per confrontare un comando con le routine."""
+        t = re.sub(r"[^\w' ]+", " ", str(testo or "").lower())
+        t = " ".join(t.split())
+        return re.sub(r"^alexa\s+", "", t)
+
+    def _routine_uguale(self, comando):
+        """La routine dell'app Alexa che si chiama come il comando, o None (dal 2026-11-30). Le frasi delle routine
+        ("Alexa, accendi tutte le luci") Alexa le esegue solo se le senti a voce: mandate come testo all'Echo
+        arrivano ma non fanno niente (provato con i gesti). Quindi un comando uguale a una routine fa partire
+        direttamente quella. Se le routine non si leggono, si va avanti col testo come prima."""
+        voluto = self._frase(comando)
+        if not voluto:
+            return None
+        try:
+            nomi = self.routine_elenco()
+        except Exception as e:
+            self.log("casa: routine non lette, mando il testo:", _breve(e))
+            return None
+        return next((n for n in nomi if self._frase(n) == voluto and not VIETATI.search(n)), None)
 
     def routine(self, nome, da="pannello"):
         """Avvia una routine dell'app Alexa per nome (anche solo una parte del nome, se è una sola)."""

@@ -1941,7 +1941,7 @@ def porta_davanti(nome):
     return True
 
 
-JARVIS_GESTI = {"ascolta": ("/jarvis/tocca", {}), "zitto": ("/jarvis/taci", {}),
+JARVIS_GESTI = {"ascolta": ("/jarvis/tocca", {}), "zitto": ("/jarvis/taci", {}), "rapporto": ("/jarvis/rapporto", {}),
                 "si": ("/jarvis/risposta", {"si": True}), "no": ("/jarvis/risposta", {"si": False})}
 
 
