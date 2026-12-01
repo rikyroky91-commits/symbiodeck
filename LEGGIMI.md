@@ -56,6 +56,15 @@ profilo 65/100 Mbps e "Ripara rete".
   `status.json` (Windows non sostituisce un file che un altro processo sta leggendo). `portal_boost_run.py` ora
   riprova la sostituzione invece di cadere. I file originali di Portal Boost sono salvati accanto come
   `*.prima-del-pannello`.
+- **P rossa con "!" dopo la sospensione del PC** (corretto il 2026-12-01): se il PC andava in sospensione
+  con il relay acceso, la scheda di rete si spegneva sotto il relay ("Npcap packet injection failed"), la
+  rete di Portal e PS5 restava da ripristinare (`recovery-required`) e da lì ogni avvio veniva rifiutato
+  ("Previous relay recovery is unconfirmed") fino a "Ripara rete" a mano. Ora il tray: prima della
+  sospensione ferma il relay (`PowerRegisterSuspendResumeNotification`); al risveglio aspetta 10 s; se la rete
+  è da ripristinare fa da solo la riparazione, ma solo se relay e guardian sono fermi (il loro mutex
+  `Global\PS5PortalBitrateLabPreview` non c'è più); un errore dei riavvii si riprova da solo ogni minuto e il
+  "!" sparisce quando il relay tiene. Provato: riparazione automatica e ripartenza sul PC vero (P da rossa a
+  gialla), logica in isolamento, registrazione per la sospensione. **Non provato** con una sospensione vera.
 - Provato: prove in `tests/test_portal_boost.py` (stati, avvio dell'attività, comandi); il tray in isolamento
   (stato su file e comandi, senza relay); aspetto della P nei cinque stati e della finestra (anteprima 960x600).
   **Non provato** sul tablet vero con il Portal collegato.
