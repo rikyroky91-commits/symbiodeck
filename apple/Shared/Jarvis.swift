@@ -332,6 +332,7 @@ final class Conversazione: ObservableObject {
     private var ascolto: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
     private var ultimoEvento = 0             // ultimo evento di Jarvis già letto (per seguire il lavoro)
+    private var risposte = Set<String>()     // conferme a cui hai già risposto (una lettura vecchia non le riapre)
 
     init() {
         voce.cambiato = { [weak self] parla in self?.parlaOra = parla }
@@ -407,7 +408,8 @@ final class Conversazione: ObservableObject {
     }
 
     /// Una conferma nuova (id diverso) si annuncia; quella già vista aggiorna solo il tempo rimasto.
-    private func aggiornaConferma(_ nuova: Conferma?, annuncia: Bool) {
+    private func aggiornaConferma(_ arrivata: Conferma?, annuncia: Bool) {
+        let nuova = arrivata.flatMap { risposte.contains($0.id) ? nil : $0 }
         let cambiata = nuova?.id != conferma?.id
         conferma = nuova
         guard cambiata else { return }
@@ -435,6 +437,7 @@ final class Conversazione: ObservableObject {
     }
 
     private func manda(_ c: Conferma, ok: Bool, sempre: Bool, testo: String?, eco: String) {
+        risposte.insert(c.id)
         conferma = nil
         scadenza = nil
         messaggi.append(Messaggio(chi: "utente", testo: eco))
@@ -502,6 +505,9 @@ final class Conversazione: ObservableObject {
             emergenza = s.emergenza
             if !inAttesa { lavoro = s.lavoro }
             aggiornaConferma(s.conferma, annuncia: true)
+        } catch ErroreJarvis.risposta(404, _) {
+            collegato = true     // Jarvis risponde ma è una versione senza /jarvis/sistemi: va riavviato sul PC
+            sistemi = nil
         } catch {
             collegato = false
         }
