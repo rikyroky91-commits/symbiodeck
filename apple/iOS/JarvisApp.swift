@@ -1152,6 +1152,7 @@ struct SchermataImpostazioni: View {
     @State private var indirizzo = Impostazioni.indirizzo
     @State private var chiave = Impostazioni.chiave
     @State private var parlaACasa = Impostazioni.parlaACasa
+    @State private var mostraChiave = false
     @State private var prova: String?
     @State private var provaOk = false
     @State private var provando = false
@@ -1165,8 +1166,32 @@ struct SchermataImpostazioni: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(HUD.mono(15))
-                    SecureField("Chiave del pannello", text: $chiave)
+                    if let sbagliato = ServerJarvis.controlla(indirizzo) {
+                        Label("\"\(sbagliato)\" non è un indirizzo valido: deve essere come 192.168.1.50",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(HUD.ambra)
+                    }
+                    HStack {
+                        Group {
+                            if mostraChiave {
+                                TextField("Chiave del pannello", text: $chiave)
+                            } else {
+                                SecureField("Chiave del pannello", text: $chiave)
+                            }
+                        }
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                         .font(HUD.mono(15))
+                        Button {
+                            mostraChiave.toggle()
+                        } label: {
+                            Image(systemName: mostraChiave ? "eye.slash" : "eye")
+                                .foregroundStyle(HUD.ciano)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(mostraChiave ? "Nascondi la chiave" : "Mostra la chiave")
+                    }
                     Toggle("Parla anche dal tablet a casa", isOn: $parlaACasa)
                 } header: {
                     Etichetta("PC con Jarvis")
@@ -1221,8 +1246,8 @@ struct SchermataImpostazioni: View {
     }
 
     private func salva() {
-        Impostazioni.indirizzo = indirizzo.trimmingCharacters(in: .whitespaces)
-        Impostazioni.chiave = chiave.trimmingCharacters(in: .whitespaces)
+        Impostazioni.indirizzo = indirizzo.trimmingCharacters(in: .whitespacesAndNewlines)
+        Impostazioni.chiave = chiave.trimmingCharacters(in: .whitespacesAndNewlines)
         Impostazioni.parlaACasa = parlaACasa
         Collegamento.condiviso.mandaImpostazioni()
     }
@@ -1230,16 +1255,19 @@ struct SchermataImpostazioni: View {
     private func provaCollegamento() async {
         provando = true
         defer { provando = false }
-        let server = ServerJarvis(indirizzo: indirizzo.trimmingCharacters(in: .whitespaces),
-                                  chiave: chiave.trimmingCharacters(in: .whitespaces))
+        let server = ServerJarvis(indirizzo: indirizzo.trimmingCharacters(in: .whitespacesAndNewlines),
+                                  chiave: chiave.trimmingCharacters(in: .whitespacesAndNewlines))
         do {
             let s = try await server.sistemi()
             provaOk = true
             prova = "Jarvis risponde (stato: \(s.stato)). Ricorda di salvare."
         } catch {
             provaOk = false
-            if let e = error as? URLError, e.code == .timedOut || e.code == .cannotConnectToHost {
+            if let e = error as? URLError, e.code == .timedOut || e.code == .cannotConnectToHost
+                || e.code == .cannotFindHost || e.code == .networkConnectionLost {
                 prova = "Il PC non risponde: controlla indirizzo, Wi-Fi o Tailscale e che Jarvis sia acceso."
+            } else if let e = error as? URLError, e.code == .appTransportSecurityRequiresSecureConnection {
+                prova = "iOS ha bloccato il collegamento: controlla che l'indirizzo sia scritto giusto (es. 192.168.1.50)."
             } else {
                 prova = error.localizedDescription
             }

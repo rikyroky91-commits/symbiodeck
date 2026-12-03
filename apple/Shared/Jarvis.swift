@@ -166,11 +166,14 @@ struct Sistemi: Decodable, Equatable {
 
 enum ErroreJarvis: LocalizedError {
     case daConfigurare
+    case indirizzoNonValido(String)
     case risposta(Int, String)
 
     var errorDescription: String? {
         switch self {
         case .daConfigurare: return "Imposta indirizzo del PC e chiave nell'app sull'iPhone."
+        case .indirizzoNonValido(let a):
+            return "L'indirizzo \"\(a)\" non è valido: deve essere come 192.168.1.50 (quattro numeri separati da punti)."
         case .risposta(let codice, let testo):
             if codice == 401 { return "Chiave sbagliata: copiala di nuovo dalle impostazioni sul PC." }
             return "Jarvis ha risposto \(codice): \(testo)"
@@ -188,6 +191,7 @@ struct ServerJarvis {
     func url(_ percorso: String) throws -> URL {
         var base = indirizzo.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !base.isEmpty, !chiave.isEmpty else { throw ErroreJarvis.daConfigurare }
+        if let sbagliato = ServerJarvis.controlla(base) { throw ErroreJarvis.indirizzoNonValido(sbagliato) }
         if !base.contains("://") { base = "http://" + base }
         if var componenti = URLComponents(string: base) {
             if componenti.port == nil { componenti.port = 47802 }
@@ -195,6 +199,20 @@ struct ServerJarvis {
             if let url = componenti.url { return url }
         }
         throw ErroreJarvis.daConfigurare
+    }
+
+    /// "192.168.1.168.1.50" (indirizzo incollato due volte) non è un IP: meglio dirlo subito che lasciarlo a iOS.
+    static func controlla(_ indirizzo: String) -> String? {
+        var host = indirizzo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let fine = host.range(of: "://") { host = String(host[fine.upperBound...]) }
+        host = String(host.split(separator: "/").first ?? "")
+        host = String(host.split(separator: ":").first ?? "")
+        guard !host.isEmpty else { return nil }
+        let soloNumeri = host.allSatisfy { $0.isNumber || $0 == "." }
+        guard soloNumeri else { return nil }     // un nome (es. MagicDNS di Tailscale): va bene
+        let parti = host.split(separator: ".", omittingEmptySubsequences: false)
+        let valido = parti.count == 4 && parti.allSatisfy { Int($0).map { (0...255).contains($0) } ?? false }
+        return valido ? nil : host
     }
 
     private func esegui(_ richiesta: URLRequest) async throws -> Data {

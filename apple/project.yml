@@ -10,8 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.1.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "1.1.1"
+    CURRENT_PROJECT_VERSION: "3"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
     CODE_SIGN_IDENTITY: ""
@@ -35,9 +35,10 @@ targets:
         NSMicrophoneUsageDescription: "Per parlare con Jarvis."
         NSSpeechRecognitionUsageDescription: "Per trasformare in testo quello che dici a Jarvis."
         NSLocalNetworkUsageDescription: "Per raggiungere Jarvis sul tuo PC in rete locale."
+        # Jarvis parla HTTP semplice. Niente NSAllowsLocalNetworking: con quella chiave iOS ignora NSAllowsArbitraryLoads
+        # e blocca tutto ciò che non è "locale" (nomi con punti, MagicDNS di Tailscale)
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: it.rikyr.jarvis
@@ -57,7 +58,6 @@ targets:
         WKCompanionAppBundleIdentifier: it.rikyr.jarvis
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: it.rikyr.jarvis.watchkitapp
