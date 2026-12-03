@@ -803,7 +803,7 @@ dettatura o tocco sul pannello) torna da solo al pannello principale.
   rimasti. Da `/jarvis/chiedi`: con una domanda aperta qualunque testo è la risposta; un "sì" scritto o dettato non
   basta per un'azione delicata (serve il tocco su Sì, come a voce); "sì, sempre" vale anche da lì. Prima un "sì" a una
   conferma da telefono andava in errore 500 (`si_o_no` non importato).
-- **App per iPhone e Apple Watch** (`apple/`, SwiftUI, versione 1.1.0 del 2026-12-03): grafica HUD alla Iron Man /
+- **App per iPhone** (`apple/`, SwiftUI, versione 1.1.1 del 2026-12-03; prima c'era anche un'app per Apple Watch): grafica HUD alla Iron Man /
   Minority Report in `apple/Shared/HUD.swift` (reattore disegnato con Canvas che cambia con lo stato: radar quando
   elabora, onda sulla tua voce, satelliti in orbita quando lavora, allarme rosso per le conferme; sfondo a griglia con
   pavimento in prospettiva, linea di scansione e lastre di vetro; pannelli con angoli tagliati che si materializzano;
@@ -811,7 +811,12 @@ dettatura o tocco sul pannello) torna da solo al pannello principale.
   (reattore, conversazione, dettatura che parte da sola dopo 1,6 s di silenzio) e SISTEMI (quadranti CPU/GPU, memoria
   a segmenti, FPS, spie di Jarvis, promemoria, rapporto letto dal telefono); pannello di conferma con conto alla
   rovescia, opzioni delle domande e "sì, sempre"; menu per fermare Jarvis sul PC o ricominciare la conversazione;
-  "Prova il collegamento" nelle impostazioni. Sull'Apple Watch tre pagine con la Corona: reattore (tocco = dettatura),
+  "Prova il collegamento" nelle impostazioni. 1.1.1: tolta l'app per Apple Watch (SideStore non la firma:
+  `InvalidCompanionAppBundleIdentifier`, l'identificativo dell'app iPhone cambia col codice dell'account ma
+  `WKCompanionAppBundleIdentifier` dell'orologio no; per l'orologio resta il Comando Rapido); tolto
+  `NSAllowsLocalNetworking`, che faceva ignorare a iOS `NSAllowsArbitraryLoads` (errore App Transport Security con un
+  indirizzo scritto male); indirizzo non valido segnalato subito e chiave visibile con l'occhio. La 1.1.0 aveva
+  sull'Apple Watch tre pagine con la Corona: reattore (tocco = dettatura),
   dialogo, sistemi; le conferme prendono il posto del reattore con vibrazione. Rispetta "Riduci movimento".
   Prima versione: sull'iPhone conversazione, pulsante per parlare
   (riconoscimento italiano di iOS), risposta letta ad alta voce, impostazioni (indirizzo del PC e chiave del pannello);
@@ -1254,4 +1259,4 @@ niente play/pausa, avanti e volume (non gli servono), sì a quattro gesti precis
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
 push. Se cambia l'app del tablet: nuova versione in `costruisci.py`, APK generico (`--generico`) e release
-`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.12.2 (2026-11-25, la sentinella non spegne mai lo schermo); app iPhone/Watch: `jarvis-ios-N`.
+`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.12.2 (2026-11-25, la sentinella non spegne mai lo schermo); app iPhone: `jarvis-ios-N`.
