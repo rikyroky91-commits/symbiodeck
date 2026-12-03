@@ -42,9 +42,24 @@ Uso: **"Ehi Siri, Jarvis"** sull'orologio, poi detti la richiesta. Puoi anche me
 
 ## iPhone: app Jarvis
 
-L'IPA è nelle release `jarvis-ios-N` del repository. Si installa in sideload (Sideloadly, AltStore o SideStore) con il
-tuo Apple ID: con un account gratuito va rinnovata ogni 7 giorni. Nelle impostazioni dell'app metti indirizzo e
-chiave. Conversazione, pulsante per parlare, risposte lette ad alta voce, pulsanti **Sì / No** per le conferme.
+L'IPA è nelle release `jarvis-ios-N` del repository (prendi la più recente). Si installa in sideload (Sideloadly,
+AltStore o SideStore) con il tuo Apple ID: con un account gratuito va rinnovata ogni 7 giorni.
+
+Al primo avvio si aprono le impostazioni: metti indirizzo e chiave, tocca **Prova il collegamento** (deve dire
+"Jarvis risponde") e poi **Salva**. iOS chiede il permesso per la rete locale, il microfono e il riconoscimento
+vocale: consenti tutto.
+
+- **DIALOGO**: tocca il reattore o il microfono e parla; quando ti fermi la frase parte da sola. Puoi anche scrivere.
+  Il reattore cambia con lo stato: radar quando Jarvis pensa, onda mentre parli, satelliti ambra mentre lavora,
+  rosso quando serve una conferma.
+- **SISTEMI** (scorri a sinistra): CPU, GPU, memoria, FPS, stato di Jarvis e della sentinella, promemoria, e il
+  rapporto alla Iron Man che il telefono legge ad alta voce. Trascina in basso per aggiornare.
+- **Conferme e domande**: compare un pannello con il conto alla rovescia: **Procedi / Annulla**, **Sì, sempre** dove
+  vale, o i pulsanti delle opzioni se Jarvis ti fa una domanda. Le azioni delicate si confermano solo col tocco.
+- **Menu in alto a destra**: ferma Jarvis sul PC, nuova conversazione, impostazioni. L'altoparlante in alto a
+  sinistra spegne o accende la voce del telefono.
 
 L'IPA contiene anche un'app per Apple Watch, ma con il sideload e un Apple ID gratuito l'orologio di solito non è nel
-profilo di firma e l'app non si installa sul Watch: per l'orologio usa il Comando Rapido qui sopra.
+profilo di firma e l'app non si installa sul Watch: per l'orologio usa il Comando Rapido qui sopra. Se invece
+l'app arriva sull'orologio (account sviluppatore, o un tool di sideload che firma anche le estensioni): tocca il
+reattore per dettare, gira la Corona per il dialogo e per i sistemi del PC.

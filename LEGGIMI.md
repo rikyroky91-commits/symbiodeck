@@ -797,7 +797,23 @@ dettatura o tocco sul pannello) torna da solo al pannello principale.
   fino a 60 s) e `GET /jarvis/eventi?dopo=N` (messaggi successivi, per l'esito dei lavori lunghi), con il token del
   pannello. Accettati anche gli indirizzi Tailscale (100.64.0.0/10) oltre alla rete locale, così da fuori casa basta
   Tailscale sul PC e sull'iPhone (il firewall di Windows deve consentire Python anche su quella rete).
-- **App per iPhone e Apple Watch** (`apple/`, SwiftUI): sull'iPhone conversazione, pulsante per parlare
+  `GET /jarvis/sistemi` (2026-12-03) dà in una chiamata stato di Jarvis, dati del PC del pannello (CPU, GPU, RAM, FPS,
+  app in primo piano), sentinella, promemoria e la frase del rapporto alla Iron Man, senza far parlare nessuno a casa.
+  La conferma in attesa (`conferma_remota`) porta anche domanda con opzioni, "sì, sempre", azione delicata e secondi
+  rimasti. Da `/jarvis/chiedi`: con una domanda aperta qualunque testo è la risposta; un "sì" scritto o dettato non
+  basta per un'azione delicata (serve il tocco su Sì, come a voce); "sì, sempre" vale anche da lì. Prima un "sì" a una
+  conferma da telefono andava in errore 500 (`si_o_no` non importato).
+- **App per iPhone e Apple Watch** (`apple/`, SwiftUI, versione 1.1.0 del 2026-12-03): grafica HUD alla Iron Man /
+  Minority Report in `apple/Shared/HUD.swift` (reattore disegnato con Canvas che cambia con lo stato: radar quando
+  elabora, onda sulla tua voce, satelliti in orbita quando lavora, allarme rosso per le conferme; sfondo a griglia con
+  pavimento in prospettiva, linea di scansione e lastre di vetro; pannelli con angoli tagliati che si materializzano;
+  testo di Jarvis che si scrive; sequenza d'avvio). Sull'iPhone due pagine che ruotano in 3D scorrendo: DIALOGO
+  (reattore, conversazione, dettatura che parte da sola dopo 1,6 s di silenzio) e SISTEMI (quadranti CPU/GPU, memoria
+  a segmenti, FPS, spie di Jarvis, promemoria, rapporto letto dal telefono); pannello di conferma con conto alla
+  rovescia, opzioni delle domande e "sì, sempre"; menu per fermare Jarvis sul PC o ricominciare la conversazione;
+  "Prova il collegamento" nelle impostazioni. Sull'Apple Watch tre pagine con la Corona: reattore (tocco = dettatura),
+  dialogo, sistemi; le conferme prendono il posto del reattore con vibrazione. Rispetta "Riduci movimento".
+  Prima versione: sull'iPhone conversazione, pulsante per parlare
   (riconoscimento italiano di iOS), risposta letta ad alta voce, impostazioni (indirizzo del PC e chiave del pannello);
   sull'Apple Watch "Parla a Jarvis" (dettatura dell'orologio), risposta letta dall'orologio e, per 10 minuti, l'esito
   dei lavori lunghi. Indirizzo e chiave passano dall'iPhone all'orologio (WatchConnectivity). Il progetto Xcode si

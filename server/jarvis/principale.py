@@ -1879,10 +1879,9 @@ class Jarvis:
         if pezzi and inizio_pezzi is not None:
             # una risposta ancora a metà: non si consuma, la prossima richiesta la riceve intera
             ultimo = inizio_pezzi - 1
-        c = self.conferma
         return {"ultimo": ultimo, "messaggi": messaggi, "stato": self.stato,
                 "lavoro": self.claude.lavora_in_sottofondo(), "emergenza": self.emergenza.attiva,
-                "conferma": c and {"id": c["id"], "descrizione": c["descrizione"]}}
+                "conferma": conferma_remota(self.conferma)}
 
     def chiedi_e_aspetta(self, testo, attesa=30, parla_a_casa=False):
         """Per Apple Watch, iPhone e Comandi Rapidi: manda la richiesta e aspetta la prima risposta della voce (di
@@ -1892,11 +1891,21 @@ class Jarvis:
         - Senza parla_a_casa, le risposte non si leggono dal tablet (sei fuori: a casa nessuno ascolta)."""
         self.solo_remoto = not parla_a_casa
         c = self.conferma
+        if c and c.get("domanda"):
+            # una domanda aperta (jarvis_mcp): qualunque cosa scrivi o detti è la risposta
+            self.evento(utente=testo)
+            self.conferma_dal_pannello(c["id"], True, testo=testo)
+            return {"risposta": "Ricevuto.", "ultimo": self.n_evento,
+                    "lavoro": self.claude.lavora_in_sottofondo(), "conferma": None}
         if c:
-            ok = si_o_no(testo)
+            ok, sempre = risposta_conferma(testo)
+            if ok and c.get("alto"):
+                # come a voce: un'azione delicata si conferma solo col tocco su Sì
+                return {"risposta": "Per questa serve il tocco su Sì.", "ultimo": self.n_evento,
+                        "lavoro": self.claude.lavora_in_sottofondo(), "conferma": conferma_remota(c)}
             if ok is not None:
                 self.evento(utente=testo)
-                self.conferma_dal_pannello(c["id"], ok)
+                self.conferma_dal_pannello(c["id"], ok, sempre=sempre)
                 return {"risposta": "Ok, procedo." if ok else "D'accordo, lascio stare.", "ultimo": self.n_evento,
                         "lavoro": self.claude.lavora_in_sottofondo(), "conferma": None}
         with self.cond:
@@ -1918,11 +1927,22 @@ class Jarvis:
                 elif e.get("fine") and pezzi:
                     risposta = "".join(pezzi).strip()
                 if e.get("conferma"):
-                    risposta = f"Devo {e['conferma']['descrizione'].split(':')[0]}. Confermi?"
-        c = self.conferma
+                    risposta = frase_conferma(e["conferma"])
         return {"risposta": risposta or "".join(pezzi).strip(), "ultimo": visto,
                 "lavoro": self.claude.lavora_in_sottofondo(),
-                "conferma": c and {"id": c["id"], "descrizione": c["descrizione"]}}
+                "conferma": conferma_remota(self.conferma)}
+
+    def sistemi(self):
+        """Per il pannello "Sistemi" di iPhone e Apple Watch: stato di Jarvis e del PC (gli stessi dati del rapporto
+        alla Iron Man) in una sola chiamata, senza far parlare nessuno a casa."""
+        pc = stato_pannello()
+        return {"stato": self.stato, "lavoro": self.claude.lavora_in_sottofondo(),
+                "emergenza": self.emergenza.attiva, "privata": bool(self.imp.get("privata")),
+                "gioco": self.in_gioco, "azione": self.ultima_azione,
+                "allarme": getattr(self, "allarme", None) or {"attiva": False, "armata": False},
+                "promemoria": self.promemoria.elenco()[:5],
+                "pc": pc, "rapporto": frase_rapporto(pc),
+                "conferma": conferma_remota(self.conferma)}
 
     def tocca(self):
         self._attivato()
@@ -1961,6 +1981,32 @@ class Jarvis:
 
 
 # ---------------------------------------------------------------- server HTTP per il tablet
+
+def conferma_remota(c):
+    """La conferma (o domanda) in attesa come la vedono iPhone, Apple Watch e Comandi Rapidi: id e descrizione, più
+    quello che serve per i pulsanti (domanda con opzioni, "sì, sempre", azione delicata) e i secondi rimasti."""
+    if not c:
+        return None
+    v = {"id": c["id"], "descrizione": c["descrizione"]}
+    pubblico = c.get("pubblico") or {}
+    for k in ("domanda", "opzioni", "sempre_ok", "alto"):
+        if pubblico.get(k):
+            v[k] = pubblico[k]
+    if pubblico.get("scade"):
+        v["restano"] = max(0, round(pubblico["scade"] - time.time()))
+    return v
+
+
+def frase_conferma(pubblico):
+    """La frase che arriva al telefono quando Jarvis chiede una conferma o fa una domanda."""
+    if pubblico.get("domanda"):
+        opzioni = pubblico.get("opzioni") or []
+        return pubblico["descrizione"] + (" Puoi dire: " + ", ".join(opzioni) + "." if opzioni else "")
+    cosa = pubblico["descrizione"].split(":")[0]
+    if pubblico.get("alto"):
+        return f"Devo {cosa}. È un'azione delicata: tocca Sì per farla."
+    return f"Devo {cosa}. Confermi?"
+
 
 def stato_pannello():
     """I dati che il pannello legge ogni secondo (FPS, carico e temperature di CPU e GPU), o None."""
@@ -2223,6 +2269,8 @@ class Gestore(BaseHTTPRequestHandler):
             return self.diretta(q)
         if u.path.startswith("/jarvis/file/") or u.path.startswith("/jarvis/finestre") or u.path.startswith("/jarvis/schermo/"):
             return self.visore_get(u, q)
+        if u.path == "/jarvis/sistemi":
+            return self.manda(200, self.j.sistemi())
         if u.path == "/jarvis/conversazioni":
             return self.manda(200, {"attuale": self.j.claude.sessione, "conversazioni": self.j.claude.conversazioni()})
         return self.manda(404, {"errore": "non trovato"})
