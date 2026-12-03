@@ -1,7 +1,6 @@
-// Parte comune a iPhone e Apple Watch: impostazioni, chiamate al server di Jarvis sul PC, conversazione e voce.
+// App per iPhone, parte non grafica: impostazioni, chiamate al server di Jarvis sul PC, conversazione e voce.
 import AVFoundation
 import Foundation
-import WatchConnectivity
 
 // MARK: - Impostazioni (indirizzo del PC e chiave del pannello)
 
@@ -26,7 +25,7 @@ enum Impostazioni {
         set { archivio.set(newValue, forKey: "parlaACasa") }
     }
 
-    /// Se il telefono (o l'orologio) legge ad alta voce le risposte di Jarvis.
+    /// Se il telefono legge ad alta voce le risposte di Jarvis.
     static var leggiAdAltaVoce: Bool {
         get { archivio.object(forKey: "leggiAdAltaVoce") as? Bool ?? true }
         set { archivio.set(newValue, forKey: "leggiAdAltaVoce") }
@@ -552,48 +551,4 @@ final class Conversazione: ObservableObject {
         if (error as? URLError) != nil { collegato = false }
         messaggi.append(Messaggio(chi: "errore", testo: error.localizedDescription))
     }
-}
-
-// MARK: - iPhone <-> Watch: l'orologio riceve indirizzo e chiave dall'iPhone
-
-final class Collegamento: NSObject, WCSessionDelegate {
-    static let condiviso = Collegamento()
-
-    func avvia() {
-        guard WCSession.isSupported() else { return }
-        WCSession.default.delegate = self
-        WCSession.default.activate()
-    }
-
-    /// Sull'iPhone: manda all'orologio le impostazioni correnti.
-    func mandaImpostazioni() {
-        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
-        try? WCSession.default.updateApplicationContext(["indirizzo": Impostazioni.indirizzo,
-                                                         "chiave": Impostazioni.chiave,
-                                                         "parlaACasa": Impostazioni.parlaACasa])
-    }
-
-    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState,
-                 error: Error?) {
-        #if os(iOS)
-        mandaImpostazioni()
-        #else
-        ricevi(session.receivedApplicationContext)
-        #endif
-    }
-
-    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
-        ricevi(applicationContext)
-    }
-
-    private func ricevi(_ contesto: [String: Any]) {
-        if let indirizzo = contesto["indirizzo"] as? String, !indirizzo.isEmpty { Impostazioni.indirizzo = indirizzo }
-        if let chiave = contesto["chiave"] as? String, !chiave.isEmpty { Impostazioni.chiave = chiave }
-        if let casa = contesto["parlaACasa"] as? Bool { Impostazioni.parlaACasa = casa }
-    }
-
-    #if os(iOS)
-    func sessionDidBecomeInactive(_ session: WCSession) {}
-    func sessionDidDeactivate(_ session: WCSession) { WCSession.default.activate() }
-    #endif
 }

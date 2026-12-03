@@ -1,4 +1,4 @@
-// Grafica comune a iPhone e Apple Watch, stile HUD di Iron Man / ologrammi di Minority Report: colori, reattore
+// Grafica dell'app per iPhone, stile HUD di Iron Man / ologrammi di Minority Report: colori, reattore
 // animato, sfondo a griglia olografica, pannelli con angoli tagliati, indicatori, testo che si scrive da solo.
 import SwiftUI
 

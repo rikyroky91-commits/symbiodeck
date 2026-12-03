@@ -59,7 +59,6 @@ vocale: consenti tutto.
 - **Menu in alto a destra**: ferma Jarvis sul PC, nuova conversazione, impostazioni. L'altoparlante in alto a
   sinistra spegne o accende la voce del telefono.
 
-L'IPA contiene anche un'app per Apple Watch, ma con il sideload e un Apple ID gratuito l'orologio di solito non è nel
-profilo di firma e l'app non si installa sul Watch: per l'orologio usa il Comando Rapido qui sopra. Se invece
-l'app arriva sull'orologio (account sviluppatore, o un tool di sideload che firma anche le estensioni): tocca il
-reattore per dettare, gira la Corona per il dialogo e per i sistemi del PC.
+Dalla versione 1.1.1 l'IPA contiene solo l'app per iPhone: quella per Apple Watch è stata tolta perché SideStore
+non riesce a firmarla (errore `InvalidCompanionAppBundleIdentifier`). Per l'orologio c'è il Comando Rapido qui
+sopra.
