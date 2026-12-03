@@ -58,6 +58,55 @@ def test_indirizzi_tailscale_accettati():
     assert not p.rete_locale("8.8.8.8")
 
 
+def con_conferma(**pubblico):
+    """Un Jarvis finto con una conferma (o domanda) in attesa, per chiedi_e_aspetta dal telefono."""
+    f, ev = finto()
+    f.evento = ev
+    f.solo_remoto = False
+    f.risposte = []
+    c = {"id": "cd34", "descrizione": "spegnere il PC: Stop-Computer", "pubblico": dict(pubblico, scade=p.time.time() + 30)}
+    if pubblico.get("domanda"):
+        c["domanda"] = True
+    if pubblico.get("alto"):
+        c["alto"] = True
+    f.conferma = c
+    f.conferma_dal_pannello = lambda id_, ok, sempre=False, testo=None: f.risposte.append((id_, ok, sempre, testo))
+    return f
+
+
+def test_conferma_remota_con_pulsanti_e_tempo():
+    f = con_conferma(domanda=True, opzioni=["rosso", "blu"])
+    v = p.conferma_remota(f.conferma)
+    assert v["domanda"] is True and v["opzioni"] == ["rosso", "blu"] and 28 <= v["restano"] <= 30
+    assert p.conferma_remota(None) is None
+
+
+def test_si_dal_telefono_alla_conferma():
+    f = con_conferma(sempre_ok=True)
+    r = p.Jarvis.chiedi_e_aspetta(f, "sì, sempre")
+    assert f.risposte == [("cd34", True, True, None)] and r["risposta"] == "Ok, procedo." and r["conferma"] is None
+
+
+def test_azione_delicata_solo_col_tocco():
+    f = con_conferma(alto=True)
+    r = p.Jarvis.chiedi_e_aspetta(f, "sì")
+    assert f.risposte == [] and "tocco" in r["risposta"] and r["conferma"]["alto"] is True
+    p.Jarvis.chiedi_e_aspetta(f, "no")
+    assert f.risposte == [("cd34", False, False, None)]
+
+
+def test_risposta_libera_a_una_domanda():
+    f = con_conferma(domanda=True, opzioni=["rosso", "blu"])
+    r = p.Jarvis.chiedi_e_aspetta(f, "quello blu")
+    assert f.risposte == [("cd34", True, False, "quello blu")] and r["risposta"] == "Ricevuto."
+
+
+def test_frasi_delle_conferme_per_il_telefono():
+    assert p.frase_conferma({"descrizione": "Che colore?", "domanda": True, "opzioni": ["rosso", "blu"]}) ==         "Che colore? Puoi dire: rosso, blu."
+    assert p.frase_conferma({"descrizione": "cancellare dei file: rm x"}) == "Devo cancellare dei file. Confermi?"
+    assert "tocca Sì" in p.frase_conferma({"descrizione": "spegnere il PC: x", "alto": True})
+
+
 if __name__ == "__main__":
     for nome, fn in list(globals().items()):
         if nome.startswith("test_"):

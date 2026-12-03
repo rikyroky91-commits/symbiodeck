@@ -26,14 +26,53 @@ enum Impostazioni {
         set { archivio.set(newValue, forKey: "parlaACasa") }
     }
 
+    /// Se il telefono (o l'orologio) legge ad alta voce le risposte di Jarvis.
+    static var leggiAdAltaVoce: Bool {
+        get { archivio.object(forKey: "leggiAdAltaVoce") as? Bool ?? true }
+        set { archivio.set(newValue, forKey: "leggiAdAltaVoce") }
+    }
+
     static var completa: Bool { !indirizzo.isEmpty && !chiave.isEmpty }
 }
 
 // MARK: - Server di Jarvis
 
+/// Conferma ("Devo cancellare dei file. Confermi?") o domanda con opzioni in attesa sul PC.
 struct Conferma: Decodable, Equatable {
     let id: String
     let descrizione: String
+    var domanda: Bool?
+    var opzioni: [String]?
+    var sempreOk: Bool?
+    var alto: Bool?
+    var restano: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case id, descrizione, domanda, opzioni, alto, restano
+        case sempreOk = "sempre_ok"
+    }
+
+    var eDomanda: Bool { domanda ?? false }
+    var delicata: Bool { alto ?? false }
+    var puoiSempre: Bool { sempreOk ?? false }
+    var scelte: [String] { opzioni ?? [] }
+
+    /// "cancellare dei file: Remove-Item x" -> "cancellare dei file"
+    var cosa: String { descrizione.components(separatedBy: ":").first ?? descrizione }
+
+    /// "cancellare dei file: Remove-Item x" -> "Remove-Item x" (vuoto se non c'è dettaglio)
+    var dettaglio: String {
+        guard let i = descrizione.firstIndex(of: ":") else { return "" }
+        return descrizione[descrizione.index(after: i)...].trimmingCharacters(in: .whitespaces)
+    }
+
+    var frase: String {
+        if eDomanda {
+            return scelte.isEmpty ? descrizione : descrizione + " Puoi dire: " + scelte.joined(separator: ", ") + "."
+        }
+        if delicata { return "Devo \(cosa). È un'azione delicata: tocca Sì per farla." }
+        return "Devo \(cosa). Confermi?"
+    }
 }
 
 struct RispostaChiedi: Decodable {
@@ -57,6 +96,74 @@ struct Novita: Decodable {
     let conferma: Conferma?
 }
 
+/// I dati che il pannello legge ogni secondo sul PC (gli stessi del rapporto alla Iron Man).
+struct Sensore: Decodable, Equatable {
+    let carico: Double?
+    let temp: Double?
+    let clock: Double?
+    let watt: Double?
+}
+
+struct MemoriaPC: Decodable, Equatable {
+    let usata: Double?
+    let totale: Double?
+
+    var frazione: Double? {
+        guard let usata, let totale, totale > 0 else { return nil }
+        return usata / totale
+    }
+}
+
+struct Fotogrammi: Decodable, Equatable {
+    let ora: Double?
+    let media: Double?
+    let low1: Double?
+}
+
+struct PrimoPiano: Decodable, Equatable {
+    let titolo: String?
+    let processo: String?
+}
+
+struct DatiPC: Decodable, Equatable {
+    let cpu: Sensore?
+    let gpu: Sensore?
+    let ram: MemoriaPC?
+    let fps: Fotogrammi?
+    let primoPiano: PrimoPiano?
+
+    enum CodingKeys: String, CodingKey {
+        case cpu, gpu, ram, fps
+        case primoPiano = "primo_piano"
+    }
+}
+
+struct Allarme: Decodable, Equatable {
+    let attiva: Bool?
+    let armata: Bool?
+}
+
+struct Promemoria: Decodable, Equatable, Identifiable {
+    let testo: String?
+    let ora: String?
+    var id: String { (ora ?? "") + (testo ?? "") }
+}
+
+/// /jarvis/sistemi: stato di Jarvis e del PC in una chiamata sola.
+struct Sistemi: Decodable, Equatable {
+    let stato: String
+    let lavoro: Bool
+    let emergenza: Bool
+    let privata: Bool
+    let gioco: Bool
+    let azione: String?
+    let allarme: Allarme?
+    let promemoria: [Promemoria]?
+    let pc: DatiPC?
+    let rapporto: String?
+    let conferma: Conferma?
+}
+
 enum ErroreJarvis: LocalizedError {
     case daConfigurare
     case risposta(Int, String)
@@ -64,7 +171,9 @@ enum ErroreJarvis: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .daConfigurare: return "Imposta indirizzo del PC e chiave nell'app sull'iPhone."
-        case .risposta(let codice, let testo): return "Jarvis ha risposto \(codice): \(testo)"
+        case .risposta(let codice, let testo):
+            if codice == 401 { return "Chiave sbagliata: copiala di nuovo dalle impostazioni sul PC." }
+            return "Jarvis ha risposto \(codice): \(testo)"
         }
     }
 }
@@ -99,24 +208,26 @@ struct ServerJarvis {
         return dati
     }
 
-    func chiedi(_ testo: String) async throws -> RispostaChiedi {
-        var r = URLRequest(url: try url("/jarvis/chiedi"))
+    private func posta(_ percorso: String, _ corpo: [String: Any], attesa: TimeInterval = 15) async throws -> Data {
+        var r = URLRequest(url: try url(percorso))
         r.httpMethod = "POST"
-        r.timeoutInterval = 70
+        r.timeoutInterval = attesa
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try JSONSerialization.data(withJSONObject: ["testo": testo, "attesa": 40,
-                                                                  "parla_a_casa": Impostazioni.parlaACasa])
-        return try JSONDecoder().decode(RispostaChiedi.self, from: try await esegui(r))
+        r.httpBody = try JSONSerialization.data(withJSONObject: corpo)
+        return try await esegui(r)
     }
 
-    /// Risposta a una conferma ("Devo cancellare dei file. Confermi?").
-    func conferma(id: String, ok: Bool) async throws {
-        var r = URLRequest(url: try url("/jarvis/conferma"))
-        r.httpMethod = "POST"
-        r.timeoutInterval = 15
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try JSONSerialization.data(withJSONObject: ["id": id, "ok": ok])
-        _ = try await esegui(r)
+    func chiedi(_ testo: String) async throws -> RispostaChiedi {
+        let dati = try await posta("/jarvis/chiedi", ["testo": testo, "attesa": 40,
+                                                      "parla_a_casa": Impostazioni.parlaACasa], attesa: 70)
+        return try JSONDecoder().decode(RispostaChiedi.self, from: dati)
+    }
+
+    /// Risposta a una conferma (sì / no / sì, sempre) o a una domanda (testo dell'opzione scelta).
+    func conferma(id: String, ok: Bool, sempre: Bool = false, testo: String? = nil) async throws {
+        var corpo: [String: Any] = ["id": id, "ok": ok, "sempre": sempre]
+        if let testo { corpo["testo"] = testo }
+        _ = try await posta("/jarvis/conferma", corpo)
     }
 
     func novita(dopo: Int) async throws -> Novita {
@@ -126,6 +237,18 @@ struct ServerJarvis {
         r.timeoutInterval = 15
         return try JSONDecoder().decode(Novita.self, from: try await esegui(r))
     }
+
+    func sistemi() async throws -> Sistemi {
+        var r = URLRequest(url: try url("/jarvis/sistemi"))
+        r.timeoutInterval = 8
+        return try JSONDecoder().decode(Sistemi.self, from: try await esegui(r))
+    }
+
+    /// Ferma Jarvis sul PC: smette di parlare e interrompe il lavoro in corso.
+    func taci() async throws { _ = try await posta("/jarvis/taci", [:]) }
+
+    /// Ricomincia da capo la conversazione con Claude sul PC.
+    func nuova() async throws { _ = try await posta("/jarvis/nuova", [:]) }
 }
 
 // MARK: - Conversazione
@@ -134,6 +257,58 @@ struct Messaggio: Identifiable, Hashable {
     let id = UUID()
     let chi: String      // "utente", "jarvis", "azione", "errore"
     let testo: String
+    let creato = Date()
+}
+
+/// Lo stato da mostrare nel reattore: quello di Jarvis sul PC, corretto da quello che succede sul telefono.
+enum Modo: Equatable {
+    case scollegato, riposo, ascolto, penso, parlo, lavoro, conferma, emergenza
+
+    var etichetta: String {
+        switch self {
+        case .scollegato: return "SEGNALE ASSENTE"
+        case .riposo: return "IN ATTESA"
+        case .ascolto: return "IN ASCOLTO"
+        case .penso: return "ELABORAZIONE"
+        case .parlo: return "TRASMISSIONE"
+        case .lavoro: return "OPERAZIONE IN CORSO"
+        case .conferma: return "AUTORIZZAZIONE RICHIESTA"
+        case .emergenza: return "CERVELLO LOCALE"
+        }
+    }
+}
+
+/// La voce del telefono, con l'avviso di quando parla (per animare il reattore).
+final class Voce: NSObject, AVSpeechSynthesizerDelegate {
+    private let sintesi = AVSpeechSynthesizer()
+    var cambiato: (Bool) -> Void = { _ in }
+
+    override init() {
+        super.init()
+        sintesi.delegate = self
+    }
+
+    func di(_ testo: String) {
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
+        let frase = AVSpeechUtterance(string: testo)
+        frase.voice = AVSpeechSynthesisVoice(language: "it-IT")
+        frase.rate = AVSpeechUtteranceDefaultSpeechRate * 1.05
+        sintesi.speak(frase)
+    }
+
+    func zitto() { sintesi.stopSpeaking(at: .immediate) }
+
+    private func avvisa() {
+        let parla = sintesi.isSpeaking
+        DispatchQueue.main.async { self.cambiato(parla) }
+    }
+
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didStart u: AVSpeechUtterance) { avvisa() }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) { avvisa() }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) { avvisa() }
 }
 
 @MainActor
@@ -143,10 +318,41 @@ final class Conversazione: ObservableObject {
     @Published var lavoro = false
     @Published var emergenza = false
     @Published var conferma: Conferma?
-    @Published var leggiAdAltaVoce = true
+    @Published var scadenza: Date?
+    @Published var statoPC = "riposo"
+    @Published var collegato: Bool?          // nil = non ancora provato
+    @Published var sistemi: Sistemi?
+    @Published var parlaOra = false          // il telefono sta leggendo una risposta
+    @Published var ascolta = false           // il telefono sta raccogliendo la tua voce
+    @Published var leggiAdAltaVoce = Impostazioni.leggiAdAltaVoce {
+        didSet { Impostazioni.leggiAdAltaVoce = leggiAdAltaVoce }
+    }
 
-    private let voce = AVSpeechSynthesizer()
+    private let voce = Voce()
     private var ascolto: Task<Void, Never>?
+    private var monitor: Task<Void, Never>?
+    private var ultimoEvento = 0             // ultimo evento di Jarvis già letto (per seguire il lavoro)
+
+    init() {
+        voce.cambiato = { [weak self] parla in self?.parlaOra = parla }
+    }
+
+    var modo: Modo {
+        if conferma != nil { return .conferma }
+        if collegato == false { return .scollegato }
+        if ascolta { return .ascolto }
+        if inAttesa { return .penso }
+        if parlaOra { return .parlo }
+        if emergenza { return .emergenza }
+        switch statoPC {
+        case "penso": return .penso
+        case "parlo": return .parlo
+        case "ascolto": return .ascolto
+        case "lavoro": return .lavoro
+        case "spento": return .scollegato
+        default: return lavoro ? .lavoro : .riposo
+        }
+    }
 
     func invia(_ testo: String) {
         let pulito = testo.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -157,8 +363,9 @@ final class Conversazione: ObservableObject {
             do {
                 let r = try await ServerJarvis.configurato.chiedi(pulito)
                 inAttesa = false
+                collegato = true
                 lavoro = r.lavoro
-                conferma = r.conferma
+                aggiornaConferma(r.conferma, annuncia: false)
                 if !r.risposta.isEmpty {
                     messaggi.append(Messaggio(chi: "jarvis", testo: r.risposta))
                     parla(r.risposta)
@@ -166,7 +373,7 @@ final class Conversazione: ObservableObject {
                 segui(dopo: r.ultimo)
             } catch {
                 inAttesa = false
-                messaggi.append(Messaggio(chi: "errore", testo: error.localizedDescription))
+                segnalaErrore(error)
             }
         }
     }
@@ -174,61 +381,152 @@ final class Conversazione: ObservableObject {
     /// Dopo la risposta veloce, l'esecutore può ancora lavorare: si controllano le novità per 10 minuti.
     private func segui(dopo inizio: Int) {
         ascolto?.cancel()
+        ultimoEvento = inizio
         ascolto = Task {
             var ultimo = inizio
             let partenza = Date()
             let fine = partenza.addingTimeInterval(600)
             while !Task.isCancelled && Date() < fine {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
                 guard let n = try? await ServerJarvis.configurato.novita(dopo: ultimo) else { continue }
                 ultimo = n.ultimo
+                ultimoEvento = n.ultimo
+                collegato = true
                 lavoro = n.lavoro
                 emergenza = n.emergenza
-                if n.conferma != conferma {
-                    conferma = n.conferma
-                    if let c = n.conferma {
-                        let domanda = "Devo \(c.descrizione.components(separatedBy: ":").first ?? c.descrizione). Confermi?"
-                        messaggi.append(Messaggio(chi: "jarvis", testo: domanda))
-                        parla(domanda)
-                    }
-                }
-                for m in n.messaggi where m.chi == "jarvis" {
-                    messaggi.append(Messaggio(chi: "jarvis", testo: m.testo))
-                    parla(m.testo)
+                statoPC = n.stato
+                aggiornaConferma(n.conferma, annuncia: true)
+                for m in n.messaggi where m.chi == "jarvis" || m.chi == "azione" {
+                    messaggi.append(Messaggio(chi: m.chi, testo: m.testo))
+                    if m.chi == "jarvis" { parla(m.testo) }
                 }
                 // niente più lavoro in corso e Jarvis a riposo: non arriverà altro
-                if !n.lavoro && n.stato == "riposo" && Date().timeIntervalSince(partenza) > 20 { break }
+                if !n.lavoro && n.stato == "riposo" && conferma == nil && Date().timeIntervalSince(partenza) > 20 { break }
             }
         }
     }
 
-    func rispondi(_ ok: Bool) {
+    /// Una conferma nuova (id diverso) si annuncia; quella già vista aggiorna solo il tempo rimasto.
+    private func aggiornaConferma(_ nuova: Conferma?, annuncia: Bool) {
+        let cambiata = nuova?.id != conferma?.id
+        conferma = nuova
+        guard cambiata else { return }
+        if let c = nuova {
+            scadenza = c.restano.map { Date().addingTimeInterval($0) }
+            if annuncia {
+                messaggi.append(Messaggio(chi: "jarvis", testo: c.frase))
+                parla(c.frase)
+            }
+        } else {
+            scadenza = nil
+        }
+    }
+
+    func rispondi(_ ok: Bool, sempre: Bool = false) {
         guard let c = conferma else { return }
+        let testo = ok ? (sempre ? "Sì, sempre" : (c.eDomanda ? "Sì" : "Sì, procedi")) : "No"
+        manda(c, ok: ok, sempre: sempre, testo: c.eDomanda ? (ok ? "sì" : "no") : nil, eco: testo)
+    }
+
+    /// Una delle opzioni di una domanda.
+    func scegli(_ opzione: String) {
+        guard let c = conferma else { return }
+        manda(c, ok: true, sempre: false, testo: opzione, eco: opzione)
+    }
+
+    private func manda(_ c: Conferma, ok: Bool, sempre: Bool, testo: String?, eco: String) {
         conferma = nil
-        messaggi.append(Messaggio(chi: "utente", testo: ok ? "Sì, procedi" : "No"))
+        scadenza = nil
+        messaggi.append(Messaggio(chi: "utente", testo: eco))
         Task {
             do {
-                try await ServerJarvis.configurato.conferma(id: c.id, ok: ok)
+                try await ServerJarvis.configurato.conferma(id: c.id, ok: ok, sempre: sempre, testo: testo)
+                // dopo la risposta Jarvis riprende a lavorare: se ne seguono di nuovo le novità
+                if ultimoEvento > 0 { segui(dopo: ultimoEvento) }
             } catch {
-                messaggi.append(Messaggio(chi: "errore", testo: error.localizedDescription))
+                segnalaErrore(error)
             }
         }
     }
 
+    /// Ferma Jarvis sul PC (voce e lavoro in corso) e la voce del telefono.
+    func interrompi() {
+        zitto()
+        Task {
+            do {
+                try await ServerJarvis.configurato.taci()
+                messaggi.append(Messaggio(chi: "azione", testo: "Jarvis interrotto"))
+                lavoro = false
+            } catch { segnalaErrore(error) }
+        }
+    }
+
+    func nuovaConversazione() {
+        zitto()
+        ascolto?.cancel()
+        Task {
+            do {
+                try await ServerJarvis.configurato.nuova()
+                messaggi.removeAll()
+                conferma = nil
+                lavoro = false
+            } catch { segnalaErrore(error) }
+        }
+    }
+
+    // MARK: sistemi (pannello SISTEMI e collegamento)
+
+    /// Interroga /jarvis/sistemi finché l'app è in primo piano.
+    func avviaMonitor(ogni secondi: Double = 4) {
+        monitor?.cancel()
+        monitor = Task {
+            while !Task.isCancelled {
+                await aggiornaSistemi()
+                try? await Task.sleep(nanoseconds: UInt64(secondi * 1_000_000_000))
+            }
+        }
+    }
+
+    func fermaMonitor() {
+        monitor?.cancel()
+        monitor = nil
+    }
+
+    func aggiornaSistemi() async {
+        guard Impostazioni.completa else { collegato = nil; return }
+        do {
+            let s = try await ServerJarvis.configurato.sistemi()
+            sistemi = s
+            collegato = true
+            statoPC = s.stato
+            emergenza = s.emergenza
+            if !inAttesa { lavoro = s.lavoro }
+            aggiornaConferma(s.conferma, annuncia: true)
+        } catch {
+            collegato = false
+        }
+    }
+
+    func leggiRapporto() {
+        guard let r = sistemi?.rapporto, !r.isEmpty else { return }
+        zitto()
+        voce.di(r)
+    }
+
+    // MARK: voce
+
     func parla(_ testo: String) {
-        guard leggiAdAltaVoce else { return }
-        #if os(iOS)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        #endif
-        let frase = AVSpeechUtterance(string: testo)
-        frase.voice = AVSpeechSynthesisVoice(language: "it-IT")
-        frase.rate = AVSpeechUtteranceDefaultSpeechRate * 1.05
-        voce.speak(frase)
+        guard leggiAdAltaVoce, !ascolta else { return }
+        voce.di(testo)
     }
 
     func zitto() {
-        voce.stopSpeaking(at: .immediate)
+        voce.zitto()
+    }
+
+    private func segnalaErrore(_ error: Error) {
+        if (error as? URLError) != nil { collegato = false }
+        messaggi.append(Messaggio(chi: "errore", testo: error.localizedDescription))
     }
 }
 
@@ -247,7 +545,8 @@ final class Collegamento: NSObject, WCSessionDelegate {
     func mandaImpostazioni() {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
         try? WCSession.default.updateApplicationContext(["indirizzo": Impostazioni.indirizzo,
-                                                         "chiave": Impostazioni.chiave])
+                                                         "chiave": Impostazioni.chiave,
+                                                         "parlaACasa": Impostazioni.parlaACasa])
     }
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState,
@@ -266,6 +565,7 @@ final class Collegamento: NSObject, WCSessionDelegate {
     private func ricevi(_ contesto: [String: Any]) {
         if let indirizzo = contesto["indirizzo"] as? String, !indirizzo.isEmpty { Impostazioni.indirizzo = indirizzo }
         if let chiave = contesto["chiave"] as? String, !chiave.isEmpty { Impostazioni.chiave = chiave }
+        if let casa = contesto["parlaACasa"] as? Bool { Impostazioni.parlaACasa = casa }
     }
 
     #if os(iOS)
