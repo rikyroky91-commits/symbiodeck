@@ -1,10 +1,12 @@
-// App per iPhone: HUD di Jarvis (reattore, dialogo, sistemi del PC), pulsante per parlare, impostazioni.
-// Grafica in apple/Shared/HUD.swift.
+// App per iPhone: HUD di Jarvis (reattore, dialogo, sistemi del PC), pulsante per parlare, impostazioni (che passano
+// anche all'orologio). Grafica in apple/Shared/HUD.swift.
 import Speech
 import SwiftUI
 
 @main
 struct JarvisApp: App {
+    init() { Collegamento.condiviso.avvia() }
+
     var body: some Scene {
         WindowGroup {
             SchermataPrincipale()
@@ -543,7 +545,7 @@ struct Benvenuto: View {
     static let pronto = "Tocca il reattore o il microfono e parla: la frase parte da sola quando ti fermi. "
         + "Scorri a sinistra per i sistemi del PC."
     static let primo = "Collega il PC: apri le impostazioni (in alto a destra) e inserisci l'indirizzo e la chiave "
-        + "del pannello."
+        + "del pannello. L'Apple Watch le riceve da qui."
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1196,7 +1198,7 @@ struct SchermataImpostazioni: View {
                 } footer: {
                     Text("In casa: l'indirizzo del PC in rete locale. Fuori casa: installa Tailscale sul PC e sull'iPhone "
                          + "e usa l'indirizzo Tailscale del PC. La chiave è quella del pannello del tablet "
-                         + "(pagina delle impostazioni sul PC, sezione Jarvis).")
+                         + "(pagina delle impostazioni sul PC, sezione Jarvis). L'Apple Watch riceve tutto da qui.")
                 }
                 .listRowBackground(Color.black.opacity(0.45))
 
@@ -1247,6 +1249,7 @@ struct SchermataImpostazioni: View {
         Impostazioni.indirizzo = indirizzo.trimmingCharacters(in: .whitespacesAndNewlines)
         Impostazioni.chiave = chiave.trimmingCharacters(in: .whitespacesAndNewlines)
         Impostazioni.parlaACasa = parlaACasa
+        Collegamento.condiviso.mandaImpostazioni()
     }
 
     private func provaCollegamento() async {

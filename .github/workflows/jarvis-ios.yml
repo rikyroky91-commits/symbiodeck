@@ -1,4 +1,4 @@
-name: Jarvis per iPhone (IPA non firmato)
+name: Jarvis per iPhone e Apple Watch (IPA non firmato)
 
 on:
   push:
@@ -43,8 +43,8 @@ jobs:
         run: |
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "Jarvis.app" | head -1)
           if [ -z "$APP" ]; then echo "Jarvis.app non prodotta"; exit 1; fi
-          # niente app per Apple Watch: SideStore non la firma (WKCompanionAppBundleIdentifier)
-          if [ -d "$APP/Watch" ]; then echo "ATTENZIONE: c'è ancora un'app per Apple Watch"; exit 1; fi
+          echo "--- app per l'orologio dentro l'IPA ---"
+          ls -d "$APP"/Watch/*.app || { echo "ATTENZIONE: app per Apple Watch assente"; exit 1; }
           mkdir -p Payload
           cp -R "$APP" Payload/
           zip -qry Jarvis-unsigned.ipa Payload
@@ -64,6 +64,6 @@ jobs:
         run: |
           TAG="jarvis-ios-${{ github.run_number }}"
           gh release create "$TAG" apple/Jarvis-unsigned.ipa \
-            --title "Jarvis per iPhone ($TAG)" \
-            --notes "IPA non firmato dell'app per iPhone. Si installa in sideload (SideStore, AltStore, Sideloadly o LiveContainer). Commit ${{ github.sha }}" \
+            --title "Jarvis per iPhone e Apple Watch ($TAG)" \
+            --notes "IPA non firmato con l'app per iPhone e quella per Apple Watch. Si installa in sideload (Sideloadly, AltStore o SideStore). Commit ${{ github.sha }}" \
             --latest=false
