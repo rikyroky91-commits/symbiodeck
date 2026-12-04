@@ -14,6 +14,13 @@ Chi fa cosa (richiesta dell'utente: tutto in locale, zero token, il tablet non d
     attraversa l'immagine; la spinta è la mano aperta che si avvicina di colpo al tablet (diventa più grande);
   - le immagini non si salvano da nessuna parte e non escono dal PC.
 
+Modalità Ultron (dal 2026-12-04, "Jarvis, attiva modalità Ultron"): la stessa telecamera diventa anche gli occhi di
+Jarvis. La telecamera resta accesa anche coi gesti spenti, ma i gesti fanno qualcosa solo se sono accesi (un pugno
+appoggiato al mento non deve spegnere le luci). Il tablet manda un fotogramma ogni
+ULTRON_OGNI_MS anche senza movimento (chi sta fermo non si muove) e, finché c'è un volto davanti, uno ogni
+ULTRON_RITMO_MS; il processo di MediaPipe guarda anche i volti (verso dove sono girati) e, ogni ULTRON_OGGETTI s, chi
+c'è (persone, animali). A Jarvis arriva solo un riassunto (Gesti.scena), quando cambia o ogni 2 s: niente immagini.
+
 Solo libreria standard: si prova senza Windows, senza tablet e senza MediaPipe (tests/test_gesti.py).
 """
 import json
@@ -92,6 +99,12 @@ RIPROVA = 600           # secondi tra un tentativo di avvio fallito e il prossim
 MANO_RECENTE = 1.5      # secondi: il tablet continua a mandare finché il PC ha visto una mano da poco
 MAX_FOTOGRAMMA = 1 * 2**20
 _SOLO_VOLUME = {"volume_up", "volume_down"}
+ULTRON_OGNI_MS = 5000   # Ultron: un fotogramma ogni 5 s anche senza movimento
+ULTRON_RITMO_MS = 250   # Ultron: con un volto davanti (e nessuna mano) 4 fotogrammi al secondo invece di 10
+ULTRON_OGGETTI = 2.0    # secondi tra due ricerche di persone e animali (la più cara: ~20-40 ms)
+ULTRON_VOLTO = 2.0      # secondi: il tablet resta al ritmo del volto finché ne ha visto uno da poco
+ULTRON_BATTITO = 2.0    # secondi: il riassunto per Jarvis parte anche senza cambi
+CHIEDI_VOLTI, CHIEDI_OGGETTI = 1, 2     # come in gesti_processo.py
 
 
 def _azione_salvata(testo):
@@ -358,11 +371,11 @@ class Riconoscitore:
     def attivo(self):
         return self.p is not None and self.p.poll() is None
 
-    def riconosci(self, jpeg, rotazione=0):
+    def riconosci(self, jpeg, rotazione=0, richieste=0):
         if not self.attivo():
             self.avvia()
         try:
-            self.p.stdin.write(struct.pack(">IHB", len(jpeg), rotazione % 360, 0) + jpeg)
+            self.p.stdin.write(struct.pack(">IHB", len(jpeg), rotazione % 360, richieste & 0xFF) + jpeg)
             self.p.stdin.flush()
         except OSError:
             self.chiudi()
@@ -391,7 +404,7 @@ class Gesti:
     """Impostazioni (config.json, chiave "gesti"), fotogrammi dal tablet, gesti riconosciuti -> azioni."""
 
     def __init__(self, cfg, salva_config=None, log=print, esegui=None, avvisa=None, valida=None,
-                 riconoscitore=None, orologio=time.monotonic):
+                 riconoscitore=None, orologio=time.monotonic, manda_scena=None):
         self.cfg = cfg
         self.salva_config = salva_config
         self.log = log
@@ -415,6 +428,17 @@ class Gesti:
         self.contati, self.contati_da, self.al_secondo = 0, self.orologio(), 0.0
         self.ms = 0
         self.guasti = 0                       # errori di fila del riconoscitore già partito
+        # Ultron
+        self.manda_scena = manda_scena        # manda_scena(dict): a Jarvis, fuori da questo thread
+        self.ultimo_oggetti = -1e9
+        self.volto_visto = -1e9
+        self.persone = None                   # dall'ultima ricerca di chi c'è (None: mai fatta)
+        self.animali = []
+        self.scena_mandata = None             # (chiave, t) dell'ultimo riassunto mandato
+        self.scena_da_mandare = None
+        self.sveglia_scena = threading.Event()
+        self.invio_scena = None
+        self.ultimo_jpeg = None               # (jpeg, rotazione) in memoria: "Jarvis, cosa vedi?" (mai su disco)
 
     # -- impostazioni
     def impostazioni(self):
@@ -436,16 +460,37 @@ class Gesti:
         self.log("gesti: impostazioni", "attivi" if imp["attivi"] else "spenti")
         return imp
 
+    def ultron(self):
+        return bool((self.cfg.get("ultron") or {}).get("attiva"))
+
+    def imposta_ultron(self, attiva):
+        """Ultron accesa o spenta (config.json, chiave "ultron"): la telecamera resta accesa anche coi gesti spenti."""
+        attiva = bool(attiva)
+        self.cfg["ultron"] = dict(self.cfg.get("ultron") or {}, attiva=attiva)
+        if self.salva_config:
+            self.salva_config(self.cfg)
+        if not attiva:
+            self.ultimo_jpeg, self.persone, self.animali, self.volto_visto = None, None, [], -1e9
+            if not self.impostazioni()["attivi"]:
+                self.riconoscitore.chiudi()
+        self.log("ultron:", "accesa" if attiva else "spenta")
+        return attiva
+
     def attivi(self):
-        return bool(self.impostazioni()["attivi"]) and self.orologio() >= self.riprova_dopo
+        return (bool(self.impostazioni()["attivi"]) or self.ultron()) and self.orologio() >= self.riprova_dopo
 
     def per_flusso(self):
-        """Nel flusso del pannello (parte "sentinella"): il tablet tiene la telecamera per i gesti solo se c'è."""
-        return {"attivi": self.attivi()}
+        """Nel flusso del pannello (parte "sentinella"): il tablet tiene la telecamera per i gesti solo se c'è; con
+        Ultron anche un fotogramma ogni `ogni_ms` senza movimento."""
+        d = {"attivi": self.attivi()}
+        if d["attivi"] and self.ultron():
+            d.update(ultron=True, ogni_ms=ULTRON_OGNI_MS)
+        return d
 
     def stato(self):
         ora = self.orologio()
         return {"imp": self.impostazioni(), "nomi": GESTI, "errore": self.errore, "installa": INSTALLA,
+                "ultron": self.ultron(),
                 "riconoscitore": self.riconoscitore.attivo(), "al_secondo": round(self.al_secondo, 1),
                 "ms": self.ms, "ultimo_fotogramma": round(ora - self.ultimo_fotogramma, 1)
                 if self.ultimo_fotogramma > 0 else None,
@@ -465,7 +510,11 @@ class Gesti:
                     self.lavoratore = threading.Thread(target=self._ciclo, daemon=True, name="gesti")
                     self.lavoratore.start()
             self.sveglia.set()
-        return {"attivi": attivi, "mano": ora - self.mano_vista < MANO_RECENTE}
+        gesti_accesi = attivi and bool(self.impostazioni()["attivi"])
+        r = {"attivi": attivi, "mano": gesti_accesi and ora - self.mano_vista < MANO_RECENTE}
+        if attivi and self.ultron() and not r["mano"] and ora - self.volto_visto < ULTRON_VOLTO:
+            r["ritmo_ms"] = ULTRON_RITMO_MS     # un volto davanti: si continua, ma più piano (il tablet non scalda)
+        return r
 
     def _ciclo(self):
         while True:
@@ -483,8 +532,16 @@ class Gesti:
     def elabora(self, jpeg, rotazione, davanti, t):
         if not self.attivi():
             return None
+        ultron = self.ultron()
+        richieste = 0
+        if ultron:
+            richieste = CHIEDI_VOLTI
+            if self.orologio() - self.ultimo_oggetti >= ULTRON_OGGETTI:
+                richieste |= CHIEDI_OGGETTI
+            self.ultimo_jpeg = (jpeg, rotazione)
         try:
-            r = self.riconoscitore.riconosci(jpeg, rotazione)
+            r = self.riconoscitore.riconosci(jpeg, rotazione, richieste) if richieste else \
+                self.riconoscitore.riconosci(jpeg, rotazione)
         except (RuntimeError, OSError, ValueError) as e:
             self.errore = str(e)
             self.guasti += 1
@@ -511,6 +568,10 @@ class Gesti:
             self.mano_vista = ora
             self.visto = {"gesto": gesto_di(mani[0]) or "None", "p": round(float(mani[0].get("p", 0)), 2),
                           "dita": mani[0].get("dita", "")}
+        if ultron:
+            self.scena(r, ora)
+            if not self.impostazioni()["attivi"]:
+                return None                   # solo Ultron: si guarda, ma i gesti non comandano niente
         nome = self.interprete.passo(t, mani, davanti)
         if not nome:
             return None
@@ -526,6 +587,50 @@ class Gesti:
             if self.esegui:
                 threading.Thread(target=self._esegui, args=(nome, azione), daemon=True, name="gesto").start()
         return nome
+
+    # -- Ultron: il riassunto di quello che si vede, per Jarvis
+    def scena(self, r, ora):
+        """Dalla risposta di MediaPipe al riassunto per Jarvis: volti (e quanto guardano il tablet), persone e
+        animali (dall'ultima ricerca). Parte solo se è cambiato qualcosa che conta o ogni ULTRON_BATTITO s."""
+        volti = [{"fronte": float(v.get("fronte") or 0), "w": float(v.get("w") or 0)} for v in r.get("volti") or []]
+        if volti:
+            self.volto_visto = ora
+        if "oggetti" in r:
+            self.ultimo_oggetti = ora
+            nomi = [str(o.get("nome", "")) for o in r.get("oggetti") or []]
+            self.persone = nomi.count("person")
+            self.animali = sorted({n for n in nomi if n and n != "person"})
+        if r.get("errore_scena"):
+            self.errore = "volti o persone: " + str(r["errore_scena"])[:200]
+        fronte = max((v["fronte"] for v in volti), default=0.0)
+        s = {"volti": len(volti), "fronte": round(fronte, 2), "persone": self.persone, "animali": self.animali,
+             "mano": bool(r.get("mani"))}
+        chiave = (s["volti"], round(fronte, 1), s["persone"], tuple(s["animali"]), s["mano"])
+        prima = self.scena_mandata
+        if prima and prima[0] == chiave and ora - prima[1] < ULTRON_BATTITO:
+            return None
+        self.scena_mandata = (chiave, ora)
+        if self.manda_scena:
+            with self.blocco:
+                self.scena_da_mandare = s
+                if self.invio_scena is None or not self.invio_scena.is_alive():
+                    self.invio_scena = threading.Thread(target=self._ciclo_scena, daemon=True, name="ultron-invio")
+                    self.invio_scena.start()
+            self.sveglia_scena.set()
+        return s
+
+    def _ciclo_scena(self):
+        while True:
+            self.sveglia_scena.wait(60)
+            self.sveglia_scena.clear()
+            with self.blocco:
+                s, self.scena_da_mandare = self.scena_da_mandare, None
+            if s is None:
+                continue
+            try:
+                self.manda_scena(s)
+            except Exception as e:
+                self.log("ultron: riassunto non mandato:", repr(e))
 
     def _esegui(self, nome, azione):
         try:

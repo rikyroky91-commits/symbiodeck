@@ -20,6 +20,13 @@
     linguetta.classList.toggle("allarme", !!allarme.attiva);
     impostaStato(stato);
   }
+  // modalità Ultron (jarvis/ultron.py): a riposo la sfera è un occhio rosso fisso (vedo e sento)
+  var ultronOn = false;
+  function impostaUltron(u) {
+    ultronOn = !!(u && u.attiva);
+    radice.classList.toggle("ultron", ultronOn);
+    impostaStato(stato);
+  }
   var corrente = null, confermaId = null, dispositivi = null, sottofondo = false, emergenza = false;
   var promemoria = [];
 
@@ -132,6 +139,7 @@
       promemoria = s.promemoria || [];
       impostaStato(s.stato);
       impostaAllarme(s.allarme);
+      impostaUltron(s.ultron);
       mostraConferma(s.conferma);
       $("j-azione").textContent = s.azione || "";
       chip("j-chip-pc", s.claude ? "PC ✓" : "CLAUDE ✕", !!s.claude);
@@ -142,6 +150,7 @@
     if (d.sottofondo !== undefined) { sottofondo = !!d.sottofondo; impostaStato(stato); }
     if (d.stato) impostaStato(d.stato);
     if (d.allarme) impostaAllarme(d.allarme);
+    if (d.ultron) impostaUltron(d.ultron);
     if (d.livello !== undefined) livello = d.livello;
     if (d.utente || d.jarvis_pezzo || d.jarvis || d.azione || d.conferma) attivita();
     if (d.utente) { chiudiCorrente(); messaggio("utente", d.utente); }
@@ -184,10 +193,11 @@
     if (stato === "ascolto" && prima !== "ascolto" && nativo) apri();
     radice.setAttribute("data-stato", stato);
     linguetta.setAttribute("data-stato", stato);
-    linguetta.className = allarme.attiva ? "allarme" : "";
+    linguetta.className = allarme.attiva ? "allarme" : (ultronOn ? "ultron" : "");
     $("j-stato").textContent = allarme.attiva && (stato === "riposo" || stato === "seguito")
       ? (allarme.armata ? "Sentinella: sorveglio" : "Sentinella: si attiva…")
-      : (stato === "riposo" || stato === "seguito") && sottofondo ? "Lavoro in corso" : (NOMI_STATO[stato] || stato);
+      : (stato === "riposo" || stato === "seguito") && sottofondo ? "Lavoro in corso"
+      : stato === "riposo" && ultronOn ? "Ultron: vedo e sento" : (NOMI_STATO[stato] || stato);
     if (stato === "riposo" || stato === "spento") $("j-azione").textContent = "";
     if (stato === "conferma" && !aperto && nativo) apri();
   }
@@ -580,7 +590,8 @@
     requestAnimationFrame(disegna);
     var t = (Date.now() - t0) / 1000;
     var sirena = allarme.attiva && (stato === "riposo" || stato === "seguito" || stato === "spento");
-    var rgb = sirena ? "255,38,52" : COLORI[stato] || COLORI.riposo;
+    var occhio = ultronOn && !sirena && stato === "riposo";
+    var rgb = sirena ? "255,38,52" : occhio ? "255,64,32" : COLORI[stato] || COLORI.riposo;
     var c = function (a) { return "rgba(" + rgb + "," + a + ")"; };
     var veloce = { lavoro: 3.2, penso: 2.4, ascolto: 1.4, seguito: 1.2, parlo: 1.6, conferma: 0.6 }[stato] || 0.5;
     fase += 0.016 * veloce;
@@ -664,6 +675,20 @@
     for (var s = 0; s < 6; s++) arco(rn * 0.72, s * 1.047 + 0.12, s * 1.047 + 0.92, 3, "rgba(255,255,255,0.55)");
     ctx.restore();
     arco(rn, 0, Math.PI * 2, 1.5, c(0.9));
+    // Ultron: l'occhio sopra il nucleo, che respira piano e ogni tanto sbatte
+    if (occhio) {
+      var apre = (0.75 + 0.25 * Math.sin(t * 0.8)) * ((t % 7) < 0.12 ? 0.08 : 1);
+      var ho = 24 * apre;
+      ctx.beginPath(); ctx.moveTo(-74, 0);
+      ctx.quadraticCurveTo(0, -ho * 2, 74, 0); ctx.quadraticCurveTo(0, ho * 2, -74, 0); ctx.closePath();
+      ctx.fillStyle = "rgba(24,2,0,0.88)"; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = "rgba(255,64,32,0.95)"; ctx.stroke();
+      var gi = ctx.createRadialGradient(0, 0, 1, 0, 0, 26);
+      gi.addColorStop(0, "rgba(255,236,210,1)"); gi.addColorStop(0.35, "rgba(255,64,32,0.95)");
+      gi.addColorStop(1, "rgba(255,64,32,0)");
+      ctx.beginPath(); ctx.ellipse(0, 0, 9, Math.max(1.5, ho * 0.85), 0, 0, Math.PI * 2);
+      ctx.fillStyle = gi; ctx.fill();
+    }
     livello *= 0.9;
   }
 

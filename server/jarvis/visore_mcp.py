@@ -93,5 +93,19 @@ def guarda_con_telecamera(motivo: str, dispositivo: str = "auto"):
     return [d.get("messaggio", "Foto"), Image(data=base64.b64decode(d["jpeg"]), format="jpeg")]
 
 
+@server.tool()
+def ambiente() -> str:
+    """Modalità Ultron: cosa c'è intorno all'utente adesso (persone davanti al tablet, se ti guarda, PC in uso,
+    gioco, suoni importanti dell'ultima ora, chi è in casa). Testo breve, niente immagini. Usala solo se la
+    richiesta dipende da chi c'è o da cosa è successo intorno; gli eventi nuovi ti arrivano già nel messaggio."""
+    r = urllib.request.Request(f"http://127.0.0.1:{PORTA}/jarvis/interno/ambiente", data=b"{}",
+                               headers={"X-Interno": CHIAVE, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r, timeout=10) as risposta:
+            return json.loads(risposta.read()).get("messaggio", "")
+    except OSError as e:
+        return f"Jarvis non raggiungibile: {e}"
+
+
 if __name__ == "__main__":
     server.run("stdio")

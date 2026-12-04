@@ -87,6 +87,9 @@ import java.util.concurrent.TimeUnit;
  *   (flusso del pannello, ogni secondo: a PC spento scadono in 5 s) e il visore non è addosso. A riposo solo
  *   l'analisi del movimento qui sopra, 5 volte al secondo, e nessun video; se qualcosa si muove davanti, ~10 JPEG
  *   al secondo al PC (/api/gesti/fotogramma) per 3 s, di più finché il PC vede una mano. Il PC riconosce il gesto.
+ * - ULTRON (dal 2026-12-04, server/jarvis/ultron.py): con la modalità Ultron il PC chiede anche un fotogramma ogni
+ *   "ogni_ms" (5 s) senza movimento (chi sta fermo non si muove) e, finché vede un volto e nessuna mano, risponde
+ *   "ritmo_ms" (250): si continua a mandare, ma 4 al secondo invece di 10. Il tablet non analizza nient'altro.
  */
 final class Sentinella {
     interface Ascoltatore { void cambiata(); }
@@ -177,6 +180,8 @@ final class Sentinella {
     private volatile long gestiSvegliFino = 0;      // si mandano fotogrammi fino a qui
     private volatile boolean gestiAccesi = false;   // cambia solo sul thread della telecamera
     private long ultimoGesto = 0;
+    private volatile int ultronOgniMs = 0;          // Ultron: un fotogramma ogni tanto anche senza movimento
+    private volatile int ritmoGesti = 95;           // ms tra due fotogrammi al PC (Ultron col volto davanti: 250)
     private final Object slotGesto = new Object();
     private byte[] gestoDaMandare;                  // solo l'ultimo: se il PC è lento i fotogrammi si saltano
     private int rotGesto;
@@ -379,6 +384,7 @@ final class Sentinella {
         }
         JSONObject g = s.optJSONObject("gesti");
         boolean voluti = g != null && g.optBoolean("attivi", false);
+        ultronOgniMs = voluti && g.optBoolean("ultron", false) ? Math.max(1000, g.optInt("ogni_ms", 5000)) : 0;
         boolean prima = gestiAttivi();
         gestiDalPc = voluti;
         if (voluti) gestiFino = SystemClock.elapsedRealtime() + 5000;
@@ -624,7 +630,9 @@ final class Sentinella {
         synchronized (this) { ev = evento; }
         boolean serveFoto = ev != null && !ev.fotoChiusa;
         boolean serveJpeg = serveFoto || (attiva && !videoOk && ora - ultimoJpeg >= 500);
-        boolean gesto = gestiAttivi() && ora < gestiSvegliFino && ora - ultimoGesto >= 95 && slotGestoLibero();
+        int ogni = ultronOgniMs;
+        if (ogni > 0 && ora - ultimoGesto >= ogni && gestiAttivi()) svegliaGesti(ora, 150);   // Ultron: chi sta fermo
+        boolean gesto = gestiAttivi() && ora < gestiSvegliFino && ora - ultimoGesto >= ritmoGesti && slotGestoLibero();
         if (!analisi && !codifica && !serveJpeg && !gesto) return;
         int w = im.getWidth(), hh = im.getHeight();
         if (luma == null || luma.length != w * hh) {
@@ -1326,7 +1334,11 @@ final class Sentinella {
             try {
                 JSONObject o = new JSONObject(risposta);
                 if (!o.optBoolean("attivi", true)) gestiSvegliFino = 0;
-                else if (o.optBoolean("mano", false)) svegliaGesti(ora, 1500);
+                else if (o.optBoolean("mano", false)) { ritmoGesti = 95; svegliaGesti(ora, 1500); }
+                else if (o.has("ritmo_ms")) {           // Ultron: un volto davanti, si continua più piano
+                    ritmoGesti = Math.max(95, Math.min(2000, o.optInt("ritmo_ms", 250)));
+                    svegliaGesti(ora, 1500);
+                } else ritmoGesti = 95;
             } catch (Exception e) { /* risposta strana: si continua finché dura la sveglia */ }
         }
     }

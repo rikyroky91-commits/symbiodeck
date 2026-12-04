@@ -183,7 +183,7 @@ NOME = re.compile(r"\b(?:j|gi|g|dj|dg|ch|ci|y|i)[aàe]h?r?\s?[vb]i[sz]|[aàeè]h
 # suggerimento per Whisper (lingua, nome "Jarvis"). Sul rumore Whisper a volte lo ripete: non deve mai essere un
 # comando né una risposta (provato il 2026-11-24: con "Sì, confermo." nel suggerimento, da un residuo d'eco è uscito
 # "Sì, confermo.", che durante una richiesta di conferma avrebbe approvato un'azione irreversibile)
-SUGGERIMENTO = "Conversazione in italiano con Jarvis, l'assistente vocale del computer."
+SUGGERIMENTO = "Conversazione in italiano con Jarvis, l'assistente vocale del computer. Modalità Ultron."
 
 
 # frasi che Whisper "allucina" sul silenzio o sul fruscio (imparate dai sottotitoli dei video): provato il

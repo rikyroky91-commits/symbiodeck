@@ -45,3 +45,32 @@ def frase(sistema, utente, max_token=80, attesa=15, una_riga=True):
     if not una_riga:
         return testo or None
     return testo.splitlines()[0].strip() if testo else None
+
+
+def vede(attesa=1.5):
+    """True se llama-server è acceso con un modello che vede le immagini (avviato con --mmproj): GET /props."""
+    try:
+        with urllib.request.urlopen(INDIRIZZO + "/props", timeout=attesa) as r:
+            d = json.loads(r.read())
+    except (OSError, ValueError):
+        return False
+    return bool((d.get("modalities") or {}).get("vision"))
+
+
+def descrivi(jpeg, domanda="Descrivi in due frasi brevi, in italiano, chi e cosa vedi in questa stanza.",
+             max_token=120, attesa=40):
+    """Modalità Ultron, "Jarvis, cosa vedi?": la foto al modello locale che vede (zero token Claude, niente esce
+    dal PC). None se non va."""
+    import base64
+    contenuto = [{"type": "text", "text": domanda},
+                 {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}]
+    corpo = {"model": "worker", "max_tokens": max_token, "temperature": 0.3,
+             "messages": [{"role": "user", "content": contenuto}]}
+    r = urllib.request.Request(INDIRIZZO + "/v1/chat/completions", data=json.dumps(corpo).encode("utf-8"),
+                               headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r, timeout=attesa) as risposta:
+            testo = json.loads(risposta.read())["choices"][0]["message"]["content"]
+    except (OSError, ValueError, KeyError, IndexError):
+        return None
+    return (testo or "").strip() or None

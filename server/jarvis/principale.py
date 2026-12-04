@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, bacchetta, casa_voce, llm_locale, memoria, tastiera, visore
+from . import annulla, audio, bacchetta, casa_voce, llm_locale, memoria, tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, Emergenza, SintesiLocale
 from .esecutore import trova_claude
@@ -105,6 +105,14 @@ PREDEFINITE = {
     # Alexa collegata al pannello (server/casa.py, dal 2026-11-29)
     "chiedi_ad_alexa": True,       # meteo, notizie, traffico, calendario e musica: risponde Alexa(+) dall'Echo, 0 token
     "pausa_echo": True,            # mentre parli a Jarvis la musica degli Echo va in pausa, poi riparte
+    # modalità Ultron (jarvis/ultron.py, dal 2026-12-04): accesa e spenta a voce, lo stato lo tiene il pannello
+    "ultron_sguardo": True,        # guardi il tablet e parli: ascolta senza "Hey Jarvis"
+    "ultron_fronte": 0.6,          # quanto dritto devi guardare il tablet (0,3 basta girarsi un po', 0,9 dritto)
+    "ultron_vuota_min": 10,        # minuti di stanza vuota dopo cui spegne gli schermi (0 = mai)
+    "ultron_schermi": True,
+    "ultron_echo": True,           # gli allarmi (antifumo) anche come annuncio su tutti gli Echo
+    "ultron_sentinella": True,     # tutti i telefoni fuori casa da 20 minuti e stanza vuota: accende la sentinella
+    "ultron_telefoni": [],         # [{"nome": "Marco", "ip": "192.168.1.50", "mac": "aa:bb:cc:dd:ee:ff"}]
 }
 SCELTE = {
     "modello_voce": ["opus", "sonnet", "haiku"], "modello_compiti": ["opus", "sonnet", "haiku"],
@@ -270,6 +278,8 @@ def salva_impostazioni(imp):
 
 
 class Jarvis:
+    ultron_attiva = False          # modalità Ultron (vedi __init__); qui anche per chi crea Jarvis a pezzi (i test)
+
     def __init__(self):
         DATI.mkdir(exist_ok=True)
         self.imp = carica_impostazioni()
@@ -296,7 +306,7 @@ class Jarvis:
                                attiva=lambda: bool(self.imp.get("memoria", True)))
         memoria.ATTUALE = self.memoria      # i prompt di voce, esecutore e cervello locale la includono
         self.permessi = Permessi(DATI / "permessi.json", log)
-        self.promemoria = Promemoria(DATI / "promemoria.json", di=lambda t: self.di_subito(t), log=log,
+        self.promemoria = Promemoria(DATI / "promemoria.json", di=lambda t: self.di_quando_ci_sei(t), log=log,
                                      evento=lambda **d: self.evento(**d))
         self.voce_pronta = {}      # (testo, voce, velocita, tono, online) -> pcm, per le frasi brevi
         self.caldo = {"cpu": 0, "gpu": 0, "avvisato": 0.0}
@@ -337,6 +347,14 @@ class Jarvis:
         self.inizio_turno = 0.0             # quando è partita l'ultima richiesta a Claude
         self.solo_remoto = False            # richiesta da telefono/orologio: a casa non si parla
         self.utente_parla = False           # il microfono sta raccogliendo una frase (per unire le esitazioni)
+        # modalità Ultron (jarvis/ultron.py): tutti i sensi accesi, stato in memoria, regole locali
+        self.ultron_attiva = False
+        self.stanza = ultron.Stanza(fronte=self.imp["ultron_fronte"])
+        self.orecchio = ultron.Orecchio(ultron.Udito(), self._ultron_suoni, log)
+        self.telefoni = ultron.Telefoni(self.imp["ultron_telefoni"])
+        self.trattenuti = []                # frasi tenute da parte mentre la stanza è vuota (promemoria, annunci)
+        self.schermi_spenti = False
+        self.sentinella_ultron = False      # la sentinella l'ha accesa Ultron (tutti fuori): la spegne lui al ritorno
 
     # ------------------------------------------------------------ eventi per il pannello
     def evento(self, **d):
@@ -365,6 +383,7 @@ class Jarvis:
                 "visore": self.visori > 0,
                 "gioco": self.in_gioco,
                 "allarme": getattr(self, "allarme", None) or {"attiva": False, "armata": False},
+                "ultron": {"attiva": bool(getattr(self, "ultron_attiva", False))},
                 "eco": self.uscita.aec.stato() if self.uscita.aec is not None else None}
 
     def impostazioni_pubbliche(self):
@@ -387,6 +406,10 @@ class Jarvis:
         self.imp["pausa"] = max(0.6, min(4.0, float(self.imp["pausa"])))
         self.imp["pausa_rapida"] = max(0.5, min(self.imp["pausa"], float(self.imp["pausa_rapida"])))
         self.imp["rinfresca_voce"] = max(0, min(240, int(self.imp["rinfresca_voce"])))
+        self.imp["ultron_fronte"] = max(0.3, min(0.95, float(self.imp["ultron_fronte"])))
+        self.imp["ultron_vuota_min"] = max(0, min(240, int(self.imp["ultron_vuota_min"])))
+        if not all(isinstance(e, dict) and e.get("ip") for e in self.imp["ultron_telefoni"]):
+            raise ValueError("ultron_telefoni: un elenco di {nome, ip, mac}")
         salva_impostazioni(self.imp)
         self._applica()
         self.evento(impostazioni=self.impostazioni_pubbliche())
@@ -411,6 +434,9 @@ class Jarvis:
         self._dispositivi_pc()
         self._aec()
         self._aggiorna_microfono()
+        if hasattr(self, "stanza"):
+            self.stanza.soglia_fronte = self.imp["ultron_fronte"]
+            self.telefoni.imposta(self.imp["ultron_telefoni"])
 
     def _aec(self):
         voluta = bool(self.imp.get("aec_pc"))
@@ -507,6 +533,146 @@ class Jarvis:
         else:
             self.di("Gesti attivi: tieni fermo un gesto davanti al tablet per un attimo, oppure passa la mano di lato.")
         self._torna_libero()
+
+    # ------------------------------------------------------------ modalità Ultron (jarvis/ultron.py)
+    def comanda_ultron(self, attiva):
+        """"Jarvis, attiva modalità Ultron": il pannello accende la telecamera del tablet per Ultron, qui l'udito."""
+        r = api_pannello("/api/ultron", {"attiva": attiva})
+        if r is None:
+            self.di("Il pannello sul PC non risponde: la modalità Ultron non riesco a comandarla.")
+            self._torna_libero()
+            return
+        self.imposta_ultron(bool(r.get("attiva")))
+        if not attiva:
+            self.di("Modalità Ultron spenta.")
+        else:
+            frase = "Modalità Ultron attiva. Vedo e sento quello che succede qui intorno, e niente esce da questo PC."
+            if not r.get("tablet_collegato"):
+                frase += " Però il tablet non è collegato: per ora non vedo niente."
+            elif r.get("sentinella"):
+                frase += " La sentinella è accesa: la telecamera la uso quando la spegni."
+            if self.visore_immersivo:
+                frase += " Finché hai il visore il microfono del tablet resta spento."
+            if r.get("errore"):
+                frase += " Attenzione: la vista ha un problema, guarda le impostazioni dei gesti."
+            self.di(frase)
+        self._torna_libero()
+
+    def imposta_ultron(self, attiva):
+        """Ultron accesa o spenta (lo dice il pannello, che tiene lo stato): udito, sfera e regole."""
+        attiva = bool(attiva)
+        if attiva == self.ultron_attiva:
+            return {"ok": True}
+        self.ultron_attiva = attiva
+        log("ultron:", "accesa" if attiva else "spenta")
+        if attiva:
+            self.stanza = ultron.Stanza(fronte=self.imp["ultron_fronte"])
+        else:
+            self.orecchio.ferma()
+            trattenuti, self.trattenuti = self.trattenuti, []
+            if trattenuti:                  # niente frasi perse: quelle tenute da parte si dicono adesso
+                self.di_subito(" ".join(trattenuti))
+        self.evento(ultron={"attiva": attiva})
+        return {"ok": True}
+
+    def ultron_vista(self, d):
+        """Il riassunto di quello che vede la telecamera del tablet (dal pannello, quando cambia o ogni 2 s)."""
+        if self.ultron_attiva:
+            self.stanza.vista(d)
+        return {"ok": True}
+
+    def _sguardo_vale(self):
+        return (self.ultron_attiva and self.imp.get("ultron_sguardo", True) and not self.uscita.parla
+                and not self.conferma and self.stanza.guarda_ora())
+
+    def _ultron_suoni(self, classi):
+        """Dall'udito (thread a parte): le classi di YAMNet di un pezzo d'audio. Un suono importante = avviso."""
+        if not self.ultron_attiva:
+            return
+        for chiave in self.stanza.suoni(classi):
+            frase = ultron.SUONI[chiave]["frase"]
+            log("ultron: sentito", chiave, classi[:3])
+            self.evento(avviso="👁 Ultron: " + frase, ultron_suono=chiave)
+            modo = ultron.avviso_a_voce(chiave, self.in_gioco, self.visore_immersivo)
+            if modo:
+                self.di_subito(frase)
+            if modo == "urgente" and self.imp.get("ultron_echo", True) and casa_voce.pronta(token_pannello()[0]):
+                threading.Thread(target=self.alexa_locale, args=("annuncio", {"testo": frase, "echo": "tutti"}, False),
+                                 daemon=True).start()
+
+    def di_quando_ci_sei(self, testo):
+        """Promemoria e annunci: con Ultron e la stanza vuota si tengono da parte e si dicono quando torni."""
+        if self.ultron_attiva and not self.visore_immersivo and not self.stanza.presente():
+            log("ultron: stanza vuota, lo dico quando torni:", testo)
+            self.trattenuti = (self.trattenuti + [testo])[-10:]
+            self.evento(avviso="👁 Ultron: lo dico quando torni: " + testo[:120])
+            return
+        self.di_subito(testo)
+
+    def vedi(self):
+        """"Jarvis, cosa vedi?": il modello locale che vede (se llama-server lo ha), se no la Stanza. Zero token."""
+        descrizione = None
+        if not self.in_gioco and llm_locale.vede():
+            jpeg = fotogramma_ultron()
+            if jpeg:
+                descrizione = llm_locale.descrivi(jpeg)
+        resto = self.stanza.riassunto(telefoni=self.telefoni.frase(), gioco=self.in_gioco, vista=not descrizione)
+        self.di(((descrizione + " ") if descrizione else "") + resto)
+        self._torna_libero()
+
+    def ambiente(self):
+        """Lo strumento `ambiente` di Claude (visore_mcp.py): quello che Ultron sa adesso, in poche righe."""
+        if not self.ultron_attiva:
+            return "Modalità Ultron spenta: non so cosa c'è intorno. L'utente la accende dicendo 'attiva modalità Ultron'."
+        return self.stanza.riassunto(telefoni=self.telefoni.frase(), gioco=self.in_gioco)
+
+    def ciclo_ultron(self):
+        """Ogni 5 s, solo con Ultron: tastiera e mouse, frasi tenute da parte, schermi, telefoni e sentinella."""
+        ultimi_telefoni = 0.0
+        while True:
+            time.sleep(5)
+            if self.ultron_attiva:
+                ultimi_telefoni = self.passo_ultron(time.time(), ultimi_telefoni)
+
+    def passo_ultron(self, ora, ultimi_telefoni=0.0, inattivo=None):
+        self.stanza.inattivita(ultron.secondi_inattivo() if inattivo is None else inattivo, ora)
+        if self.visore_immersivo:
+            self.stanza.qualcuno(ora, "col visore")
+        presente = self.stanza.presente(ora)
+        if presente and self.trattenuti:
+            trattenuti, self.trattenuti = self.trattenuti, []
+            self.di_subito("Mentre non c'eri: " + " ".join(trattenuti))
+        if presente:
+            self.schermi_spenti = False
+        vuota = self.imp.get("ultron_vuota_min", 10)
+        if (vuota and self.imp.get("ultron_schermi", True) and not self.schermi_spenti and not self.in_gioco
+                and self.stanza.vuota_da(ora) >= vuota * 60 and not schermo_intero()):
+            self.schermi_spenti = True
+            if ultron.spegni_schermi():
+                log("ultron: stanza vuota da", vuota, "minuti, schermi spenti")
+                self.stanza.evento("schermi", "schermi spenti perché la stanza era vuota", ora)
+        if self.telefoni.elenco and ora - ultimi_telefoni >= 60:
+            ultimi_telefoni = ora
+            self._ultron_telefoni(ora)
+        return ultimi_telefoni
+
+    def _ultron_telefoni(self, ora):
+        cambi = self.telefoni.controlla()
+        for nome, cosa in cambi:
+            log("ultron: telefono", nome, cosa)
+            self.stanza.evento("telefono", f"{nome} {'in casa' if cosa == 'arrivato' else 'fuori casa'}", ora)
+        sentinella = bool((getattr(self, "allarme", None) or {}).get("attiva"))
+        if any(c == "arrivato" for _n, c in cambi) and self.sentinella_ultron:
+            self.sentinella_ultron = False
+            if sentinella and api_pannello("/api/sentinella/comando", {"attiva": False, "da": "ultron"}):
+                self.di_subito("Bentornati. Ho spento la sentinella che avevo acceso quando siete usciti.")
+        elif (self.imp.get("ultron_sentinella", True) and not sentinella and self.telefoni.tutti_fuori()
+              and self.stanza.vuota_da(ora) >= 600):
+            r = api_pannello("/api/sentinella/comando", {"attiva": True, "da": "ultron"})
+            if r and r.get("tablet_collegato"):
+                self.sentinella_ultron = True
+                log("ultron: tutti fuori casa, sentinella accesa")
+                self.stanza.evento("sentinella", "tutti fuori casa: sentinella accesa", ora)
 
     def rapporto(self):
         """Rapporto di stato alla Iron Man (gesto 🤟 o "Jarvis, rapporto"): CPU, GPU, memoria e FPS dai dati che il
@@ -724,6 +890,9 @@ class Jarvis:
         # riprendi a parlare si butta. A fine frase il testo è già pronto (o quasi), e una domanda completa si chiude
         # prima (pausa_rapida). Solo calcolo sul PC, nessun token
         anticipo = None
+        # Ultron: mi guardi e parli -> ascolto senza parola chiave. sguardo_da = quando è partita la frase; alla fine
+        # vale solo se l'hai guardato per almeno metà del tempo (se no si butta, senza Whisper né Claude)
+        sguardo_da, voce_sguardo = None, 0
         while True:
             try:
                 blocco = self.blocchi.get(timeout=1)
@@ -744,6 +913,8 @@ class Jarvis:
                         inizio_ascolto = ora
                     verifica = None
             rms = float(np.sqrt(np.mean((blocco.astype(np.float32) / 32768) ** 2)))
+            if self.ultron_attiva:           # l'udito di Ultron: pezzi da ~1 s a YAMNet, in un altro thread
+                self.orecchio.blocco(blocco, rms, self.uscita.parla or self.stato == "parlo")
             self.livello = max(rms * 6, self.livello * 0.6)
             if ora - ultimo_livello > 0.1:
                 ultimo_livello = ora
@@ -772,6 +943,7 @@ class Jarvis:
                                          daemon=True).start()
                     continue
                 verifica = None              # detta bene: la verifica in corso non serve più
+                sguardo_da = None
                 self._attivato()
                 frase, parlato, silenzio, inizio_ascolto = [], False, 0, ora
                 vad.reset_states()
@@ -808,6 +980,20 @@ class Jarvis:
                     log(f"eco della voce: {interruzione.eco:.3f} (microfono/uscita; con cancellazione efficace < 0,15)")
             interruzione.azzera()
             interruzione_pulita.azzera()
+            # Ultron: a riposo, mentre lo guardi, il rilevatore di voce gira; due blocchi di voce di fila = ascolta
+            if self.stato == "riposo" and verifica is None and self._sguardo_vale():
+                voce_sguardo = voce_sguardo + 1 if vad.predict(blocco, frame_size=640) > 0.5 else 0
+                if voce_sguardo >= 2:
+                    voce_sguardo = 0
+                    log("ultron: mi guardi e parli: ascolto senza parola chiave")
+                    self._attivato(suono=False)          # il suono coprirebbe le tue parole
+                    frase, parlato, silenzio, inizio_ascolto = prima[-6:], True, 0, ora
+                    sguardo_da = ora - 0.5
+                    self.utente_parla = True
+                    anticipo = None
+                    continue
+            else:
+                voce_sguardo = 0
             ascolta = ("ascolto", "seguito", "conferma") + (("penso", "lavoro") if self.conversazione else ())
             # il tempo per rispondere si conta da quando Jarvis ha FINITO di parlare (prima contava da quando
             # cominciava: dopo una risposta lunga il seguito era già scaduto e serviva di nuovo "Hey Jarvis";
@@ -844,6 +1030,7 @@ class Jarvis:
                 seguito = max(self.imp["seguito"], ATTESA_DOMANDA) if self.domanda else self.imp["seguito"]
                 attesa = {"ascolto": 6, "conferma": 10}.get(self.stato, seguito)
                 if ora - inizio_ascolto > attesa:
+                    sguardo_da = None
                     if self.stato == "conferma":
                         self._risposta_conferma(None)
                     else:
@@ -862,6 +1049,17 @@ class Jarvis:
                 frase, parlato, silenzio, inizio_ascolto = [], False, 0, 0
                 self.utente_parla = False
                 vad.reset_states()
+                tipo_voce = "voce"
+                if sguardo_da is not None:
+                    quota = self.stanza.sguardo_tra(sguardo_da, ora)
+                    sguardo_da = None
+                    if quota < 0.5:          # parlavi con qualcun altro, girato: non era per Jarvis
+                        log(f"ultron: frase scartata, guardavi il tablet solo il {quota:.0%} del tempo")
+                        self.conversazione = False
+                        self.imposta_stato("riposo")
+                        anticipo = None
+                        continue
+                    tipo_voce = "voce_sguardo"
                 self.domanda = False         # hai risposto: la prossima risposta di Jarvis decide di nuovo
                 if self.stato == "conferma":
                     threading.Thread(target=self._capisci_conferma, args=(pcm,), daemon=True).start()
@@ -869,7 +1067,7 @@ class Jarvis:
                     if self.stato not in ("lavoro",):
                         self.imposta_stato("penso")
                     self._suona("capito")
-                    self.richieste.put(("voce", (pcm, anticipo)) if anticipo is not None else ("voce", pcm))
+                    self.richieste.put((tipo_voce, (pcm, anticipo)) if anticipo is not None else (tipo_voce, pcm))
                 anticipo = None
 
     def _anticipa(self, pcm, anticipo):
@@ -990,11 +1188,17 @@ class Jarvis:
         while True:
             tipo, dato = self.richieste.get()
             try:
-                if tipo == "voce":
+                if tipo in ("voce", "voce_sguardo"):
                     t0 = time.time()
                     testo = self._trascrivi_frase(dato)
                     log("capito", f"({time.time() - t0:.1f}s{', anticipato' if isinstance(dato, tuple) else ''}):",
                         testo)
+                    if tipo == "voce_sguardo" and not frase_per_jarvis(testo):
+                        log("ultron: senza parola chiave e troppo corta o vuota, lascio stare:", repr(testo))
+                        if not self.claude.occupato and not self.claude.lavora_in_sottofondo():
+                            self.conversazione = False
+                            self.imposta_stato("riposo")
+                        continue
                     testo = self._unisci_seguito(testo)
                     if not testo:
                         if not self.claude.occupato and not self.claude.lavora_in_sottofondo():
@@ -1042,7 +1246,10 @@ class Jarvis:
                 self.ultima_attivita = time.time()
                 self.fine_parlato = time.time()
                 self.inizio_turno = time.time()
-                self._chiedi(testo, dato[1] if tipo == "bacchetta" else self.bacchetta.prendi())
+                # Ultron: quello che è successo intorno da prima (di solito niente: 0 token in più)
+                nota = self.stanza.nota_per_claude() if self.ultron_attiva else ""
+                self._chiedi(testo + ("\n" + nota if nota else ""),
+                             dato[1] if tipo == "bacchetta" else self.bacchetta.prendi())
             except Exception as e:
                 log("errore richiesta:", traceback.format_exc())
                 self.imposta_stato("riposo")
@@ -1113,6 +1320,12 @@ class Jarvis:
             return True
         if _RAPPORTO.match(t):
             threading.Thread(target=self.rapporto, daemon=True).start()
+            return True
+        if ultron.ULTRON_NO.match(t) or ultron.ULTRON_SI.match(t):
+            threading.Thread(target=self.comanda_ultron, args=(not ultron.ULTRON_NO.match(t),), daemon=True).start()
+            return True
+        if getattr(self, "ultron_attiva", False) and ultron.VEDI.match(t):
+            threading.Thread(target=self.vedi, daemon=True).start()
             return True
         # luci e TV di casa: dritte ad Alexa, senza nessun modello (anche in modalità privata: la frase va solo ad
         # Amazon, come se l'avessi detta all'Echo)
@@ -1940,6 +2153,7 @@ class Jarvis:
                 "emergenza": self.emergenza.attiva, "privata": bool(self.imp.get("privata")),
                 "gioco": self.in_gioco, "azione": self.ultima_azione,
                 "allarme": getattr(self, "allarme", None) or {"attiva": False, "armata": False},
+                "ultron": bool(getattr(self, "ultron_attiva", False)),
                 "promemoria": self.promemoria.elenco()[:5],
                 "pc": pc, "rapporto": frase_rapporto(pc),
                 "conferma": conferma_remota(self.conferma)}
@@ -1958,7 +2172,7 @@ class Jarvis:
     def avvia(self):
         self._applica()
         for nome in ("ciclo_ascolto", "ciclo_richieste", "ciclo_voce", "ciclo_aggiornamenti", "ciclo_consegna",
-                     "ciclo_gpu", "ciclo_emergenza", "ciclo_temperature"):
+                     "ciclo_gpu", "ciclo_emergenza", "ciclo_temperature", "ciclo_ultron"):
             threading.Thread(target=self._protetto, args=(getattr(self, nome),), daemon=True, name=nome).start()
         threading.Thread(target=self._protetto, args=(self.promemoria.ciclo,), daemon=True, name="promemoria").start()
         threading.Thread(target=self.prepara_frasi, daemon=True, name="frasi-pronte").start()
@@ -1966,10 +2180,13 @@ class Jarvis:
         threading.Thread(target=self._chiedi_stato_sentinella, daemon=True, name="stato-sentinella").start()
 
     def _chiedi_stato_sentinella(self):
-        """All'avvio di Jarvis la sentinella può essere già attiva: lo stato lo sa il pannello."""
+        """All'avvio di Jarvis la sentinella (e Ultron) può essere già attiva: lo stato lo sa il pannello."""
         time.sleep(3)
         t = (stato_sentinella() or {}).get("tablet") or {}
         self.stato_sentinella({"attiva": t.get("attiva"), "armata": t.get("armata")})
+        u = leggi_pannello("/api/ultron")
+        if u:
+            self.imposta_ultron(bool(u.get("attiva")))
 
     def _protetto(self, f):
         while True:
@@ -2065,6 +2282,45 @@ def api_pannello(percorso, corpo):
             return json.loads(risposta.read())
     except (OSError, ValueError):
         return None
+
+
+def leggi_pannello(percorso):
+    """GET al pannello sul PC con la chiave del tablet: il JSON, o None."""
+    import urllib.request
+    tablet, _pc = token_pannello()
+    try:
+        r = urllib.request.Request("http://127.0.0.1:47800" + percorso, headers={"X-Token": tablet})
+        with urllib.request.urlopen(r, timeout=5) as risposta:
+            return json.loads(risposta.read())
+    except (OSError, ValueError):
+        return None
+
+
+def fotogramma_ultron():
+    """L'ultimo fotogramma della telecamera del tablet (Ultron), dritto e ridotto, o None. Resta sul PC."""
+    import io
+    import urllib.request
+    tablet, _pc = token_pannello()
+    try:
+        r = urllib.request.Request("http://127.0.0.1:47800/api/ultron/fotogramma", headers={"X-Token": tablet})
+        with urllib.request.urlopen(r, timeout=5) as risposta:
+            jpeg, giro = risposta.read(), int(risposta.headers.get("X-Rotazione") or 0)
+        if giro % 360:
+            from PIL import Image
+            im = Image.open(io.BytesIO(jpeg)).rotate(-giro, expand=True)
+            out = io.BytesIO()
+            im.convert("RGB").save(out, "JPEG", quality=85)
+            jpeg = out.getvalue()
+        return _riduci_foto(jpeg, 768)
+    except (OSError, ValueError, ImportError):
+        return None
+
+
+def frase_per_jarvis(testo):
+    """Una frase detta guardando il tablet, senza "Hey Jarvis": vale se ha almeno due parole vere (non un "ok",
+    non un'invenzione di Whisper sul rumore)."""
+    t = " ".join(str(testo or "").lower().split()).strip(" .,!?")
+    return bool(t) and not ALLUCINAZIONI.match(t) and len(re.findall(r"\w+", t)) >= 2
 
 
 def stato_sentinella():
@@ -2399,6 +2655,12 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, j.sentinella_evento(d))
             if u.path == "/jarvis/sentinella/stato":
                 return self.manda(200, j.stato_sentinella(d))
+            if u.path == "/jarvis/ultron/stato":       # dal pannello: Ultron accesa o spenta
+                return self.manda(200, j.imposta_ultron(bool(d.get("attiva"))))
+            if u.path == "/jarvis/ultron/vista":       # dal pannello: quello che vede la telecamera, in breve
+                return self.manda(200, j.ultron_vista(d))
+            if u.path == "/jarvis/interno/ambiente":   # strumento ambiente() di Claude
+                return self.manda(200, {"messaggio": j.ambiente()})
             if u.path == "/jarvis/file/apri":
                 try:
                     visore.apri_sul_pc(str(d.get("percorso", "")))
@@ -2417,7 +2679,7 @@ class Gestore(BaseHTTPRequestHandler):
                 if not testo:
                     raise ValueError("testo vuoto")
                 log("annuncio da un'altra sessione:", testo)
-                j.di_subito(testo)
+                j.di_quando_ci_sei(testo)
                 return self.manda(200, {"ok": True})
             if u.path == "/jarvis/domanda":
                 domanda = str(d.get("domanda", "")).strip()[:300]

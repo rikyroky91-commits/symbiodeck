@@ -7,9 +7,15 @@ opencv-python-headless. Le librerie stanno in server\gesti-librerie:
     $env:PIP_USER=0; python -m pip install --upgrade --target server\gesti-librerie -r requirements-gesti.txt
 
 Il modello (gesture_recognizer.task, ~8 MB) si scarica la prima volta nella stessa cartella; ci si può anche mettere
-a mano. Protocollo (gesti.Riconoscitore): su stdin [4 byte lunghezza][2 byte rotazione][1 byte 0][JPEG], su stdout
-una riga JSON per fotogramma: {"mani": [{"gesto": "Open_Palm", "p": 0.91, "x": 0.42, "y": 0.37}], "ms": 14}.
+a mano. Protocollo (gesti.Riconoscitore): su stdin [4 byte lunghezza][2 byte rotazione][1 byte richieste][JPEG], su
+stdout una riga JSON per fotogramma: {"mani": [{"gesto": "Open_Palm", "p": 0.91, "x": 0.42, "y": 0.37}], "ms": 14}.
 La prima riga è {"pronto": true} oppure {"errore": "..."}. Le immagini restano in memoria: niente su disco.
+
+Modalità Ultron (dal 2026-12-04): il byte delle richieste chiede anche i volti (bit 1: BlazeFace, ~2 ms) e chi c'è
+(bit 2: EfficientDet-Lite0, persone e animali, ~20-40 ms, al massimo ogni 2 s). Risposta in più:
+{"volti": [{"x", "y", "w", "fronte"}], "oggetti": [{"nome": "person", "p": 0.8}]}; "fronte" va da 0 (di profilo) a 1
+(guarda dritto il tablet). I due modelli si scaricano al primo uso; se non vanno i gesti funzionano lo stesso
+("errore_scena" nella risposta).
 """
 import json
 import struct
@@ -26,6 +32,17 @@ SORGENTI = [
     "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/latest/"
     "gesture_recognizer.task",
 ]
+VOLTI = LIBRERIE / "blaze_face_short_range.tflite"
+OGGETTI = LIBRERIE / "efficientdet_lite0.tflite"
+SORGENTI_SCENA = {
+    VOLTI: ["https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/"
+            "blaze_face_short_range.tflite"],
+    OGGETTI: ["https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/latest/"
+              "efficientdet_lite0.tflite"],
+}
+CHIEDI_VOLTI, CHIEDI_OGGETTI = 1, 2
+# chi conta nella stanza (classi COCO di EfficientDet): il resto (tazze, sedie...) non serve e non si manda
+CHI = ["person", "cat", "dog", "bird"]
 PALMO = (0, 5, 9, 13, 17)   # polso e basi delle dita: il centro della mano, stabile anche quando chiudi le dita
 # punti di MediaPipe per ogni dito (esclusi i pollici): (seconda falange, punta)
 DITA = ((6, 8), (10, 12), (14, 16), (18, 20))
@@ -45,13 +62,13 @@ def dita_alzate(punti):
     return dita, _d(punti[4], punti[8]) < 0.3 * palmo
 
 
-def scarica_modello():
-    if MODELLO.exists() and zipfile.is_zipfile(MODELLO):
+def scarica_modello(modello=MODELLO, sorgenti=SORGENTI, minimo=1_000_000, zip_=True):
+    if modello.exists() and (zipfile.is_zipfile(modello) if zip_ else modello.stat().st_size >= minimo):
         return
     LIBRERIE.mkdir(parents=True, exist_ok=True)
-    tmp = MODELLO.with_suffix(".tmp")
+    tmp = modello.with_suffix(".tmp")
     ultimo = None
-    for url in SORGENTI:
+    for url in sorgenti:
         try:
             with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as f:
                 while True:
@@ -59,14 +76,14 @@ def scarica_modello():
                     if not pezzo:
                         break
                     f.write(pezzo)
-            if zipfile.is_zipfile(tmp) and tmp.stat().st_size > 1_000_000:
-                tmp.replace(MODELLO)
+            if (zipfile.is_zipfile(tmp) or not zip_) and tmp.stat().st_size > minimo:
+                tmp.replace(modello)
                 return
             ultimo = f"{url}: file non valido"
         except OSError as e:
             ultimo = f"{url}: {e}"
     tmp.unlink(missing_ok=True)
-    raise RuntimeError(f"modello non scaricato: mettilo a mano in {MODELLO} ({ultimo})")
+    raise RuntimeError(f"modello non scaricato: mettilo a mano in {modello} ({ultimo})")
 
 
 def immagine(cv2, np, jpeg, rotazione):
@@ -94,6 +111,69 @@ def mani_da(r):
                      # grandezza della mano (polso -> base del medio): cresce se la spingi verso il tablet
                      "s": round(_d(punti[0], punti[9]), 4)})
     return mani
+
+
+def fronte(punti):
+    """Quanto un volto guarda dritto la telecamera, dai punti di BlazeFace (0 occhio destro, 1 sinistro, 2 naso):
+    col viso girato il naso si avvicina a uno dei due occhi. 1 = dritto, 0 = di profilo."""
+    if len(punti) < 3:
+        return 0.0
+    a, b = abs(punti[2].x - punti[0].x), abs(punti[1].x - punti[2].x)
+    return round(min(a, b) / max(a, b, 1e-6), 3)
+
+
+def volti_da(r, larghezza, altezza):
+    """DetectionResult di BlazeFace -> [{"x", "y", "w", "fronte"}]: centro e larghezza in 0..1."""
+    volti = []
+    for d in r.detections:
+        bb = d.bounding_box
+        volti.append({"x": round((bb.origin_x + bb.width / 2) / larghezza, 3),
+                      "y": round((bb.origin_y + bb.height / 2) / max(altezza, 1), 3),
+                      "w": round(bb.width / larghezza, 3), "fronte": fronte(d.keypoints or [])})
+    return volti
+
+
+def oggetti_da(r):
+    return [{"nome": d.categories[0].category_name, "p": round(float(d.categories[0].score), 2)}
+            for d in r.detections if d.categories]
+
+
+class Scena:
+    """Volti e chi c'è (Ultron): i modelli si caricano solo la prima volta che servono."""
+
+    def __init__(self, mp):
+        self.mp = mp
+        self.volti = self.oggetti = None
+        self.errore = ""
+
+    def _volti(self):
+        if self.volti is None:
+            scarica_modello(VOLTI, SORGENTI_SCENA[VOLTI], 100_000, zip_=False)
+            v = self.mp.tasks.vision
+            self.volti = v.FaceDetector.create_from_options(v.FaceDetectorOptions(
+                base_options=self.mp.tasks.BaseOptions(model_asset_path=str(VOLTI)), min_detection_confidence=0.5))
+        return self.volti
+
+    def _oggetti(self):
+        if self.oggetti is None:
+            scarica_modello(OGGETTI, SORGENTI_SCENA[OGGETTI], 1_000_000, zip_=False)
+            v = self.mp.tasks.vision
+            self.oggetti = v.ObjectDetector.create_from_options(v.ObjectDetectorOptions(
+                base_options=self.mp.tasks.BaseOptions(model_asset_path=str(OGGETTI)), max_results=6,
+                score_threshold=0.4, category_allowlist=CHI))
+        return self.oggetti
+
+    def guarda(self, immagine, larghezza, altezza, richieste):
+        fuori = {}
+        try:
+            if richieste & CHIEDI_VOLTI:
+                fuori["volti"] = volti_da(self._volti().detect(immagine), larghezza, altezza)
+            if richieste & CHIEDI_OGGETTI:
+                fuori["oggetti"] = oggetti_da(self._oggetti().detect(immagine))
+        except Exception as e:      # modello mancante o guasto: i gesti continuano
+            self.errore = f"{type(e).__name__}: {e}"[:200]
+            fuori["errore_scena"] = self.errore
+        return fuori
 
 
 def leggi(flusso, n):
@@ -134,12 +214,13 @@ def main():
         scrivi({"errore": f"{type(e).__name__}: {e}"[:300]})
         return
     scrivi({"pronto": True, "mediapipe": getattr(mp, "__version__", "?")})
+    scena = Scena(mp)
     ultimo_ms = 0
     while True:
         testa = leggi(entrata, 7)
         if testa is None:
             break
-        n, rotazione, _ = struct.unpack(">IHB", testa)
+        n, rotazione, richieste = struct.unpack(">IHB", testa)
         jpeg = leggi(entrata, n)
         if jpeg is None:
             break
@@ -148,8 +229,13 @@ def main():
             rgb = immagine(cv2, np, jpeg, rotazione)
             ms = max(ultimo_ms + 1, int(time.monotonic() * 1000))   # in modalità VIDEO deve sempre crescere
             ultimo_ms = ms
-            r = riconoscitore.recognize_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ms)
-            scrivi({"mani": mani_da(r), "ms": int((time.perf_counter() - inizio) * 1000)})
+            foto = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            r = riconoscitore.recognize_for_video(foto, ms)
+            fuori = {"mani": mani_da(r)}
+            if richieste:
+                fuori.update(scena.guarda(foto, rgb.shape[1], rgb.shape[0], richieste))
+            fuori["ms"] = int((time.perf_counter() - inizio) * 1000)
+            scrivi(fuori)
         except Exception as e:
             scrivi({"mani": [], "errore": f"{type(e).__name__}: {e}"[:200]})
     try:

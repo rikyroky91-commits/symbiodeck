@@ -1238,6 +1238,101 @@ niente play/pausa, avanti e volume (non gli servono), sì a quattro gesti precis
   una routine). **Dal vero** (2026-11-30): MediaPipe 1.2.3 sul PC (~12 ms a fotogramma), app 1.14.0 sul tablet;
   ✋ Jarvis in ascolto e 👍 "ok" provati dall'utente; 👆/✊/👇 riconosciuti ma le luci non cambiavano (vedi routine).
 
+## Modalità Ultron (dal 2026-12-04, app 1.15.0)
+**"Jarvis, attiva modalità Ultron"** e Jarvis resta sempre consapevole di quello che ha intorno: microfono e
+telecamera del tablet sempre aperti. Richiesta dell'utente: il modo più efficiente, senza sprechi di token. Si spegne
+con "Jarvis, disattiva modalità Ultron". Sono comandi locali (`jarvis/ultron.py`, `ULTRON_SI`/`ULTRON_NO`): non passano da
+Claude e funzionano anche in modalità privata. Lo stato lo tiene il pannello (`config.json`, chiave `ultron`) e resta
+dopo un riavvio. Mentre è attiva la sfera di Jarvis, a riposo, è un **occhio rosso** che respira: così chi entra sa che
+Jarvis vede e sente.
+
+- **Come lavora: una cascata a eventi.** Ogni livello si sveglia solo quando quello sotto, più economico, ha visto
+  o sentito qualcosa. **Claude non riceve mai audio o video.**
+  1. *Tablet*: il confronto leggero del movimento dei gesti. In più manda un fotogramma ogni 5 s anche se niente si
+     muove (chi sta fermo non si muove). Finché il PC vede un volto e nessuna mano gli risponde `ritmo_ms` (250): il
+     tablet continua a mandare, ma 4 fotogrammi al secondo invece di 10. Il tablet non analizza nient'altro.
+  2. *PC, sulla CPU, pochi millisecondi, nei processi di MediaPipe con le librerie dei gesti*:
+     - **vista** (`gesti_processo.py`): oltre alla mano, i volti (BlazeFace, ~2 ms) e verso dove guardano (`fronte`:
+       quanto il naso sta in mezzo agli occhi). Ogni 2 s anche persone e animali (EfficientDet-Lite0, ~20-40 ms);
+     - **udito** (`udito_processo.py`, avviato da Jarvis solo con Ultron): YAMNet sull'audio che arriva già per la
+       parola chiave, a pezzi da 0,96 s. Il silenzio e la voce di Jarvis non si analizzano. Riconosce **suoni, non
+       parole**: nessuna trascrizione continua;
+     - **sensi gratuiti**: da quanto non tocchi tastiera e mouse (`GetLastInputInfo`), telefoni di casa sul Wi-Fi,
+       gioco in corso, visore addosso.
+     Tutto finisce nella `Stanza`: uno stato in memoria, mai su disco. Al pannello arriva solo un riassunto
+     (`POST /jarvis/ultron/vista`: volti, `fronte`, persone, animali, mano) quando cambia o ogni 2 s. L'ultimo
+     fotogramma resta in memoria nel pannello solo mentre Ultron è attiva.
+  3. *Regole locali, zero modelli* (`principale.py`): sono descritte qui sotto.
+  4. *"Jarvis, cosa vedi?"* (anche "chi c'è", "cosa hai sentito"): risponde il modello locale che vede le immagini,
+     se llama-server ne ha uno (avviato con `--mmproj`, letto da `/props`: `llm_locale.vede`). Altrimenti risponde il
+     riassunto della Stanza, composto qui. Zero token in tutti e due i casi. "Cosa vedi in questo codice?" invece va
+     a Claude.
+  5. *Claude solo quando gli parli.* Riceve in fondo alla frase gli eventi successi intorno dall'ultima volta (di
+     solito nessuno, quindi 0 token in più): per esempio "(Modalità Ultron, successo intorno a te da prima: 22:41
+     hanno suonato il campanello.)". Ha anche lo strumento `ambiente` (`visore_mcp.py`) per chiedere il resto quando
+     la richiesta dipende da chi c'è.
+- **Guardi il tablet e parli: Jarvis ascolta senza "Hey Jarvis"** (`ultron_sguardo`, acceso di serie). Funziona così:
+  - a riposo, mentre l'ultimo fotogramma (di meno di 0,8 s) dice che guardi dritto il tablet (`ultron_fronte`, 0,6),
+    gira il rilevatore di voce;
+  - con due blocchi di voce di fila si accende senza suono (coprirebbe le tue parole) e tiene i 480 ms di prima;
+  - a fine frase la frase vale solo se hai guardato il tablet per almeno metà del tempo, e dopo Whisper solo se ha
+    almeno due parole vere (`frase_per_jarvis`). Altrimenti si butta, senza Claude: parlavi con qualcun altro.
+- **Suoni** (`SUONI` in `ultron.py`). Compaiono tutti sul pannello di Jarvis e nel visore. Alcuni anche a voce:
+  - allarme antifumo: a voce sempre, e annuncio su tutti gli Echo (`ultron_echo`);
+  - vetro rotto: a voce, ma non mentre giochi (nei giochi i vetri si rompono spesso);
+  - pianto, campanello, qualcuno che bussa: a voce solo se giochi o hai il visore, quando probabilmente sei in
+    cuffia (se no lo senti da te);
+  - telefono che squilla e cane: solo sul pannello.
+  Ogni suono va sentito una o due volte in ~3 s (dipende dal suono) e poi aspetta 1-5 minuti prima di riavvisare.
+- **Chi c'è**: c'è qualcuno se negli ultimi 3 minuti la telecamera ha visto una persona, un volto o una mano, se hai
+  toccato tastiera o mouse o se YAMNet ha sentito parlare. Col visore addosso ci sei sempre. Con la **stanza vuota**:
+  - i promemoria e gli annunci delle altre sessioni di Claude non si dicono a nessuno: si tengono da parte e, appena
+    torni, Jarvis dice "Mentre non c'eri: …";
+  - dopo `ultron_vuota_min` minuti (10; 0 = mai) spegne gli schermi, una volta sola, ma non in gioco e non con un
+    video a schermo intero.
+- **Telefoni sul Wi-Fi** (facoltativo): in `server/jarvis.json`, `"ultron_telefoni": [{"nome": "Marco", "ip":
+  "192.168.1.50", "mac": "aa:bb:cc:dd:ee:ff"}]`, con l'indirizzo fisso (prenotazione DHCP nel router) e, se vuoi, il
+  MAC (su iPhone, l'"indirizzo Wi-Fi privato" del Wi-Fi di casa, impostato su *Fisso*, non *A rotazione*). Ogni minuto
+  Jarvis toglie il telefono dalla tabella ARP, lo pinga e guarda se ha risposto: un iPhone che dorme non risponde al
+  ping ma all'ARP sì. Conta come "uscito" solo dopo 20 minuti che non si vede, perché un iPhone in standby sparisce per
+  minuti. Così:
+  - tutti fuori da 20 minuti e stanza vuota da 10: si accende la **sentinella** (`ultron_sentinella`);
+  - al primo telefono che torna, si spegne solo se l'aveva accesa Ultron ("Bentornati…").
+  Senza telefoni impostati questa parte non fa niente.
+- **Gesti**: con Ultron la telecamera resta accesa anche coi gesti spenti, ma i gesti **comandano qualcosa solo se
+  sono accesi**: un pugno appoggiato al mento non deve spegnere le luci.
+- **Con la sentinella o il visore**: la sentinella ha la precedenza sulla telecamera (Ultron è per quando sei in
+  casa, la sentinella per quando non ci sei); quando si spegne, Ultron riprende da sola. Col visore addosso il
+  microfono del tablet resta spento, come per Jarvis.
+- **Quanto costa**: 0 token a riposo, 0 per "cosa vedi?", qualche decina solo quando c'è un evento nuovo da passare a
+  Claude. Sul PC: un fotogramma ogni 5 s o 4 al secondo con te davanti (~3 ms l'uno, più ~30 ms ogni 2 s) e ~1 ms
+  di YAMNet al secondo. Sul tablet: come i gesti, più la codifica JPEG dei fotogrammi in più. Si scalda un po' più che
+  coi soli gesti, meno che con la sentinella (niente encoder video).
+- **Installazione**: niente di nuovo. Le librerie sono quelle dei gesti (`requirements-gesti.txt` in
+  `server\gesti-librerie`); i tre modelli (`blaze_face_short_range.tflite`, `efficientdet_lite0.tflite`,
+  `yamnet.tflite`, ~10 MB in tutto) si scaricano al primo uso dallo storage di MediaPipe, oppure si mettono a mano
+  nella stessa cartella. **Serve l'app del tablet 1.15.0** (fotogramma ogni 5 s e ritmo del volto); con la 1.14.0
+  Ultron funziona lo stesso, ma vede solo quando qualcosa si muove.
+- **API**: pannello `GET/POST /api/ultron` (`{"attiva"}`), `GET /api/ultron/fotogramma` (solo da questo PC);
+  Jarvis `POST /jarvis/ultron/stato`, `/jarvis/ultron/vista`, `/jarvis/interno/ambiente`; nel flusso del tablet
+  `sentinella.gesti` con `ultron` e `ogni_ms`; nella risposta a `/api/gesti/fotogramma` `ritmo_ms`.
+- **Provato**: `tests/test_jarvis_ultron.py` (20 test), senza tablet, modelli né Windows:
+  - comandi a voce, compresi quelli che non devono scattare;
+  - Stanza: sguardo, suoni con soglie e pause, presenza, nota per Claude, riassunto;
+  - telefoni con una prova finta;
+  - udito con un processo finto, pezzi da un secondo, silenzio e voce di Jarvis scartati;
+  - gesti con Ultron: richieste a MediaPipe, riassunti, ritmo, gesti che non comandano;
+  - ascolto senza parola chiave nel ciclo di ascolto vero con modelli finti: guardando sì, girato no, guardando
+    solo all'inizio no;
+  - regole ogni 5 s: schermi, promemoria tenuti, sentinella accesa e spenta, niente schermi spenti in gioco.
+  Nomi e metodi di MediaPipe controllati sulla 1.3.0. L'app 1.15.0 passa il controllo di sintassi di `javac`.
+- **Non provato**:
+  - i modelli veri (lo storage di MediaPipe non era raggiungibile da dove è stato scritto);
+  - la voce vera e il tablet vero;
+  - le soglie di `fronte` e dei suoni, che vanno regolate dal vero: il registro di Jarvis scrive `ultron: sentito …`
+    con i punteggi e `ultron: frase scartata, guardavi il tablet solo il …%`;
+  - l'APK 1.15.0 va ricostruito sul PC (`python android/costruisci.py`).
+
 ## Abbinamento automatico (APK generico, dal 2026-11-15)
 - `python android/costruisci.py --generico` crea in `android/build-generico/` un APK senza IP né chiave: è quello
   pubblicato nelle Release per chiunque. La build personale (`costruisci.py` senza opzioni) resta com'era.
