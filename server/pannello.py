@@ -1575,6 +1575,16 @@ class Gestore(BaseHTTPRequestHandler):
                                     "eventi": s.elenco(quanti)})
         if u.path == "/api/gesti":
             return self.manda(200, self.server.gesti.stato())
+        if u.path == "/api/ultron":
+            g = self.server.gesti
+            return self.manda(200, {"attiva": g.ultron(), "errore": g.errore, "installa": gesti_mano.INSTALLA,
+                                    "ultimo_fotogramma": g.stato()["ultimo_fotogramma"]})
+        if u.path == "/api/ultron/fotogramma" and ipaddress.ip_address(self.client_address[0]).is_loopback:
+            # "Jarvis, cosa vedi?" col modello locale: l'ultimo fotogramma in memoria, solo per Jarvis sul PC
+            f = self.server.gesti.ultimo_jpeg
+            if not f:
+                return self.manda(404, {"errore": "nessun fotogramma"})
+            return self.manda(200, f[0], "image/jpeg", {"X-Rotazione": str(int(f[1]) % 360)})
         if u.path == "/api/sentinella/file":
             f = self.server.sentinella.file((q.get("id") or [""])[0], (q.get("nome") or [""])[0])
             if not f:
@@ -1703,6 +1713,18 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, self.casa().scegli_dispositivo(dati.get("nome")))
             if u.path.startswith("/api/sentinella/"):
                 return self.api_sentinella(u.path, dati)
+            if u.path == "/api/ultron":   # da Jarvis ("attiva modalità Ultron") o dalle impostazioni
+                attiva = self.server.gesti.imposta_ultron(bool(dati.get("attiva")))
+                self.server.campionatore.sentinella_cambiata()   # al tablet subito: telecamera accesa o spenta
+                cfg = self.server.cfg
+                if cfg.get("jarvis") is not False:
+                    threading.Thread(target=a_jarvis, args=(cfg, "/jarvis/ultron/stato", {"attiva": attiva}, "ultron"),
+                                     daemon=True).start()
+                ora = time.time()
+                collegati = [ip for ip, t in self.server.tablet.items() if ora - t < 30]
+                return self.manda(200, {"attiva": attiva, "tablet_collegato": bool(collegati),
+                                        "sentinella": bool((self.server.sentinella.stato_tablet() or {}).get("attiva")),
+                                        "errore": self.server.gesti.errore})
             if u.path == "/api/gesti/impostazioni":   # dalle impostazioni o dal tablet
                 imp = self.server.gesti.cambia_impostazioni(dati)
                 self.server.campionatore.sentinella_cambiata()   # al tablet subito: telecamera accesa o spenta
@@ -2416,7 +2438,9 @@ def main():
     camp.sentinella = SENTINELLA
     srv_pronto = {}   # il server nasce dopo: l'azione di un gesto lo trova qui (Alexa sta in srv.casa)
     gesti = gesti_mano.Gesti(cfg, salva_config, log, avvisa=camp.gesto_visto, valida=valida_scorciatoia,
-                             esegui=lambda nome, azione: esegui_gesto(cfg, srv_pronto["srv"], nome, azione))
+                             esegui=lambda nome, azione: esegui_gesto(cfg, srv_pronto["srv"], nome, azione),
+                             manda_scena=lambda d: a_jarvis(cfg, "/jarvis/ultron/vista", d, chi="ultron")
+                             if cfg.get("jarvis") is not False else None)
     camp.gesti = gesti
     camp.portal = PortalBoost(cfg.get("portal_boost") or Path.home() / "Downloads" / "ps5-portal-relay")
     camp.start()

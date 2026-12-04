@@ -211,3 +211,7 @@
 #jarvis-linguetta.allarme { background: #ff2634; box-shadow: 0 0 18px 4px rgba(255, 38, 52, .7);
   animation: j-sirena 0.9s steps(2, jump-none) infinite; }
 @keyframes j-sirena { 0% { opacity: 1; } 100% { opacity: .25; } }
+
+/* modalità Ultron (dal 2026-12-04): occhio rosso fisso, così chi entra sa che Jarvis vede e sente */
+#jarvis.ultron { --j-colore: #ff4020; }
+#jarvis-linguetta.ultron { background: #ff4020; box-shadow: 0 0 14px 3px rgba(255, 64, 32, .6); }
