@@ -345,7 +345,7 @@ dettatura o tocco sul pannello) torna da solo al pannello principale.
   voci sintetiche, 2026-11-23). Se non scatta: pronuncia inglese, oppure "Sensibilità" più alta nel pannello.
 - **Parola chiave verificata** (2026-11-24 sera, richiesta dell'utente: "deve attivarsi solo quando lo dico io").
   Con la sensibilità a 0,40 il registro mostrava decine di attivazioni a vuoto mentre si parlava d'altro, tutte tra
-  0,40 e 0,51 ("Domani piove di sicuro", "Che bella giornata oggi"); quelle vere 0,93–0,97. Ora sotto `parola_sicura`
+  0,40 e 0,51 (frasi qualsiasi dette in casa); quelle vere 0,93–0,97. Ora sotto `parola_sicura`
   (0,9) Jarvis non si accende subito: Whisper trascrive gli ultimi 2 s **senza suggerimento** (quello normale contiene
   "Jarvis") e si accende solo se c'è il nome (`NOME` in `voce_claude.py`: "Jarvis", "giarvis", "GARVIS", "jervis"…).
   La verifica gira in un altro thread e quello che dici intanto si tiene: "Hey Jarvis apri Spotify" detto di fila
