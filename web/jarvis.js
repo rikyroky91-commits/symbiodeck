@@ -21,11 +21,13 @@
     impostaStato(stato);
   }
   // modalità Ultron (jarvis/ultron.py): a riposo la sfera è un occhio rosso fisso (vedo e sento)
-  var ultronOn = false;
+  var ultronOn = false, ultronInfo = null;
   function impostaUltron(u) {
+    var prima = ultronOn;
     ultronOn = !!(u && u.attiva);
     radice.classList.toggle("ultron", ultronOn);
     impostaStato(stato);
+    if (prima !== ultronOn && aperto) caricaUltron();
   }
   var corrente = null, confermaId = null, dispositivi = null, sottofondo = false, emergenza = false;
   var promemoria = [];
@@ -151,6 +153,7 @@
     if (d.stato) impostaStato(d.stato);
     if (d.allarme) impostaAllarme(d.allarme);
     if (d.ultron) impostaUltron(d.ultron);
+    if (d.ultron_suono && aperto) caricaUltron();      // un suono nuovo: la lista degli eventi si aggiorna
     if (d.livello !== undefined) livello = d.livello;
     if (d.utente || d.jarvis_pezzo || d.jarvis || d.azione || d.conferma) attivita();
     if (d.utente) { chiudiCorrente(); messaggio("utente", d.utente); }
@@ -328,7 +331,7 @@
       Array.prototype.forEach.call(radice.querySelectorAll(".j-pagina"), function (p) {
         p.classList.toggle("attiva", p.id === b.getAttribute("data-pagina"));
       });
-      if (b.getAttribute("data-pagina") === "j-p-imp") caricaDispositivi();
+      if (b.getAttribute("data-pagina") === "j-p-imp") { caricaDispositivi(); caricaUltron(); }
     };
   });
 
@@ -339,6 +342,45 @@
     disegnaImpostazioni();
     api("/jarvis/impostazioni", d).then(function (s) { imp = s.impostazioni; disegnaImpostazioni(); aggiornaChip(s.tablet); },
       function (e) { avviso(e.message); });
+  }
+  // modalità Ultron: cosa sa adesso e gli ultimi eventi (GET /jarvis/ultron), solo quando si guardano le impostazioni
+  function caricaUltron() {
+    api("/jarvis/ultron").then(function (d) { ultronInfo = d; disegnaUltron(); }, function () {});
+  }
+  function disegnaUltron() {
+    var box = $("j-ultron");
+    if (!box) return;
+    box.innerHTML = "";
+    var b = document.createElement("button");
+    b.className = "j-interruttore" + (ultronOn ? " si" : "");
+    b.onclick = function () {
+      b.disabled = true;
+      api("/jarvis/ultron", { attiva: !ultronOn }).then(function (d) {
+        ultronInfo = d;
+        impostaUltron(d);
+        disegnaUltron();
+        if (d.attiva && !d.tablet_collegato) avviso("Ultron attiva, ma il tablet non manda immagini");
+        else if (d.attiva && d.sentinella) avviso("Ultron attiva: la telecamera è della sentinella finché è accesa");
+        else if (d.errore_vista) avviso("Vista: " + d.errore_vista);
+      }, function (e) { b.disabled = false; avviso(e.message); });
+    };
+    box.appendChild(riga("Modalità Ultron", "telecamera e microfono sempre attivi, tutto analizzato su questo PC " +
+      "(niente a Claude) · a voce: \"attiva / disattiva modalità Ultron\"", b));
+    if (!ultronOn) return;
+    var info = ultronInfo || {};
+    if (info.riassunto) {
+      var t = document.createElement("span"); t.textContent = info.riassunto;   // testo: mai come HTML
+      var r = riga("", "adesso" + (info.udito ? " · udito: " + info.udito : "") +
+        (info.trattenuti ? " · " + info.trattenuti + " da dirti quando torni" : ""), pulsante("↻", caricaUltron));
+      r.firstChild.insertBefore(t, r.firstChild.firstChild);
+      box.appendChild(r);
+    }
+    (info.eventi || []).forEach(function (e) {
+      var t = document.createElement("span"); t.textContent = e.cosa;
+      var r = riga("", e.ora, document.createElement("span"));
+      r.firstChild.insertBefore(t, r.firstChild.firstChild);
+      box.appendChild(r);
+    });
   }
   function caricaDispositivi() {
     api("/jarvis/dispositivi").then(function (d) { dispositivi = d; disegnaImpostazioni(); }, function () {});
@@ -552,6 +594,23 @@
       imp.soglia_gpu + " °C) scaldano troppo per mezzo minuto", interruttore("avvisi_temperatura")));
     c.appendChild(riga("Città per il meteo", "nel briefing del mattino (\"buongiorno\"); mai in modalità privata",
       campo("citta", "es. Catania")));
+    gruppo(c, "Modalità Ultron");
+    var ul = document.createElement("div");
+    ul.id = "j-ultron";
+    c.appendChild(ul);
+    disegnaUltron();
+    c.appendChild(riga("Mi guardi e parli", "ascolta senza \"Hey Jarvis\" se guardi il tablet (non in gioco né " +
+      "col visore, e solo se davanti c'è una persona sola)", interruttore("ultron_sguardo")));
+    if (imp.ultron_sguardo) c.appendChild(riga("Quanto dritto guardarlo", "più a destra: devi guardarlo più dritto " +
+      "(meno ascolti per sbaglio)", cursore("ultron_fronte", 0.3, 0.95, 0.05, function (v) { return Math.round(v * 100) + "%"; })));
+    c.appendChild(riga("Spegni gli schermi", "quando la stanza resta vuota (mai in gioco o con un video a schermo intero)",
+      interruttore("ultron_schermi")));
+    if (imp.ultron_schermi) c.appendChild(riga("Dopo quanto", "minuti di stanza vuota",
+      cursore("ultron_vuota_min", 1, 60, 1, function (v) { return v + " min"; })));
+    c.appendChild(riga("Allarme antifumo sugli Echo", "annuncio su tutti gli Echo se sente un allarme antifumo",
+      interruttore("ultron_echo")));
+    c.appendChild(riga("Sentinella quando uscite", "con i telefoni di casa impostati in jarvis.json (ultron_telefoni)",
+      interruttore("ultron_sentinella")));
     gruppo(c, "Promemoria");
     var pm = document.createElement("div");
     pm.id = "j-promemoria";

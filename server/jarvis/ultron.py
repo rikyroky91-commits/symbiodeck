@@ -36,32 +36,43 @@ SERVER = Path(__file__).resolve().parent.parent
 PROCESSO_UDITO = SERVER / "udito_processo.py"
 SENZA_FINESTRA = 0x08000000 if os.name == "nt" else 0
 
-# I suoni che contano, dalle classi di YAMNet (nomi di AudioSet). "volte": in quante delle ultime 3 finestre (~1 s
-# l'una) devono esserci; "pausa": secondi prima di riavvisare; come avvisare:
+# I suoni che contano, dalle classi di YAMNet (nomi di AudioSet). "volte": quante finestre (~1 s l'una) sopra soglia
+# servono negli ultimi "entro" secondi (3,5 se non c'è); "pausa": secondi prima di riavvisare; "ritorno": si dice
+# quando torni ("Mentre non c'eri: hanno suonato il campanello alle 15:02"); come avvisare:
 #   urgente      a voce sempre (anche a stanza vuota) e annuncio su tutti gli Echo;
 #   voce         a voce se sei distratto (in gioco o col visore: probabilmente in cuffia), se no solo sul pannello;
 #   no_in_gioco  a voce, ma in gioco solo sul pannello (nei giochi i vetri si rompono spesso);
 #   muto         solo sul pannello e nella Stanza (per "cosa hai sentito?" e per Claude).
 SUONI = {
-    "fumo": {"classi": ("Smoke detector, smoke alarm", "Fire alarm"), "soglia": 0.3, "volte": 2, "pausa": 60,
-             "frase": "Attenzione: sento un allarme antifumo!", "avviso": "urgente"},
-    "vetro": {"classi": ("Shatter",), "soglia": 0.5, "volte": 1, "pausa": 60,
-              "frase": "Ho sentito un vetro rompersi.", "avviso": "no_in_gioco"},
+    # antifumo: provato il 2026-12-05 con YAMNet vero su un bip a 3,1 kHz (anche a schema T3): 0,26-0,67 a
+    # finestra. Un allarme vero suona per minuti, quello di un film o di un gioco per qualche secondo: servono 4
+    # finestre in 12 s (si avvisa dopo ~5 s), così un allarme in TV non fa gridare Jarvis né gli Echo
+    "fumo": {"classi": ("Smoke detector, smoke alarm", "Fire alarm"), "soglia": 0.25, "volte": 4, "entro": 12,
+             "pausa": 60, "avviso": "urgente", "ritorno": True,
+             "frase": "Attenzione: sento un allarme antifumo!", "passato": "ha suonato un allarme antifumo"},
+    "vetro": {"classi": ("Shatter",), "soglia": 0.5, "volte": 1, "pausa": 60, "avviso": "no_in_gioco",
+              "ritorno": True, "frase": "Ho sentito un vetro rompersi.", "passato": "si è rotto un vetro"},
     "pianto": {"classi": ("Baby cry, infant cry", "Crying, sobbing"), "soglia": 0.35, "volte": 2, "pausa": 120,
-               "frase": "Sento piangere.", "avviso": "voce"},
-    "campanello": {"classi": ("Doorbell", "Ding-dong"), "soglia": 0.35, "volte": 1, "pausa": 60,
-                   "frase": "Hanno suonato il campanello.", "avviso": "voce"},
-    "bussano": {"classi": ("Knock",), "soglia": 0.5, "volte": 1, "pausa": 60,
-                "frase": "Bussano alla porta.", "avviso": "voce"},
+               "avviso": "voce", "ritorno": True, "frase": "Sento piangere.", "passato": "qualcuno piangeva"},
+    "campanello": {"classi": ("Doorbell", "Ding-dong"), "soglia": 0.35, "volte": 1, "pausa": 60, "avviso": "voce",
+                   "ritorno": True, "frase": "Hanno suonato il campanello.", "passato": "hanno suonato il campanello"},
+    "bussano": {"classi": ("Knock",), "soglia": 0.5, "volte": 1, "pausa": 60, "avviso": "voce", "ritorno": True,
+                "frase": "Bussano alla porta.", "passato": "hanno bussato alla porta"},
     "telefono": {"classi": ("Telephone bell ringing", "Ringtone", "Telephone"), "soglia": 0.4, "volte": 2,
-                 "pausa": 90, "frase": "Squilla un telefono.", "avviso": "muto"},
-    "cane": {"classi": ("Dog", "Bark"), "soglia": 0.5, "volte": 2, "pausa": 300,
-             "frase": "Abbaia un cane.", "avviso": "muto"},
+                 "pausa": 90, "avviso": "muto", "ritorno": True,
+                 "frase": "Squilla un telefono.", "passato": "ha squillato un telefono"},
+    "cane": {"classi": ("Dog", "Bark"), "soglia": 0.5, "volte": 2, "pausa": 300, "avviso": "muto",
+             "frase": "Abbaia un cane.", "passato": "ha abbaiato un cane"},
 }
 VOCE = ("Speech", "Conversation", "Child speech, kid speaking", "Babbling")   # qualcuno parla: c'è qualcuno
 ANIMALI = {"cat": "un gatto", "dog": "un cane", "bird": "un uccello"}
 PRESENZA = 180          # secondi: c'è qualcuno se visto, sentito parlare o al PC da meno di 3 minuti
-FINESTRA = 3            # finestre di udito ricordate per "volte"
+FINESTRA = 3.5          # secondi in cui contare le "volte" di un suono, se il suono non dice "entro"
+CIECA = 60              # secondi senza immagini dal tablet: Jarvis non sa se la stanza è vuota e suppone di no
+# secondi per cui vale l'ultimo riassunto della vista. Il pannello lo manda quando cambia o, se non cambia niente,
+# ogni 2 s (gesti.ULTRON_BATTITO): con te fermo davanti al tablet ne arriva uno ogni 2 s, e vale fino al prossimo.
+# (Provato il 2026-12-05 con MediaPipe vero: a 0,8 s, come prima, "mi guardi" era falso per metà del tempo.)
+VALE = 2.6
 SILENZIO_RMS = 0.004    # sotto (circa -48 dBFS) il pezzo d'audio non si classifica nemmeno
 
 
@@ -70,10 +81,14 @@ class Stanza:
     l'inattività di tastiera e mouse; risponde a: mi stai guardando? c'è qualcuno? cos'è successo?"""
 
     def __init__(self, orologio=time.time, fronte=0.6):
+        # la usano più thread (vista dal pannello, udito, ciclo di ascolto, regole, richieste): un deque cambiato
+        # mentre un altro thread lo scorre alza RuntimeError, quindi tutto passa da qui
+        self.blocco = threading.RLock()
         self.orologio = orologio
         self.soglia_fronte = fronte
         self.sguardi = deque()          # (t, guarda il tablet)
         self.ultima_vista = 0.0
+        self.vista_da = float("inf")    # da quando arrivano immagini senza interruzioni
         self.volti = 0
         self.persone = None
         self.animali = []
@@ -81,13 +96,19 @@ class Stanza:
         self.inattivo = None            # secondi senza tastiera e mouse, all'ultima lettura
         self.eventi = deque(maxlen=60)  # (t, chiave, frase)
         self.letti_fino = orologio()    # gli eventi dopo questo momento non li ha ancora visti Claude
-        self.udito = {k: deque(maxlen=FINESTRA) for k in SUONI}
+        self.udito = {k: deque(maxlen=12) for k in SUONI}
         self.avvisato = {}              # chiave -> t dell'ultimo avviso
         self.voce_sentita = 0.0
+        self.assenza = None             # (da, a): l'ultima volta che la stanza è rimasta vuota, finché non si legge
 
     # -- dai sensi
     def vista(self, d, t=None):
-        t = self.orologio() if t is None else t
+        with self.blocco:
+            self._vista(d, self.orologio() if t is None else t)
+
+    def _vista(self, d, t):
+        if t - self.ultima_vista >= CIECA:
+            self.vista_da = t           # le immagini ricominciano ad arrivare adesso
         self.ultima_vista = t
         self.volti = int(d.get("volti") or 0)
         guarda = self.volti > 0 and float(d.get("fronte") or 0) >= self.soglia_fronte
@@ -103,19 +124,26 @@ class Stanza:
     def inattivita(self, secondi, t=None):
         if secondi is None:
             return
-        t = self.orologio() if t is None else t
-        self.inattivo = float(secondi)
-        if secondi < 60:
-            self.qualcuno(t - secondi, "al PC")
+        with self.blocco:
+            t = self.orologio() if t is None else t
+            self.inattivo = float(secondi)
+            if secondi < 60:
+                self.qualcuno(t - secondi, "al PC")
 
     def qualcuno(self, t, come):
-        if t - self.ultimo_umano > PRESENZA * 2 and t > self.ultimo_umano:
-            self.eventi.append((t, "arrivo", "è arrivato qualcuno" if come == "visto" else f"qualcuno è {come}"))
-        self.ultimo_umano = max(self.ultimo_umano, t)
+        with self.blocco:
+            if t - self.ultimo_umano > PRESENZA * 2 and t > self.ultimo_umano:
+                self.eventi.append((t, "arrivo", "è arrivato qualcuno" if come == "visto" else f"qualcuno è {come}"))
+            if t - self.ultimo_umano >= PRESENZA and self.vista_da <= self.ultimo_umano + CIECA:
+                self.assenza = (self.ultimo_umano, t)       # era vuota, e lo si vedeva: al ritorno si racconta
+            self.ultimo_umano = max(self.ultimo_umano, t)
 
     def suoni(self, classi, t=None):
         """Le classi di YAMNet di un pezzo d'audio -> le chiavi di SUONI da avvisare adesso (di solito nessuna)."""
-        t = self.orologio() if t is None else t
+        with self.blocco:
+            return self._suoni(classi, self.orologio() if t is None else t)
+
+    def _suoni(self, classi, t):
         punti = {}
         for nome, p in classi or []:
             punti[str(nome)] = max(float(p), punti.get(str(nome), 0.0))
@@ -126,43 +154,95 @@ class Stanza:
         for chiave, s in SUONI.items():
             if max(punti.get(c, 0.0) for c in s["classi"]) < s["soglia"]:
                 continue
-            storia = self.udito[chiave]          # quando l'ha sentito: valgono solo le ultime ~3 finestre
+            storia = self.udito[chiave]          # quando l'ha sentito: valgono solo gli ultimi "entro" secondi
             storia.append(t)
-            recenti = sum(1 for tt in storia if t - tt <= FINESTRA + 0.5)
+            recenti = sum(1 for tt in storia if t - tt <= s.get("entro", FINESTRA))
             if recenti >= s["volte"] and t - self.avvisato.get(chiave, -1e9) >= s["pausa"]:
                 self.avvisato[chiave] = t
                 storia.clear()
-                self.eventi.append((t, chiave, s["frase"].rstrip(".!").lower().replace("attenzione: ", "")))
+                self.eventi.append((t, chiave, s["passato"]))
                 nuovi.append(chiave)
         return nuovi
 
     def evento(self, chiave, frase, t=None):
-        self.eventi.append((self.orologio() if t is None else t, chiave, frase))
+        with self.blocco:
+            self.eventi.append((self.orologio() if t is None else t, chiave, frase))
 
     # -- domande
-    def guarda_ora(self, entro=0.8, t=None):
-        """L'ultimo fotogramma (di meno di `entro` s fa) dice che qualcuno guarda dritto il tablet."""
-        t = self.orologio() if t is None else t
-        return bool(self.sguardi) and self.sguardi[-1][1] and t - self.sguardi[-1][0] <= entro
+    def guarda_ora(self, entro=VALE, t=None):
+        """L'ultimo riassunto della vista (di meno di `entro` s fa) dice che qualcuno guarda dritto il tablet."""
+        with self.blocco:
+            t = self.orologio() if t is None else t
+            return bool(self.sguardi) and self.sguardi[-1][1] and t - self.sguardi[-1][0] <= entro
+
+    def da_solo(self):
+        """Davanti al tablet c'è al massimo una persona. Con due o più si parla tra persone: per Jarvis serve
+        "Hey Jarvis" (se no ogni frase detta guardando verso il tablet finirebbe a Claude)."""
+        with self.blocco:
+            return self.volti <= 1 and (self.persone or 0) <= 1
 
     def sguardo_tra(self, t0, t1):
-        """La parte dei fotogrammi tra t0 e t1 (mezzo secondo prima compreso) in cui guardavi il tablet."""
-        visti = [g for tt, g in self.sguardi if t0 - 0.5 <= tt <= t1]
-        return sum(visti) / len(visti) if visti else 0.0
+        """La parte del tempo tra t0 e t1 (mezzo secondo prima compreso) in cui guardavi il tablet. Ogni riassunto
+        vale fino al successivo (al massimo VALE s): pesato sul tempo, non sul numero di riassunti, perché il
+        pannello ne manda di più quando le cose cambiano. Il tempo senza riassunti validi non conta."""
+        a = t0 - 0.5
+        if t1 <= a:
+            return 0.0
+        with self.blocco:
+            prima = [x for x in self.sguardi if x[0] <= a][-1:]
+            dentro = [x for x in self.sguardi if a < x[0] <= t1]
+        punti = prima + dentro
+        visto = guardato = 0.0
+        for i, (tt, g) in enumerate(punti):
+            fine = min(punti[i + 1][0] if i + 1 < len(punti) else t1, tt + VALE, t1)
+            durata = fine - max(tt, a)
+            if durata > 0:
+                visto += durata
+                guardato += durata if g else 0.0
+        return guardato / visto if visto >= 0.2 else 0.0
+
+    def vede(self, t=None):
+        """Arrivano immagini dal tablet (anche solo una ogni 5 s). Se no la telecamera non dice niente."""
+        t = self.orologio() if t is None else t
+        return t - self.ultima_vista < CIECA
 
     def presente(self, t=None):
-        t = self.orologio() if t is None else t
-        return t - self.ultimo_umano < PRESENZA
+        """C'è qualcuno. Senza immagini dal tablet (spento, staccato, telecamera alla sentinella) non lo si può
+        sapere e si suppone di sì: meglio dire un promemoria a una stanza vuota che tenerlo per ore."""
+        with self.blocco:
+            t = self.orologio() if t is None else t
+            return t - self.ultimo_umano < PRESENZA or not self.vede(t)
 
     def vuota_da(self, t=None):
-        t = self.orologio() if t is None else t
-        return max(0.0, t - self.ultimo_umano)
+        with self.blocco:
+            t = self.orologio() if t is None else t
+            return 0.0 if not self.vede(t) else max(0.0, t - self.ultimo_umano)
+
+    def mentre_via(self):
+        """Al ritorno: i suoni da raccontare successi mentre la stanza era vuota (una volta sola), o ""."""
+        with self.blocco:
+            assenza, self.assenza = self.assenza, None
+            if not assenza:
+                return ""
+            da, a = assenza
+            visti = [(tt, f) for tt, k, f in self.eventi
+                     if da <= tt <= a and SUONI.get(k, {}).get("ritorno")]
+        if not visti:
+            return ""
+        return "; ".join(f"{f} alle {time.strftime('%H:%M', time.localtime(tt))}" for tt, f in visti[-5:])
+
+    def ultimi_eventi(self, quanti=8):
+        """Gli ultimi eventi per il pannello di Jarvis: [{"ora": "15:02", "cosa": "hanno suonato il campanello"}]."""
+        with self.blocco:
+            return [{"ora": time.strftime("%H:%M", time.localtime(tt)), "cosa": f, "tipo": k}
+                    for tt, k, f in list(self.eventi)[-quanti:]][::-1]
 
     def nota_per_claude(self, t=None):
         """Gli eventi successi da quando Claude ha sentito l'ultima volta, in una riga (vuota quasi sempre)."""
-        t = self.orologio() if t is None else t
-        nuovi = [(tt, f) for tt, _k, f in self.eventi if tt > self.letti_fino]
-        self.letti_fino = t
+        with self.blocco:
+            t = self.orologio() if t is None else t
+            nuovi = [(tt, f) for tt, _k, f in self.eventi if tt > self.letti_fino]
+            self.letti_fino = t
         if not nuovi:
             return ""
         pezzi = [f"{time.strftime('%H:%M', time.localtime(tt))} {f}" for tt, f in nuovi[-5:]]
@@ -171,7 +251,10 @@ class Stanza:
     def riassunto(self, t=None, telefoni=None, gioco=False, vista=True):
         """Quello che sa adesso, detto in italiano (per "cosa vedi?" senza modello e per lo strumento ambiente).
         vista=False: senza la parte della telecamera (l'ha già descritta il modello locale)."""
-        t = self.orologio() if t is None else t
+        with self.blocco:
+            return self._riassunto(self.orologio() if t is None else t, telefoni, gioco, vista)
+
+    def _riassunto(self, t, telefoni, gioco, vista):
         pezzi = []
         if not vista:
             pass
@@ -197,6 +280,8 @@ class Stanza:
             pezzi.append("Stai giocando.")
         if not self.presente(t):
             pezzi.append(f"Nella stanza non c'è nessuno da {_durata(self.vuota_da(t))}.")
+        elif not self.vede(t) and t - self.ultimo_umano >= PRESENZA:
+            pezzi.append("Non so se nella stanza c'è qualcuno.")
         sentiti = [(tt, f) for tt, k, f in self.eventi if k != "arrivo" and t - tt < 3600]
         if sentiti:
             pezzi.append("Nell'ultima ora: " + "; ".join(
@@ -476,7 +561,8 @@ def spegni_schermi():
 
 # ---------------------------------------------------------------- comandi a voce (mai a Claude)
 _NOME = r"(?:ul|al|ol|hul)\s?[td]r[oòu]n[ea]?"
-ULTRON_SI = re.compile(r"^(?:(?:attiva|accendi|avvia|entra|passa|vai|inserisci)\w*\b.*\b)?(?:la )?(?:modalit[aà] )?"
+# per accendere serve il verbo: "Modalità Ultron" da solo può essere Whisper che ripete il suo suggerimento sul rumore
+ULTRON_SI = re.compile(r"^(?:(?:attiva|accendi|avvia|entra|passa|vai|inserisci)\w*\b.*\b)(?:la )?(?:modalit[aà] )?"
                        + _NOME + r"(?: per favore| grazie)?$")
 ULTRON_NO = re.compile(r"^(?:disattiva|spegni|ferma|togli|esci|chiudi|stacca|basta)\w*\b.*\b" + _NOME
                        + r"(?: per favore| grazie)?$")

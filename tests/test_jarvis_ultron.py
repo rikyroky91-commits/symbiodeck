@@ -32,9 +32,11 @@ class Orologio:
 
 # ---------------------------------------------------------------- comandi a voce
 def test_comandi_a_voce():
-    for detto in ("attiva modalità ultron", "attiva la modalità ultron", "modalità ultron", "ultron",
+    for detto in ("attiva modalità ultron", "attiva la modalità ultron", "inserisci la modalità ultron",
                   "accendi ultron per favore", "vai in modalità ultron", "attiva modalità altron"):
         assert ultron.ULTRON_SI.match(detto) and not ultron.ULTRON_NO.match(detto), detto
+    for detto in ("modalità ultron", "ultron", "la modalità ultron"):   # Whisper che ripete il suggerimento
+        assert not ultron.ULTRON_SI.match(detto), detto
     for detto in ("disattiva modalità ultron", "spegni ultron", "esci dalla modalità ultron", "basta ultron"):
         assert ultron.ULTRON_NO.match(detto), detto
         assert not ultron.ULTRON_SI.match(detto), detto
@@ -82,8 +84,10 @@ def test_sguardo():
     s = Stanza(o, fronte=0.6)
     s.vista({"volti": 1, "fronte": 0.9})
     assert s.guarda_ora()
+    o.t += 1.9
+    assert s.guarda_ora()                           # vale fino al prossimo riassunto (arriva entro 2 s)
     o.t += 1.0
-    assert not s.guarda_ora()                       # fotogramma troppo vecchio
+    assert not s.guarda_ora()                       # riassunto troppo vecchio: il tablet non manda più
     s.vista({"volti": 1, "fronte": 0.3})            # girato: di profilo
     assert not s.guarda_ora()
     s.vista({"volti": 0, "fronte": 0})
@@ -93,6 +97,12 @@ def test_sguardo():
         s.vista({"volti": 1, "fronte": 0.8 if i < 6 else 0.2}, t=2000 + i * 0.25)
     assert abs(s.sguardo_tra(2000, 2002) - 0.75) < 1e-9
     assert s.sguardo_tra(3000, 3002) == 0.0
+    # fermo davanti al tablet: un riassunto ogni 2 s (il battito), poi ti giri (cambio: subito) e parli ancora 1 s
+    o.t = 4000
+    s.vista({"volti": 1, "fronte": 0.9}, t=3999)
+    s.vista({"volti": 1, "fronte": 0.9}, t=4001)
+    s.vista({"volti": 1, "fronte": 0.2}, t=4003)
+    assert abs(s.sguardo_tra(4000, 4004) - 3.5 / 4.5) < 1e-9      # pesato sul tempo, non 2 riassunti su 3
 
 
 def test_suoni_volte_pausa_e_voce():
@@ -111,6 +121,7 @@ def test_suoni_volte_pausa_e_voce():
     assert s.suoni([["Doorbell", 0.2]]) == []                          # sotto soglia
     assert s.suoni([["Shatter", 0.3], ["Glass", 0.9]]) == []           # "Glass" da solo (bicchieri) non conta
     o.t = 5000
+    s.vista({"volti": 0})                                              # la telecamera c'è e non vede nessuno
     assert not s.presente()
     s.suoni([["Speech", 0.9]])                                         # qualcuno parla: c'è qualcuno
     assert s.presente()
@@ -126,6 +137,7 @@ def test_presenza_e_nota_per_claude():
     assert "suonato il campanello" in nota and nota.startswith("(Modalità Ultron")
     assert s.nota_per_claude() == ""                 # già detta
     o.t += 1000                                       # nessuno da 16 minuti
+    s.vista({"volti": 0})
     assert not s.presente() and s.vuota_da() >= 900
     s.inattivita(5)                                   # mouse toccato 5 s fa
     assert s.presente()
@@ -333,7 +345,9 @@ def _jarvis_ultron(guarda):
     j.ultron_attiva = True
     j.imp["ultron_sguardo"] = True
     j.orecchio = types.SimpleNamespace(blocco=lambda *a: None)
-    j.stanza = types.SimpleNamespace(guarda_ora=lambda: guarda["ora"], sguardo_tra=lambda a, b: guarda["quota"])
+    j.in_gioco = j.visore_immersivo = False
+    j.stanza = types.SimpleNamespace(guarda_ora=lambda: guarda["ora"], sguardo_tra=lambda a, b: guarda["quota"],
+                                     da_solo=lambda: guarda.get("solo", True))
     return j
 
 
@@ -373,6 +387,10 @@ def test_guardavi_solo_all_inizio():
 
 
 # ---------------------------------------------------------------- regole ogni 5 s
+def _vede_nessuno(j, t):
+    j.stanza.vista({"volti": 0, "persone": 0}, t=t)
+
+
 def _jarvis_regole():
     j = principale.Jarvis.__new__(principale.Jarvis)
     j.imp = dict(principale.PREDEFINITE, ultron_telefoni=[{"nome": "R", "ip": "1.2.3.4"}])
@@ -396,7 +414,9 @@ def test_regole_stanza_vuota_e_telefoni():
             mock.patch.object(principale, "schermo_intero", lambda: False), \
             mock.patch.object(principale, "api_pannello",
                               lambda p, c: comandi.append((p, c)) or {"ok": True, "tablet_collegato": True}):
+        _vede_nessuno(j, o.t)
         o.t += 700                                              # nessuno da quasi 12 minuti
+        _vede_nessuno(j, o.t)
         j.di_quando_ci_sei("Promemoria: chiama il dentista.")
         assert j.trattenuti and not j.detti                     # stanza vuota: lo tiene da parte
         j.passo_ultron(o.t, inattivo=900)
@@ -405,6 +425,7 @@ def test_regole_stanza_vuota_e_telefoni():
         assert spenti == [1]                                     # una volta sola
         visto["si"] = False
         o.t += 1300
+        _vede_nessuno(j, o.t)
         j.passo_ultron(o.t, inattivo=2200)                       # tutti fuori da 20 minuti: sentinella
         assert comandi[-1] == ("/api/sentinella/comando", {"attiva": True, "da": "ultron"}) and j.sentinella_ultron
         j.allarme = {"attiva": True}
@@ -412,6 +433,7 @@ def test_regole_stanza_vuota_e_telefoni():
         o.t += 61
         j.passo_ultron(o.t, inattivo=2300)                       # tornati: la spegne chi l'ha accesa
         assert comandi[-1][1]["attiva"] is False and "Bentornati" in j.detti[-1]
+        j.allarme = {"attiva": False}                           # il pannello conferma: sentinella spenta
         j.passo_ultron(o.t + 5, inattivo=2)                     # al PC: il promemoria tenuto da parte
         assert any("Mentre non c'eri: Promemoria: chiama il dentista." == d for d in j.detti)
         assert not j.trattenuti
@@ -424,6 +446,7 @@ def test_niente_schermi_spenti_in_gioco():
     with mock.patch.object(ultron, "spegni_schermi", lambda: (_ for _ in ()).throw(AssertionError("spenti"))), \
             mock.patch.object(principale, "schermo_intero", lambda: False):
         o.t += 3600
+        _vede_nessuno(j, o.t)
         j.passo_ultron(o.t, inattivo=3600)
 
 
@@ -438,6 +461,149 @@ def test_suoni_avvisano():
         j.stanza.avvisato.clear()
         j._ultron_suoni([["Doorbell", 0.9]])
         assert j.detti == ["Hanno suonato il campanello."]
+
+
+
+# ---------------------------------------------------------------- miglioramenti del 2026-12-05
+def test_antifumo_solo_se_dura():
+    o = Orologio()
+    s = Stanza(o)
+    for _ in range(3):                                   # 3 s di allarme in un film: niente
+        assert s.suoni([["Smoke detector, smoke alarm", 0.6]]) == []
+        o.t += 1
+    o.t += 20
+    trovati = []
+    for i in range(8):                                   # un allarme vero, a schema T3 (una finestra su 4 in pausa)
+        if i % 4 != 3:
+            trovati += s.suoni([["Smoke detector, smoke alarm", 0.3], ["Beep, bleep", 0.8]])
+        o.t += 0.96
+    assert trovati == ["fumo"]
+
+
+def test_stanza_cieca_non_e_vuota():
+    """Senza immagini dal tablet non si sa se c'è qualcuno: niente schermi spenti, promemoria detti subito."""
+    o = Orologio(10_000.0)
+    j = _jarvis_regole()
+    j.stanza, j.telefoni = Stanza(o), Telefoni([])
+    o.t += 3600
+    assert j.stanza.presente() and j.stanza.vuota_da() == 0
+    with mock.patch.object(ultron, "spegni_schermi", lambda: (_ for _ in ()).throw(AssertionError("spenti"))), \
+            mock.patch.object(principale, "schermo_intero", lambda: False):
+        j.passo_ultron(o.t, inattivo=3600)
+    j.di_quando_ci_sei("Promemoria: pasta.")
+    assert j.detti == ["Promemoria: pasta."]
+    assert "Non so se nella stanza c'è qualcuno" in j.stanza.riassunto()
+
+
+def test_mentre_non_c_eri():
+    o = Orologio(10_000.0)
+    j = _jarvis_regole()
+    j.stanza, j.telefoni = Stanza(o), Telefoni([])
+    for i in range(121):                                 # 10 minuti di stanza vuota, un fotogramma ogni 5 s
+        _vede_nessuno(j, o.t + i * 5)
+    o.t += 600
+    j.stanza.suoni([["Doorbell", 0.9]])                  # sei fuori: il campanello va solo sul pannello
+    j.stanza.suoni([["Dog", 0.9]])
+    j.stanza.suoni([["Dog", 0.9]])                       # il cane non si racconta
+    j.di_quando_ci_sei("Promemoria: chiama Marco.")
+    assert not j.detti
+    for _ in range(12):
+        o.t += 5
+        _vede_nessuno(j, o.t)
+    j.passo_ultron(o.t, inattivo=4000)
+    assert not j.detti
+    o.t += 5
+    j.stanza.vista({"volti": 1, "fronte": 0.2}, t=o.t)  # torni
+    j.passo_ultron(o.t, inattivo=4000)
+    ora = time.strftime("%H:%M", time.localtime(10_600.0))
+    assert j.detti == [f"Mentre non c'eri: Hanno suonato il campanello alle {ora}. Promemoria: chiama Marco."], j.detti
+    j.passo_ultron(o.t + 5, inattivo=4000)
+    assert len(j.detti) == 1                             # una volta sola
+
+
+def test_con_la_sentinella_i_promemoria_aspettano():
+    o = Orologio(10_000.0)
+    j = _jarvis_regole()
+    j.stanza, j.telefoni = Stanza(o), Telefoni([])
+    j.allarme = {"attiva": True}
+    j.di_quando_ci_sei("Promemoria: bucato.")
+    j.passo_ultron(o.t, inattivo=1)                      # anche se "c'è qualcuno" (chi è entrato?): non si dice
+    assert not j.detti and j.trattenuti
+    j.allarme = {"attiva": False}
+    j.passo_ultron(o.t + 5, inattivo=1)
+    assert j.detti == ["Mentre non c'eri: Promemoria: bucato."]
+
+
+def test_sguardo_non_in_gioco_ne_in_compagnia():
+    j = _jarvis_regole()
+    j.imp["ultron_sguardo"] = True
+    j.uscita = types.SimpleNamespace(parla=False)
+    j.conferma = None
+    o = Orologio()
+    j.stanza = Stanza(o)
+    j.stanza.vista({"volti": 1, "fronte": 0.9, "persone": 1})
+    assert j._sguardo_vale()
+    j.in_gioco = True
+    assert not j._sguardo_vale()
+    j.in_gioco = False
+    j.stanza.vista({"volti": 2, "fronte": 0.9, "persone": 2})   # due persone: parlate tra voi
+    assert not j._sguardo_vale()
+    j.stanza.vista({"volti": 1, "fronte": 0.9})                  # una sola, ma la ricerca di 2 s ne vede ancora 2
+    assert not j._sguardo_vale()
+    j.stanza.vista({"volti": 1, "fronte": 0.9, "persone": 1})
+    assert j._sguardo_vale()
+
+
+def test_stanza_tra_piu_thread():
+    """Vista dal pannello, udito, ciclo di ascolto e richieste insieme: niente "deque mutated during iteration"."""
+    import threading
+    s = Stanza()
+    errori, fine = [], time.time() + 1.0
+
+    def scrivi():
+        i = 0
+        while time.time() < fine:
+            s.vista({"volti": i % 2, "fronte": 0.9})
+            s.suoni([["Doorbell", 0.9]] if i % 50 == 0 else [["Speech", 0.9]])
+            s.evento("x", "prova")
+            i += 1
+
+    def leggi():
+        try:
+            while time.time() < fine:
+                s.sguardo_tra(0, time.time())
+                s.riassunto()
+                s.nota_per_claude()
+                s.ultimi_eventi()
+        except Exception as e:
+            errori.append(e)
+    fili = [threading.Thread(target=scrivi), threading.Thread(target=leggi), threading.Thread(target=leggi)]
+    for f in fili:
+        f.start()
+    for f in fili:
+        f.join()
+    assert not errori, errori
+
+
+def test_interruttore_del_pannello_e_stato():
+    j = _jarvis_regole()
+    j.ultron_attiva = False
+    j.stanza, j.telefoni = Stanza(Orologio()), Telefoni([])
+    j.orecchio = types.SimpleNamespace(udito=types.SimpleNamespace(errore="", attivo=lambda: False),
+                                       ferma=lambda: None)
+    j.imposta_ultron = lambda a: setattr(j, "ultron_attiva", a)
+    j.in_gioco = False
+    with mock.patch.object(principale, "api_pannello",
+                           lambda p, c: {"attiva": c["attiva"], "tablet_collegato": True, "sentinella": False}):
+        d = j.ultron_dal_pannello(True)
+    assert d["attiva"] and d["tablet_collegato"] and "riassunto" in d and d["eventi"] == []
+    assert j.ultron_stato()["udito"] == "in attesa di suoni"
+    with mock.patch.object(principale, "api_pannello", lambda p, c: None):
+        try:
+            j.ultron_dal_pannello(False)
+            raise AssertionError("doveva fallire")
+        except ValueError:
+            pass
 
 
 if __name__ == "__main__":

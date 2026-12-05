@@ -535,6 +535,25 @@ class Jarvis:
         self._torna_libero()
 
     # ------------------------------------------------------------ modalità Ultron (jarvis/ultron.py)
+    def ultron_dal_pannello(self, attiva):
+        """Ultron accesa o spenta dal pannello di Jarvis sul tablet (interruttore nelle impostazioni), senza voce."""
+        r = api_pannello("/api/ultron", {"attiva": bool(attiva)})
+        if r is None:
+            raise ValueError("il pannello sul PC non risponde")
+        self.imposta_ultron(bool(r.get("attiva")))
+        return dict(self.ultron_stato(), tablet_collegato=bool(r.get("tablet_collegato")),
+                    sentinella=bool(r.get("sentinella")), errore_vista=r.get("errore") or "")
+
+    def ultron_stato(self):
+        """Per il pannello di Jarvis: accesa o no, cosa sa adesso, gli ultimi eventi, i problemi."""
+        d = {"attiva": bool(self.ultron_attiva), "udito": "" if not self.ultron_attiva else
+             (self.orecchio.udito.errore or ("in ascolto" if self.orecchio.udito.attivo() else "in attesa di suoni"))}
+        if self.ultron_attiva:
+            d["riassunto"] = self.ambiente()
+            d["eventi"] = self.stanza.ultimi_eventi(8)
+            d["trattenuti"] = len(self.trattenuti)
+        return d
+
     def comanda_ultron(self, attiva):
         """"Jarvis, attiva modalità Ultron": il pannello accende la telecamera del tablet per Ultron, qui l'udito."""
         r = api_pannello("/api/ultron", {"attiva": attiva})
@@ -582,8 +601,11 @@ class Jarvis:
         return {"ok": True}
 
     def _sguardo_vale(self):
+        """Ascolto senza "Hey Jarvis" mentre lo guardi: non in gioco (guardi il monitor e magari parli in chat
+        vocale), non col visore e non se davanti al tablet c'è più di una persona (parlate tra voi)."""
         return (self.ultron_attiva and self.imp.get("ultron_sguardo", True) and not self.uscita.parla
-                and not self.conferma and self.stanza.guarda_ora())
+                and not self.conferma and not self.in_gioco and not self.visore_immersivo
+                and self.stanza.guarda_ora() and self.stanza.da_solo())
 
     def _ultron_suoni(self, classi):
         """Dall'udito (thread a parte): le classi di YAMNet di un pezzo d'audio. Un suono importante = avviso."""
@@ -600,9 +622,14 @@ class Jarvis:
                 threading.Thread(target=self.alexa_locale, args=("annuncio", {"testo": frase, "echo": "tutti"}, False),
                                  daemon=True).start()
 
+    def _sentinella_accesa(self):
+        return bool((getattr(self, "allarme", None) or {}).get("attiva"))
+
     def di_quando_ci_sei(self, testo):
-        """Promemoria e annunci: con Ultron e la stanza vuota si tengono da parte e si dicono quando torni."""
-        if self.ultron_attiva and not self.visore_immersivo and not self.stanza.presente():
+        """Promemoria e annunci: con Ultron e la stanza vuota (o la sentinella accesa: non ci sei) si tengono da
+        parte e si dicono quando torni."""
+        if self.ultron_attiva and not self.visore_immersivo and (self._sentinella_accesa()
+                                                                 or not self.stanza.presente()):
             log("ultron: stanza vuota, lo dico quando torni:", testo)
             self.trattenuti = (self.trattenuti + [testo])[-10:]
             self.evento(avviso="👁 Ultron: lo dico quando torni: " + testo[:120])
@@ -638,10 +665,13 @@ class Jarvis:
         self.stanza.inattivita(ultron.secondi_inattivo() if inattivo is None else inattivo, ora)
         if self.visore_immersivo:
             self.stanza.qualcuno(ora, "col visore")
-        presente = self.stanza.presente(ora)
-        if presente and self.trattenuti:
-            trattenuti, self.trattenuti = self.trattenuti, []
-            self.di_subito("Mentre non c'eri: " + " ".join(trattenuti))
+        presente = self.stanza.presente(ora) and not self._sentinella_accesa()
+        if presente:                        # sei tornato: i suoni importanti di quando non c'eri e i promemoria
+            via = self.stanza.mentre_via()
+            if via or self.trattenuti:
+                trattenuti, self.trattenuti = self.trattenuti, []
+                self.di_subito("Mentre non c'eri: " + " ".join(([via[0].upper() + via[1:] + "."] if via else [])
+                                                               + trattenuti))
         if presente:
             self.schermi_spenti = False
         vuota = self.imp.get("ultron_vuota_min", 10)
@@ -661,7 +691,7 @@ class Jarvis:
         for nome, cosa in cambi:
             log("ultron: telefono", nome, cosa)
             self.stanza.evento("telefono", f"{nome} {'in casa' if cosa == 'arrivato' else 'fuori casa'}", ora)
-        sentinella = bool((getattr(self, "allarme", None) or {}).get("attiva"))
+        sentinella = self._sentinella_accesa()
         if any(c == "arrivato" for _n, c in cambi) and self.sentinella_ultron:
             self.sentinella_ultron = False
             if sentinella and api_pannello("/api/sentinella/comando", {"attiva": False, "da": "ultron"}):
@@ -2527,6 +2557,8 @@ class Gestore(BaseHTTPRequestHandler):
             return self.visore_get(u, q)
         if u.path == "/jarvis/sistemi":
             return self.manda(200, self.j.sistemi())
+        if u.path == "/jarvis/ultron":
+            return self.manda(200, self.j.ultron_stato())
         if u.path == "/jarvis/conversazioni":
             return self.manda(200, {"attuale": self.j.claude.sessione, "conversazioni": self.j.claude.conversazioni()})
         return self.manda(404, {"errore": "non trovato"})
@@ -2655,6 +2687,8 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, j.sentinella_evento(d))
             if u.path == "/jarvis/sentinella/stato":
                 return self.manda(200, j.stato_sentinella(d))
+            if u.path == "/jarvis/ultron":             # dal pannello di Jarvis sul tablet (impostazioni)
+                return self.manda(200, j.ultron_dal_pannello(bool(d.get("attiva"))))
             if u.path == "/jarvis/ultron/stato":       # dal pannello: Ultron accesa o spenta
                 return self.manda(200, j.imposta_ultron(bool(d.get("attiva"))))
             if u.path == "/jarvis/ultron/vista":       # dal pannello: quello che vede la telecamera, in breve
