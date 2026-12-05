@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="PannelloTrasparente" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
+    <item name="pannello_stato" type="id" />
+    <item name="schermo_pc" type="id" />
+    <item name="conversazione" type="id" />
+    <item name="telemetria" type="id" />
+    <item name="app" type="id" />
+    <item name="media" type="id" />
+    <item name="promemoria" type="id" />
+    <item name="dock" type="id" />
+    <item name="conferma" type="id" />
+    <item name="avviso" type="id" />
+    <item name="sfera" type="id" />
+    <item name="dinamico_1" type="id" />
+    <item name="dinamico_2" type="id" />
+    <item name="dinamico_3" type="id" />
+    <item name="dinamico_4" type="id" />
+    <item name="dinamico_5" type="id" />
+    <item name="barra_schermo" type="id" />
+    <item name="scheda_bacchetta" type="id" />
+</resources>

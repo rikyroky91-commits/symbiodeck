@@ -66,12 +66,25 @@
   section.largo { grid-column: 1 / -1; order: 3; }
   @media (max-width: 1050px) { main { grid-template-columns: 1fr; } }
 </style>
+<script src="/lingue.js"></script>
 </head>
 <body>
 <header>
   <h1>🖥️ Pannello PC</h1>
   <span class="nota">Le modifiche si salvano da sole e compaiono subito sul tablet.</span>
   <a id="vai-configura" href="/configura" style="color:var(--acc)" title="Cosa manca, installazioni con un clic e cervello locale di Jarvis">🧭 Configurazione guidata</a>
+<select id="scelta-lingua" title="Lingua di pannello e Jarvis" style="background:transparent;color:inherit;border:1px solid var(--bordo);border-radius:8px;padding:4px 6px"></select>
+<script>
+(function () {
+  var s = document.getElementById("scelta-lingua"), L = window.LINGUE || { it: "Italiano" };
+  Object.keys(L).forEach(function (k) { var o = document.createElement("option"); o.value = k; o.textContent = L[k]; s.appendChild(o); });
+  s.value = window.LINGUA || "it";
+  s.addEventListener("change", function () {
+    fetch("/api/pc/lingua", { method: "POST", headers: { "X-Token": location.hash.slice(1), "Content-Type": "application/json" },
+                              body: JSON.stringify({ lingua: s.value }) }).then(function (r) { if (r.ok) location.reload(); });
+  });
+})();
+</script>
   <div class="stato"><span class="punto" id="punto"></span><span id="stato">…</span>
     <button id="abbina" title="Per 10 minuti un tablet con l'app Pannello PC, nella stessa rete o via USB, trova questo PC da solo">📲 Abbina un tablet</button></div>
 </header>

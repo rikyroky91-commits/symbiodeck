@@ -36,6 +36,7 @@ import carica
 import casa as casa_alexa
 import configura
 import gesti as gesti_mano
+import lingue
 import modello_locale
 import rileva
 import risveglio
@@ -1610,6 +1611,8 @@ class Gestore(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         if u.path.startswith("/jarvis/"):
             return self.inoltra_jarvis("GET")
+        if u.path == "/lingua.json":   # la lingua scelta, per tutte le pagine (web/lingue.js): niente di riservato
+            return self.manda(200, {"lingua": lingue.lingua(), "lingue": lingue.elenco()})
         if not u.path.startswith("/api/"):
             return self.statico(u.path)
         if u.path == "/api/abbina":
@@ -1825,6 +1828,13 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, {"imp": imp})
             if livello == "pc" and u.path.startswith("/api/pc/configura/"):
                 return self.manda(200, self.configura(u.path.rsplit("/configura/", 1)[1], dati))
+            if livello == "pc" and u.path == "/api/pc/lingua":   # dalle impostazioni o dalla configurazione guidata
+                scelta = dati.get("lingua")
+                if scelta not in lingue.LINGUE:
+                    return self.manda(400, {"errore": "lingua non prevista"})
+                self.server.cfg["lingua"] = scelta
+                salva_config(self.server.cfg)
+                return self.manda(200, {"lingua": scelta})
             if livello == "pc" and u.path == "/api/pc/abbina":
                 Abbinamento.apri()
                 return self.manda(200, {"abbinamento": Abbinamento.secondi_rimasti()})

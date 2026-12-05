@@ -83,6 +83,7 @@
   .voce select { max-width: 220px; padding: 5px 8px; }
   @media (max-width: 800px) { .modi { grid-template-columns: 1fr 1fr; } .trovato, .nascosti, .voci, .barra, .modi, .pannello-modo, .lavoro, section > p.sotto { margin-left: 0; } }
 </style>
+<script src="/lingue.js"></script>
 </head>
 <body>
 <header>
@@ -90,6 +91,18 @@
   <div class="destra">
     <div class="riepilogo" id="riepilogo" title="Passi pronti"></div>
     <span id="riepilogo-testo">…</span>
+<select id="scelta-lingua" title="Lingua di pannello e Jarvis" style="background:transparent;color:inherit;border:1px solid var(--bordo);border-radius:8px;padding:4px 6px"></select>
+<script>
+(function () {
+  var s = document.getElementById("scelta-lingua"), L = window.LINGUE || { it: "Italiano" };
+  Object.keys(L).forEach(function (k) { var o = document.createElement("option"); o.value = k; o.textContent = L[k]; s.appendChild(o); });
+  s.value = window.LINGUA || "it";
+  s.addEventListener("change", function () {
+    fetch("/api/pc/lingua", { method: "POST", headers: { "X-Token": location.hash.slice(1), "Content-Type": "application/json" },
+                              body: JSON.stringify({ lingua: s.value }) }).then(function (r) { if (r.ok) location.reload(); });
+  });
+})();
+</script>
     <a id="vai-impostazioni" href="/impostazioni">⚙️ Impostazioni</a>
   </div>
 </header>
