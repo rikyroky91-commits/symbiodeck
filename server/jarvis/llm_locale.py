@@ -1,28 +1,37 @@
-"""LLM locale sulla GPU (llama-server di C:\\Users\\<utente>\\llm, lo stesso del worker): zero token Claude.
+"""LLM locale sul PC: zero token Claude. Quale e dove lo dice server/modello_locale.py (configurazione guidata: la
+cartella del worker C:\\Users\\<utente>\\llm, llama.cpp scaricato dal pannello o un server esterno come Ollama).
 
 Serve a due cose: frasi brevi (gli aggiornamenti "a che punto sono", quando il server è già acceso) e la modalità
 emergenza (senza Internet o fuori dai limiti di Claude, vedi emergenza.py)."""
 import json
+import sys
 import urllib.request
 from pathlib import Path
 
-INDIRIZZO = "http://127.0.0.1:8099"
-CARTELLA_LLM = Path.home() / "llm"
+try:
+    import modello_locale
+except ImportError:      # jarvis importato da fuori della cartella server
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    import modello_locale
+
+
+def indirizzo():
+    return modello_locale.indirizzo()
+
+
+def nome():
+    return modello_locale.nome_modello()
 
 
 def attivo(attesa=1.5):
-    """True se llama-server risponde (acceso dal worker o dalla modalità emergenza)."""
-    try:
-        with urllib.request.urlopen(INDIRIZZO + "/health", timeout=attesa) as r:
-            return json.loads(r.read()).get("status") == "ok"
-    except (OSError, ValueError):
-        return False
+    """True se il modello locale risponde (acceso dal worker, dal pannello o dalla modalità emergenza)."""
+    return modello_locale.attivo(attesa)
 
 
 def contesto(attesa=2):
     """Token di contesto di llama-server per richiesta (GET /props), o None se non lo dice."""
     try:
-        with urllib.request.urlopen(INDIRIZZO + "/props", timeout=attesa) as r:
+        with urllib.request.urlopen(indirizzo() + "/props", timeout=attesa) as r:
             d = json.loads(r.read())
     except (OSError, ValueError):
         return None
@@ -32,9 +41,9 @@ def contesto(attesa=2):
 
 def frase(sistema, utente, max_token=80, attesa=15, una_riga=True):
     """Una risposta breve dal modello locale (API compatibile OpenAI di llama-server). None se non va."""
-    corpo = {"model": "worker", "max_tokens": max_token, "temperature": 0.7,
+    corpo = {"model": nome(), "max_tokens": max_token, "temperature": 0.7,
              "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": utente}]}
-    r = urllib.request.Request(INDIRIZZO + "/v1/chat/completions", data=json.dumps(corpo).encode("utf-8"),
+    r = urllib.request.Request(indirizzo() + "/v1/chat/completions", data=json.dumps(corpo).encode("utf-8"),
                                headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(r, timeout=attesa) as risposta:
@@ -50,7 +59,7 @@ def frase(sistema, utente, max_token=80, attesa=15, una_riga=True):
 def vede(attesa=1.5):
     """True se llama-server è acceso con un modello che vede le immagini (avviato con --mmproj): GET /props."""
     try:
-        with urllib.request.urlopen(INDIRIZZO + "/props", timeout=attesa) as r:
+        with urllib.request.urlopen(indirizzo() + "/props", timeout=attesa) as r:
             d = json.loads(r.read())
     except (OSError, ValueError):
         return False
@@ -64,9 +73,9 @@ def descrivi(jpeg, domanda="Descrivi in due frasi brevi, in italiano, chi e cosa
     import base64
     contenuto = [{"type": "text", "text": domanda},
                  {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}]
-    corpo = {"model": "worker", "max_tokens": max_token, "temperature": 0.3,
+    corpo = {"model": nome(), "max_tokens": max_token, "temperature": 0.3,
              "messages": [{"role": "user", "content": contenuto}]}
-    r = urllib.request.Request(INDIRIZZO + "/v1/chat/completions", data=json.dumps(corpo).encode("utf-8"),
+    r = urllib.request.Request(indirizzo() + "/v1/chat/completions", data=json.dumps(corpo).encode("utf-8"),
                                headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(r, timeout=attesa) as risposta:

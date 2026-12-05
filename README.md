@@ -78,15 +78,20 @@ Jarvis answers out loud through the tablet. It runs on your Claude subscription:
   **without Gradle** (aapt2 + javac + d8)
 
 ### Try it
-1. **PC (Windows 10/11)**: download this repo, right-click `installa.ps1` → *Run with PowerShell*. It installs the
-   only dependency, sets the server to start at login and opens the settings page. No admin rights needed.
+1. **PC (Windows 10/11)**: download this repo and double-click **`installa.cmd`**. No admin rights needed. If Python is
+   missing it offers to install it (winget), then sets the server to start at login and opens the **setup wizard**.
    Optional: [MSI Afterburner](https://www.msi.com/Landing/afterburner) for FPS and CPU temperature.
-2. **Tablet (Android 8+)**: install `PannelloPC.apk` from the
+2. **🧭 Setup wizard** (*Pannello PC - Configurazione* on the Desktop): green, red and grey lights show what's ready,
+   what's missing and what's optional, and every missing piece is one click away, installed in the background with a
+   progress bar: Jarvis, Claude Code and its login, Alexa, gestures, tablet pairing.
+3. **Tablet (Android 8+)**: install `PannelloPC.apk` from the
    [latest release](https://github.com/rikyroky91-commits/symbiodeck/releases/latest) and open it. It finds the PC by
-   itself. To pair another tablet later: settings → **📲 Abbina un tablet**.
-3. **Jarvis**: answer "s" when `installa.ps1` asks (≈3 GB: `requirements-jarvis.txt`), install Claude Code and run
-   `claude auth login` once. `installa.ps1` also offers the gestures and Alexa extras.
-4. Optional extras: [Apollo](https://github.com/ClassicOldSong/Apollo) on the PC and Artemis on the tablet for the
+   itself while pairing is open (wizard → **📲 Apri l'abbinamento**).
+4. **🧠 Local brain for Jarvis** (optional, in the wizard): the panel downloads llama.cpp and the model that best fits
+   your graphics card (from Qwen3 4B up to Qwen 3.8 27B, the one we run on a 12 GB RTX 3080 Ti), or uses a server you
+   already have (Ollama, llama-server). Jarvis switches to it without Internet, when Claude's usage limit is hit or
+   in private mode. Zero tokens, nothing leaves the PC.
+5. Optional extras: [Apollo](https://github.com/ClassicOldSong/Apollo) on the PC and Artemis on the tablet for the
    second monitor; root/system-app install for the full power-management features (see `LEGGIMI.md`).
 
 > The interface is currently in Italian.
@@ -111,6 +116,8 @@ parte quando giochi, senza Internet passa a un modello locale. Comanda luci e TV
 mano, fa da telecamera di sicurezza (**sentinella**), con la **modalità Ultron** resta attento a chi c'è nella stanza
 senza mandare audio o video a Claude, e si usa anche dal visore Quest 3, dall'iPhone e dall'Apple Watch.
 
-Per provarlo: sul PC `installa.ps1`, sul tablet l'APK dalle
-[Release](https://github.com/rikyroky91-commits/symbiodeck/releases/latest); il tablet trova il PC da solo.
+Per provarlo: sul PC doppio clic su `installa.cmd`, poi la **configurazione guidata** fa il resto con un clic per
+parte (Jarvis, Claude Code, Alexa, gesti e il **cervello locale**: llama.cpp e il modello giusto per la tua scheda
+video). Sul tablet l'APK dalle [Release](https://github.com/rikyroky91-commits/symbiodeck/releases/latest): trova il PC
+da solo.
 La documentazione tecnica completa (in italiano) è in [LEGGIMI.md](LEGGIMI.md).

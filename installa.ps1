@@ -1,6 +1,10 @@
 # Pannello PC - installazione sul PC Windows (nessun permesso di amministratore richiesto)
-# Uso:  tasto destro su installa.ps1 > "Esegui con PowerShell"
-#   oppure:  powershell -ExecutionPolicy Bypass -File installa.ps1
+# Uso:  doppio clic su installa.cmd
+#   oppure:  tasto destro su installa.ps1 > "Esegui con PowerShell"
+#   oppure:  powershell -ExecutionPolicy Bypass -File installa.ps1 [-SoloBase]
+# -SoloBase: niente domande sulle parti facoltative (Jarvis, Alexa, gesti): si aggiungono dopo dalla
+# Configurazione guidata, insieme al cervello locale di Jarvis.
+param([switch]$SoloBase)
 $ErrorActionPreference = "Stop"
 $qui = Split-Path -Parent $MyInvocation.MyCommand.Path
 $server = Join-Path $qui "server"
@@ -8,11 +12,29 @@ $server = Join-Path $qui "server"
 Write-Host "`n=== Pannello PC: installazione ===`n" -ForegroundColor Cyan
 
 # 1. Python 3.9+
-$py = Get-Command python.exe -ErrorAction SilentlyContinue
-if (-not $py) {
-    Write-Host "Python non trovato. Installalo da https://www.python.org/downloads/ (spunta 'Add python.exe to PATH')" -ForegroundColor Yellow
-    Write-Host "oppure con:  winget install Python.Python.3.12" -ForegroundColor Yellow
-    exit 1
+function Test-Python {
+    # "python.exe" senza Python e' il collegamento al Microsoft Store (WindowsApps): non conta
+    $p = Get-Command python.exe -ErrorAction SilentlyContinue
+    if (-not $p) { return $false }
+    & python.exe -c "import sys" 2>$null
+    return $LASTEXITCODE -eq 0
+}
+if (-not (Test-Python)) {
+    Write-Host "Python non trovato." -ForegroundColor Yellow
+    $si = $false
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        $si = (Read-Host "Lo installo adesso (Python 3.12 con winget, ~30 MB)? [S/n]") -notmatch '^[nN]'
+    }
+    if ($si) {
+        winget install --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements
+        # il PATH nuovo vale per le finestre aperte dopo: lo si rilegge qui
+        $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
+    }
+    if (-not (Test-Python)) {
+        Write-Host "Installa Python da https://www.python.org/downloads/ (spunta 'Add python.exe to PATH'), poi rilancia." -ForegroundColor Yellow
+        Read-Host "Premi Invio per chiudere"
+        exit 1
+    }
 }
 $versione = & python.exe -c "import sys; print('%d.%d' % sys.version_info[:2])"
 if ([version]$versione -lt [version]"3.9") { Write-Host "Serve Python 3.9 o piu' recente (trovato $versione)" -ForegroundColor Yellow; exit 1 }
@@ -22,8 +44,13 @@ Write-Host "[1/4] Python $versione trovato"
 & python.exe -m pip install --user --quiet --disable-pip-version-check -r (Join-Path $qui "requirements.txt")
 Write-Host "[2/4] Dipendenze installate"
 
+if (-not $SoloBase) {
+    Write-Host "`nParti facoltative: Invio = salta. Si possono aggiungere quando vuoi dalla Configurazione guidata." -ForegroundColor Cyan
+}
+function Chiedi($domanda) { if ($SoloBase) { return "n" } return Read-Host $domanda }
+
 # 2b. Jarvis (facoltativo): comandi vocali con Claude Code, circa 3 GB di librerie e modelli
-$jarvis = Read-Host "Installare anche Jarvis, i comandi vocali ('Hey Jarvis')? Servono ~3 GB e Claude Code. [s/N]"
+$jarvis = Chiedi "Installare anche Jarvis, i comandi vocali ('Hey Jarvis')? Servono ~3 GB e Claude Code. [s/N]"
 if ($jarvis -match '^[sSyY]') {
     & python.exe -m pip install --user --quiet --disable-pip-version-check -r (Join-Path $qui "requirements-jarvis.txt")
     & python.exe -c "import openwakeword.utils as u; u.download_models(model_names=['hey_jarvis'])"
@@ -32,13 +59,13 @@ if ($jarvis -match '^[sSyY]') {
     New-Item -ItemType Directory -Force $piper | Out-Null
     & python.exe -m piper.download_voices --download-dir $piper it_IT-paola-medium
     if (-not (Get-Command claude -ErrorAction SilentlyContinue) -and -not (Test-Path "$env:USERPROFILE\.local\bin\claude.exe")) {
-        Write-Host "      Claude Code non trovato: installalo da https://claude.com/claude-code e poi esegui 'claude auth login'" -ForegroundColor Yellow
+        Write-Host "      Claude Code non trovato: installalo e accedi dalla Configurazione guidata (o da https://claude.com/claude-code)" -ForegroundColor Yellow
     }
     Write-Host "      Jarvis installato: parte con il pannello. Sul tablet: scorri dal bordo sinistro verso destra."
 }
 
 # 2c. Casa (facoltativo): luci e TV di Alexa dal pannello e da Jarvis
-$casa = Read-Host "Comandare luci e TV di Alexa dal tablet e da Jarvis? Poche librerie, l'accesso ad Alexa si fa poi nelle impostazioni. [s/N]"
+$casa = Chiedi "Comandare luci e TV di Alexa dal tablet e da Jarvis? Poche librerie, l'accesso ad Alexa si fa poi nelle impostazioni. [s/N]"
 if ($casa -match '^[sSyY]') {
     # aioamazondevices vuole Python 3.12 o piu' nuovo: se python.exe e' piu' vecchio si usa un altro Python (py -3.1x),
     # che casa.py avvia a parte (server\casa_processo.py). Il pannello e Jarvis restano sul loro Python.
@@ -68,7 +95,7 @@ if ($casa -match '^[sSyY]') {
 }
 
 # 2d. Gesti (facoltativo): la telecamera davanti del tablet guarda la mano, questo PC riconosce il gesto (MediaPipe)
-$gesti = Read-Host "Comandare il PC con i gesti davanti al tablet (Jarvis, luci, replay e screenshot nei giochi...)? ~500 MB di librerie, tutto in locale. [s/N]"
+$gesti = Chiedi "Comandare il PC con i gesti davanti al tablet (Jarvis, luci, replay e screenshot nei giochi...)? ~500 MB di librerie, tutto in locale. [s/N]"
 if ($gesti -match '^[sSyY]') {
     # in una cartella a parte (server\gesti-librerie): non tocca le librerie di Jarvis. PIP_USER=0 perche' il Python
     # dello Store (e pip.ini con user=yes) aggiunge --user, che con --target da' errore
@@ -98,6 +125,9 @@ Write-Host "Ora sul tablet Android:" -ForegroundColor Green
 Write-Host "  1. installa PannelloPC.apk (dalla pagina Releases del progetto su GitHub)"
 Write-Host "  2. aprila: entro 10 minuti trova questo PC da sola, sulla stessa rete Wi-Fi o col cavo USB"
 Write-Host "     (se Windows chiede di consentire Python nel firewall, scegli 'Reti private')"
-Write-Host "  3. per abbinare un altro tablet piu' tardi: 'Pannello PC - Impostazioni' > 'Abbina un tablet'`n"
-$link = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter "Pannello PC - Impostazioni.url" -ErrorAction SilentlyContinue | Select-Object -First 1
+Write-Host "  3. per abbinare un altro tablet piu' tardi: 'Pannello PC - Configurazione' > 'Apri l'abbinamento'`n"
+Write-Host "Si apre la Configurazione guidata (collegamento 'Pannello PC - Configurazione' sul Desktop): cosa manca," -ForegroundColor Green
+Write-Host "Jarvis, Claude Code e il cervello locale (un modello sulla scheda video, scaricato con un clic).`n" -ForegroundColor Green
+$link = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter "Pannello PC - Configurazione.url" -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $link) { $link = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter "Pannello PC - Impostazioni.url" -ErrorAction SilentlyContinue | Select-Object -First 1 }
 if ($link) { Start-Process $link.FullName }

@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pannello PC – Configurazione guidata</title>
+<style>
+  :root { --sfondo:#07090d; --scheda:#10151d; --scheda2:#151c27; --bordo:rgba(255,255,255,.08); --testo:#e8eef6;
+          --tenue:#7d8a9c; --acc:#35c8ff; --ok:#3ddc97; --ko:#ff4d5e; --gpu:#76b900; --giallo:#ffc145; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--sfondo); color: var(--testo); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  body { background: radial-gradient(900px 500px at 10% -10%, rgba(53,200,255,.08), transparent 60%),
+                     radial-gradient(900px 500px at 90% -10%, rgba(118,185,0,.08), transparent 60%), var(--sfondo); min-height: 100vh; }
+  button, input, select { font: inherit; color: inherit; }
+  select, input[type=text] { background: #0a0e14; border: 1px solid var(--bordo); border-radius: 10px; padding: 8px 10px; }
+  input[type=text] { width: 100%; }
+  input:focus, select:focus { outline: 2px solid rgba(53,200,255,.5); outline-offset: 0; }
+  button { cursor: pointer; border: 1px solid var(--bordo); background: var(--scheda2); border-radius: 10px; padding: 8px 12px; }
+  button:hover:not(:disabled) { border-color: rgba(53,200,255,.5); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primario { background: var(--acc); color: #00131c; font-weight: 600; border: 0; }
+  a { color: var(--acc); }
+  header { display: flex; align-items: center; gap: 16px; padding: 18px 28px; border-bottom: 1px solid var(--bordo); flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  header .destra { margin-left: auto; display: flex; gap: 12px; align-items: center; color: var(--tenue); }
+  .riepilogo { display: flex; gap: 6px; align-items: center; }
+  .riepilogo i { width: 26px; height: 6px; border-radius: 3px; background: #25303e; }
+  .riepilogo i.ok { background: var(--ok); }
+  main { max-width: 1060px; margin: 0 auto; padding: 22px 28px 60px; display: flex; flex-direction: column; gap: 18px; }
+  .intro { color: var(--tenue); margin: 0; }
+  section { background: linear-gradient(180deg, var(--scheda2), var(--scheda)); border: 1px solid var(--bordo); border-radius: 18px; padding: 18px 20px; }
+  section > h2 { margin: 0 0 2px; font-size: 17px; display: flex; align-items: center; gap: 10px; }
+  section > h2 .num { width: 26px; height: 26px; border-radius: 50%; background: #1d2734; display: inline-flex; align-items: center;
+                      justify-content: center; font-size: 13px; color: var(--tenue); flex: none; }
+  section.pronta > h2 .num { background: var(--ok); color: #00140a; }
+  section > p.sotto { margin: 0 0 12px 36px; color: var(--tenue); font-size: 13px; }
+  .voci { display: flex; flex-direction: column; gap: 6px; margin-left: 36px; }
+  .voce { display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; align-items: center; padding: 8px 10px;
+          background: var(--scheda); border: 1px solid var(--bordo); border-radius: 12px; }
+  .voce .luce { width: 11px; height: 11px; border-radius: 50%; background: var(--ko); justify-self: center; }
+  .voce .luce.ok { background: var(--ok); box-shadow: 0 0 8px rgba(61,220,151,.5); }
+  .voce .luce.fac { background: #3a4656; }
+  .voce small { color: var(--tenue); display: block; font-size: 12px; word-break: break-all; }
+  .voce .azioni { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .barra { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0 0 36px; }
+  .lavoro { margin: 10px 0 0 36px; padding: 10px 12px; border: 1px solid rgba(53,200,255,.3); border-radius: 12px; background: #0a1119; display: none; }
+  .lavoro.visto { display: block; }
+  .lavoro.ko { border-color: rgba(255,77,94,.5); }
+  .lavoro .testo { font-weight: 600; }
+  .lavoro progress { width: 100%; height: 8px; margin: 8px 0 4px; accent-color: var(--acc); }
+  .lavoro pre { margin: 6px 0 0; max-height: 160px; overflow: auto; font: 11.5px/1.4 Consolas, monospace; color: var(--tenue); white-space: pre-wrap; }
+  .modi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 4px 0 0 36px; }
+  .modi button { text-align: left; padding: 10px 12px; border-radius: 12px; }
+  .modi button b { display: block; margin-bottom: 2px; }
+  .modi button span { color: var(--tenue); font-size: 12px; }
+  .modi button.scelto { border-color: var(--acc); background: #0e2433; }
+  .pannello-modo { display: none; margin: 14px 0 0 36px; }
+  .pannello-modo.visto { display: block; }
+  .catalogo { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 8px; margin-top: 8px; }
+  .modello { padding: 10px 12px; background: var(--scheda); border: 1px solid var(--bordo); border-radius: 12px; display: flex; flex-direction: column; gap: 4px; }
+  .modello.consigliato { border-color: rgba(118,185,0,.6); }
+  .modello.troppo { opacity: .55; }
+  .modello .righe { display: flex; gap: 8px; align-items: center; }
+  .modello .righe button { margin-left: auto; }
+  .etichetta { font-size: 11px; padding: 1px 7px; border-radius: 20px; background: rgba(118,185,0,.18); color: var(--gpu); }
+  .etichetta.blu { background: rgba(53,200,255,.15); color: var(--acc); }
+  .tenue { color: var(--tenue); font-size: 12.5px; }
+  .campi { display: grid; grid-template-columns: 160px 1fr; gap: 8px 12px; align-items: center; max-width: 720px; }
+  .stato-modello { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 20px; background: #0a0e14; border: 1px solid var(--bordo); }
+  .stato-modello i { width: 10px; height: 10px; border-radius: 50%; background: #3a4656; }
+  .stato-modello.acceso i { background: var(--ok); box-shadow: 0 0 8px rgba(61,220,151,.6); }
+  h3 { margin: 16px 0 4px; font-size: 14px; }
+  .avviso { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: #0e2433; border: 1px solid rgba(53,200,255,.4);
+            padding: 10px 16px; border-radius: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  .avviso.si { opacity: 1; } .avviso.ko { background: #3a1d24; border-color: rgba(255,77,94,.5); }
+  @media (max-width: 800px) { .modi { grid-template-columns: 1fr 1fr; } .voci, .barra, .modi, .pannello-modo, .lavoro, section > p.sotto { margin-left: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🧭 Configurazione guidata</h1>
+  <div class="destra">
+    <div class="riepilogo" id="riepilogo" title="Passi pronti"></div>
+    <span id="riepilogo-testo">…</span>
+    <a id="vai-impostazioni" href="/impostazioni">⚙️ Impostazioni</a>
+  </div>
+</header>
+
+<main>
+  <p class="intro">Passo per passo: cosa c'è già (luce verde), cosa manca (rossa) e le parti facoltative (grigia). Ogni installazione
+    parte con un clic e va avanti in sottofondo: puoi chiudere la pagina e tornare dopo. Tutto resta su questo PC.</p>
+
+  <section id="s-pannello">
+    <h2><span class="num">1</span>🖥️ Pannello sul PC</h2>
+    <p class="sotto">Il server che manda al tablet temperature, FPS, app e scorciatoie.</p>
+    <div class="voci" id="v-pannello"></div>
+    <div class="lavoro" id="l-base"></div>
+    <div class="lavoro" id="l-avvio"></div>
+  </section>
+
+  <section id="s-tablet">
+    <h2><span class="num">2</span>📱 Tablet Android</h2>
+    <p class="sotto">Installa <b>PannelloPC.apk</b> sul tablet (Android 8 o più nuovo) e aprila: nella stessa rete Wi-Fi, o col cavo USB, trova
+      questo PC da sola mentre l'abbinamento è aperto. Se Windows chiede di consentire Python nel firewall, scegli "Reti private".</p>
+    <div class="voci" id="v-tablet"></div>
+    <div class="barra">
+      <button class="primario" id="abbina">📲 Apri l'abbinamento (10 minuti)</button>
+      <a href="https://github.com/rikyroky91-commits/symbiodeck/releases/latest" target="_blank" rel="noopener">⬇ Scarica l'APK per il tablet</a>
+      <span class="tenue" id="abbina-stato"></span>
+    </div>
+  </section>
+
+  <section id="s-jarvis">
+    <h2><span class="num">3</span>🎙️ Jarvis</h2>
+    <p class="sotto">Dici "Hey Jarvis" al tablet e Claude Code fa sul PC quello che chiedi, rispondendo a voce. Usa il tuo abbonamento
+      Claude: nessun'altra chiave. Wake word e riconoscimento della voce girano sul PC.</p>
+    <div class="voci" id="v-jarvis"></div>
+    <div class="lavoro" id="l-jarvis"></div>
+  </section>
+
+  <section id="s-cervello">
+    <h2><span class="num">4</span>🧠 Cervello locale <span class="etichetta blu">facoltativo</span></h2>
+    <p class="sotto">Un modello che gira sulla scheda video di questo PC: Jarvis lo usa senza Internet, quando Claude è fuori dai limiti
+      d'uso o in modalità privata. Zero token, niente esce dal PC. Come facciamo noi: Qwen 3.8 27B su llama.cpp.</p>
+    <div class="modi" id="modi">
+      <button data-modo="nessuno"><b>Nessuno</b><span>solo Claude</span></button>
+      <button data-modo="gestito"><b>Lo installa il pannello</b><span>llama.cpp + un modello, con un clic</span></button>
+      <button data-modo="esterno"><b>Ho già un server</b><span>Ollama, llama-server… con l'API Anthropic</span></button>
+      <button data-modo="cartella"><b>Cartella con script</b><span>start-server.ps1 / stop-server.ps1</span></button>
+    </div>
+
+    <div class="pannello-modo" id="p-gestito">
+      <div class="tenue" id="gpu"></div>
+      <h3>1 · llama.cpp</h3>
+      <div class="barra" style="margin-left:0">
+        <span id="llama-stato" class="tenue"></span>
+        <select id="llama-gpu" title="Quale versione di llama.cpp scaricare">
+          <option value="auto">scheda video: automatica</option><option value="cuda">NVIDIA (CUDA)</option>
+          <option value="vulkan">AMD / Intel (Vulkan)</option><option value="cpu">solo processore</option>
+        </select>
+        <button id="llama-installa" class="primario">⬇ Installa llama.cpp</button>
+      </div>
+      <h3>2 · Il modello</h3>
+      <div class="tenue">Quello con l'etichetta verde è il più sveglio che entra nella tua scheda video (con 32K token di conversazione).</div>
+      <div class="catalogo" id="catalogo"></div>
+      <div class="barra" style="margin-left:0">
+        <input type="text" id="link" placeholder="…oppure un link di Hugging Face a un file .gguf" style="flex:1;min-width:280px">
+        <button id="link-scarica">⬇ Scarica</button>
+        <button id="importa">📂 Ho già un file .gguf…</button>
+      </div>
+      <div class="lavoro" id="l-llama"></div>
+      <div class="lavoro" id="l-modello-scarica"></div>
+      <h3>3 · Quale usare</h3>
+      <div class="campi">
+        <span>Modello</span><select id="g-modello"></select>
+        <span>Memoria della conversazione</span>
+        <select id="g-contesto">
+          <option value="8192">8K token (scheda piccola)</option><option value="16384">16K token</option>
+          <option value="32768">32K token (consigliata)</option><option value="65536">64K token (serve tanta memoria)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="pannello-modo" id="p-esterno">
+      <div class="campi">
+        <span>Indirizzo</span><input type="text" id="e-indirizzo" placeholder="http://127.0.0.1:11434">
+        <span>Nome del modello</span><input type="text" id="e-nome" placeholder="es. qwen3:8b">
+        <span></span><div><button id="e-salva" class="primario">Salva</button></div>
+      </div>
+      <p class="tenue">Il server deve parlare l'API di Anthropic (<code>/v1/messages</code>): in emergenza Jarvis usa Claude Code puntato lì.
+        llama-server e Ollama lo fanno. Va acceso a mano: il pannello lo usa e basta. "Prova" qui sotto controlla che vada.</p>
+    </div>
+
+    <div class="pannello-modo" id="p-cartella">
+      <div class="campi">
+        <span>Cartella</span><input type="text" id="c-cartella" placeholder="C:\Users\…\llm">
+        <span>Profilo</span>
+        <select id="c-profilo"><option value="27b">27b (32K di contesto)</option><option value="27b-mtp">27b-mtp (più veloce, 16K)</option></select>
+        <span></span><div><button id="c-salva" class="primario">Salva</button></div>
+      </div>
+      <p class="tenue">Una cartella con <code>start-server.ps1 [-Mode profilo]</code> che accende un server su 127.0.0.1:8099 (alias
+        <code>worker</code>) e <code>stop-server.ps1</code> che lo spegne: è il worker locale che usiamo noi. Il profilo passa a
+        <code>-Mode</code>.</p>
+    </div>
+
+    <div id="p-comune" style="display:none">
+      <h3 style="margin-left:36px">Prova e uso</h3>
+      <div class="barra">
+        <span class="stato-modello" id="m-stato"><i></i><span>…</span></span>
+        <button id="m-avvia" class="primario">▶ Accendi e prova</button>
+        <button id="m-prova">💬 Prova</button>
+        <button id="m-ferma">⏹ Spegni</button>
+      </div>
+      <div class="barra">
+        <span>Jarvis lo usa:</span>
+        <button data-emergenza="auto" title="Senza Internet o quando Claude è fuori dai limiti">Quando serve</button>
+        <button data-emergenza="sempre" title="Sempre il modello locale, mai Claude">Sempre</button>
+        <button data-emergenza="mai">Mai</button>
+        <span class="tenue" id="emergenza-nota"></span>
+      </div>
+      <div class="lavoro" id="l-modello"></div>
+    </div>
+  </section>
+
+  <section id="s-extra">
+    <h2><span class="num">5</span>✨ Extra <span class="etichetta blu">facoltativi</span></h2>
+    <p class="sotto">Si possono aggiungere quando vuoi.</p>
+    <div class="voci" id="v-extra"></div>
+    <div class="lavoro" id="l-casa"></div>
+    <div class="lavoro" id="l-gesti"></div>
+  </section>
+</main>
+<div class="avviso" id="avviso"></div>
+
+<script>
+(function () {
+  "use strict";
+  var token = location.hash.slice(1);
+  var $ = function (id) { return document.getElementById(id); };
+  var dati = null, portaJarvis = 47802, jarvisImp = null, inCorso = false;
+  $("vai-impostazioni").href = "/impostazioni#" + token;
+
+  function api(p, corpo, base) {
+    var o = { headers: { "X-Token": token } };
+    if (corpo !== undefined) { o.method = "POST"; o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(corpo); }
+    return fetch((base || "") + p, o).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.errore || ("errore " + r.status)); return j; });
+    });
+  }
+  function jarvis(p, corpo) { return api(p, corpo, location.protocol + "//" + location.hostname + ":" + portaJarvis); }
+  var tAvviso;
+  function avviso(t, ko) {
+    var a = $("avviso"); a.textContent = t; a.className = "avviso si" + (ko ? " ko" : "");
+    clearTimeout(tAvviso); tAvviso = setTimeout(function () { a.className = "avviso"; }, ko ? 6000 : 2500);
+  }
+  function el(tag, cls, testo) { var e = document.createElement(tag); if (cls) e.className = cls; if (testo != null) e.textContent = testo; return e; }
+  function bottone(testo, f, primario) {
+    var b = el("button", primario ? "primario" : "", testo);
+    b.onclick = function () { b.disabled = true; Promise.resolve(f()).catch(function (e) { avviso(e.message, true); }).then(function () { b.disabled = false; }); };
+    return b;
+  }
+  function link(testo, url) { var a = el("a", "", testo); a.href = url; a.target = "_blank"; a.rel = "noopener"; return a; }
+  function mb(n) { return n >= 1024 ? (n / 1024).toFixed(1).replace(".", ",") + " GB" : n + " MB"; }
+  function installa(cosa) { return api("/api/pc/configura/installa", { cosa: cosa }).then(function () { avviso("Installazione partita"); segui(); }); }
+
+  // ------------------------------------------------------------ voci con la luce
+  function voci(box, elenco, azioni) {
+    box.innerHTML = "";
+    elenco.forEach(function (v) {
+      var r = el("div", "voce");
+      r.appendChild(el("span", "luce" + (v.ok === true ? " ok" : v.ok === null ? " fac" : "")));
+      var t = el("div", "", v.titolo); if (v.dettaglio) t.appendChild(el("small", "", v.dettaglio)); r.appendChild(t);
+      var a = el("div", "azioni");
+      (azioni[v.id] ? azioni[v.id](v) : []).forEach(function (x) { if (x) a.appendChild(x); });
+      if (v.link && !v.ok && !(azioni[v.id] && azioni[v.id].senzaLink)) a.appendChild(link("Dove trovarlo", v.link));
+      r.appendChild(a); box.appendChild(r);
+    });
+  }
+  function pronta(id, elenco) {
+    var ok = elenco.every(function (v) { return v.ok !== false; });
+    $(id).classList.toggle("pronta", ok); return ok;
+  }
+
+  function mostra(d) {
+    dati = d; portaJarvis = d.porta_jarvis || portaJarvis;
+    var c = d.controlli;
+    voci($("v-pannello"), c.pannello, {
+      psutil: function (v) { return v.ok ? [] : [bottone("⬇ Installa", function () { return installa("base"); }, true)]; },
+      avvio: function (v) { return v.ok ? [] : [bottone("Attiva", function () { return installa("avvio"); }, true)]; }
+    });
+    voci($("v-tablet"), c.tablet, {});
+    $("abbina-stato").textContent = d.abbinamento ? "abbinamento aperto ancora " + Math.ceil(d.abbinamento / 60) + " min" : "";
+    var j = {}; c.jarvis.forEach(function (v) { j[v.id] = v; });
+    voci($("v-jarvis"), c.jarvis, {
+      librerie: function (v) { return v.ok ? [] : [bottone("⬇ Installa Jarvis", function () { return installa("jarvis"); }, true)]; },
+      claude: function (v) { return v.ok ? [] : [bottone("⬇ Installa Claude Code", function () {
+        return api("/api/pc/configura/claude", { azione: "installa" }).then(function () { avviso("Si apre una finestra: segui le istruzioni, poi torna qui"); });
+      }, true)]; },
+      accesso: function (v) { return v.ok || !j.claude.ok ? [] : [bottone("🔑 Accedi a Claude", function () {
+        return api("/api/pc/configura/claude", { azione: "accedi" }).then(function () { avviso("Si apre una finestra e poi il browser: accedi e torna qui"); });
+      }, true)]; },
+      acceso: function (v) { return v.ok ? [bottone("▶ Prova la voce", function () { return jarvis("/jarvis/prova-voce", {}); })] : []; }
+    });
+    var extra = { casa: function (v) { return v.ok ? [] : [bottone("⬇ Installa", function () { return installa("casa"); })]; },
+                  gesti: function (v) { return v.ok ? [] : [bottone("⬇ Installa", function () { return installa("gesti"); })]; } };
+    voci($("v-extra"), c.extra, extra);
+    var passi = [pronta("s-pannello", c.pannello), pronta("s-tablet", c.tablet), pronta("s-jarvis", c.jarvis),
+                 mostraModello(d.modello), pronta("s-extra", c.extra)];
+    var r = $("riepilogo"); r.innerHTML = "";
+    // null = facoltativo e non scelto: non manca niente
+    passi.forEach(function (ok) { r.appendChild(el("i", ok !== false ? "ok" : "")); });
+    $("riepilogo-testo").textContent = passi.filter(function (x) { return x !== false; }).length + " di " + passi.length + " passi pronti";
+    lavori(d.lavori);
+  }
+
+  // ------------------------------------------------------------ cervello locale
+  function mostraModello(m) {
+    var imp = m.impostazioni, modo = m.modo;
+    Array.prototype.forEach.call(document.querySelectorAll("#modi button"), function (b) {
+      b.classList.toggle("scelto", b.getAttribute("data-modo") === modo);
+      if (b.getAttribute("data-modo") === "cartella") b.querySelector("span").textContent =
+        m.cartella_worker_c_e ? "trovata: " + m.cartella_worker : "start-server.ps1 / stop-server.ps1";
+    });
+    ["gestito", "esterno", "cartella"].forEach(function (x) { $("p-" + x).classList.toggle("visto", x === modo); });
+    $("p-comune").style.display = modo === "nessuno" ? "none" : "";
+    // gestito
+    $("gpu").textContent = m.gpu ? "Scheda video: " + m.gpu.nome + " · " + mb(m.gpu.mb) + " di memoria"
+                                 : "Nessuna scheda NVIDIA trovata: con AMD o Intel scegli Vulkan, altrimenti va sul processore (lento).";
+    $("llama-stato").textContent = m.llama ? "✓ installato: " + m.versione_llama : "non ancora installato";
+    $("llama-installa").textContent = m.llama ? "↻ Aggiorna llama.cpp" : "⬇ Installa llama.cpp";
+    $("llama-installa").className = m.llama ? "" : "primario";
+    $("llama-gpu").value = imp.gpu;
+    var cat = $("catalogo"); cat.innerHTML = "";
+    m.catalogo.forEach(function (x) {
+      var b = el("div", "modello" + (x.consigliato ? " consigliato" : "") + (x.entra ? "" : " troppo"));
+      var r1 = el("div", "righe"); r1.appendChild(el("b", "", x.nome));
+      if (x.consigliato) r1.appendChild(el("span", "etichetta", "consigliato"));
+      if (!x.entra) r1.appendChild(el("span", "tenue", "serve una scheda più grande"));
+      b.appendChild(r1);
+      b.appendChild(el("div", "tenue", x.nota));
+      var r2 = el("div", "righe"); r2.appendChild(el("span", "tenue", mb(x.mb) + " · scheda da " + x.vram + " GB"));
+      if (x.scaricato) r2.appendChild(el("span", "etichetta blu", "✓ scaricato"));
+      else r2.appendChild(bottone("⬇ Scarica", function () {
+        return api("/api/pc/configura/modello/scarica", { id: x.id }).then(function () { avviso("Scaricamento partito"); segui(); });
+      }, x.consigliato));
+      b.appendChild(r2); cat.appendChild(b);
+    });
+    var sel = $("g-modello"); sel.innerHTML = "";
+    if (!m.modelli.length) sel.appendChild(el("option", "", "nessun modello scaricato"));
+    m.modelli.forEach(function (n) { var o = el("option", "", n); o.value = n; sel.appendChild(o); });
+    if (imp.modello) sel.value = imp.modello;
+    $("g-contesto").value = String(imp.contesto);
+    // esterno e cartella
+    if (document.activeElement !== $("e-indirizzo")) $("e-indirizzo").value = modo === "esterno" ? imp.indirizzo : "";
+    if (document.activeElement !== $("e-nome")) $("e-nome").value = modo === "esterno" ? imp.nome : "";
+    if (document.activeElement !== $("c-cartella")) $("c-cartella").value = imp.cartella || m.cartella_worker;
+    // stato
+    var s = $("m-stato");
+    s.className = "stato-modello" + (m.attivo ? " acceso" : "");
+    s.querySelector("span").textContent = m.attivo ? "acceso su " + m.indirizzo : "spento";
+    $("m-avvia").disabled = m.attivo || (modo === "gestito" && !(m.llama && m.modelli.length));
+    $("m-avvia").textContent = modo === "esterno" ? "💬 Prova" : "▶ Accendi e prova";
+    $("m-ferma").disabled = !m.attivo || modo === "esterno";
+    $("m-prova").disabled = !m.attivo;
+    if (modo === "nessuno") return null;     // facoltativo: non conta come passo mancante
+    var ok = m.attivo || (modo === "gestito" && m.llama && m.modelli.length > 0) || modo === "cartella";
+    $("s-cervello").classList.toggle("pronta", !!ok);
+    return !!ok;
+  }
+  function salvaModello(d, testo) {
+    return api("/api/pc/configura/modello", d).then(function (r) { dati.modello = r.stato; mostraModello(r.stato); if (testo) avviso(testo); },
+                                                    function (e) { avviso(e.message, true); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("#modi button"), function (b) {
+    b.onclick = function () { salvaModello({ modo: b.getAttribute("data-modo") }); };
+  });
+  $("llama-gpu").onchange = function () { salvaModello({ gpu: this.value }, "Salvato: vale per la prossima installazione"); };
+  $("llama-installa").onclick = function () { installa("llama").catch(function (e) { avviso(e.message, true); }); };
+  $("link-scarica").onclick = function () {
+    api("/api/pc/configura/modello/scarica", { link: $("link").value }).then(function () { avviso("Scaricamento partito"); segui(); },
+                                                                          function (e) { avviso(e.message, true); });
+  };
+  $("importa").onclick = function () {
+    avviso("Scegli il file nella finestra che si apre…");
+    api("/api/pc/configura/modello/importa", {}).then(function (r) { if (!r.annullato) { avviso("Modello aggiunto: " + r.modello); carica(); } },
+                                                      function (e) { avviso(e.message, true); });
+  };
+  $("g-modello").onchange = function () { salvaModello({ modello: this.value }, "Modello scelto: vale dalla prossima accensione"); };
+  $("g-contesto").onchange = function () { salvaModello({ contesto: +this.value }, "Salvato: vale dalla prossima accensione"); };
+  $("e-salva").onclick = function () { salvaModello({ modo: "esterno", indirizzo: $("e-indirizzo").value, nome: $("e-nome").value }, "Salvato"); };
+  $("c-salva").onclick = function () {
+    salvaModello({ modo: "cartella", cartella: $("c-cartella").value }, "Salvato");
+    if (jarvisImp) jarvis("/jarvis/impostazioni", { modello_emergenza: $("c-profilo").value }).then(mostraJarvis, function () {});
+  };
+  $("m-avvia").onclick = function () {
+    api("/api/pc/configura/modello/" + (dati.modello.modo === "esterno" ? "prova" : "avvia"), {}).then(segui, function (e) { avviso(e.message, true); });
+  };
+  $("m-prova").onclick = function () { api("/api/pc/configura/modello/prova", {}).then(segui, function (e) { avviso(e.message, true); }); };
+  $("m-ferma").onclick = function () { api("/api/pc/configura/modello/ferma", {}).then(function (r) { mostraModello(r.stato); avviso("Spento"); }); };
+
+  // impostazioni di Jarvis che servono qui (quando usare il cervello locale, profilo della cartella)
+  function mostraJarvis(s) {
+    jarvisImp = s.impostazioni;
+    Array.prototype.forEach.call(document.querySelectorAll("[data-emergenza]"), function (b) {
+      b.disabled = false; b.className = jarvisImp.emergenza === b.getAttribute("data-emergenza") ? "primario" : "";
+    });
+    $("emergenza-nota").textContent = "";
+    $("c-profilo").value = jarvisImp.modello_emergenza || "27b";
+  }
+  function leggiJarvis() {
+    jarvis("/jarvis/stato").then(mostraJarvis, function () {
+      Array.prototype.forEach.call(document.querySelectorAll("[data-emergenza]"), function (b) { b.disabled = true; b.className = ""; });
+      $("emergenza-nota").textContent = "(si sceglie quando Jarvis è acceso)";
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-emergenza]"), function (b) {
+    b.onclick = function () { jarvis("/jarvis/impostazioni", { emergenza: b.getAttribute("data-emergenza") }).then(mostraJarvis, function (e) { avviso(e.message, true); }); };
+  });
+
+  // ------------------------------------------------------------ lavori in sottofondo
+  var dove = { base: "l-base", avvio: "l-avvio", jarvis: "l-jarvis", casa: "l-casa", gesti: "l-gesti", llama: "l-llama", "modello-scarica": "l-modello-scarica", modello: "l-modello" };
+  function lavori(elenco) {
+    var qualcuno = false;
+    Object.keys(elenco || {}).forEach(function (n) {
+      var l = elenco[n], box = $(dove[n]);
+      if (!box) return;
+      if (!l.finito) qualcuno = true;
+      box.className = "lavoro visto" + (l.errore ? " ko" : "");
+      box.innerHTML = "";
+      box.appendChild(el("div", "testo", (l.finito ? "" : "⏳ ") + l.testo));
+      if (l.totale) {
+        var p = el("progress"); p.max = l.totale; p.value = l.fatto; box.appendChild(p);
+        box.appendChild(el("div", "tenue", mb(Math.round(l.fatto / 1048576)) + " di " + mb(Math.round(l.totale / 1048576)) +
+                                           " · " + Math.round(100 * l.fatto / l.totale) + "%"));
+      }
+      var pre = el("pre", "", l.righe.join("\n")); box.appendChild(pre); pre.scrollTop = pre.scrollHeight;
+    });
+    inCorso = qualcuno;
+  }
+  var tSegui;
+  function segui() {
+    clearTimeout(tSegui);
+    api("/api/pc/configura/lavori").then(function (r) {
+      lavori(r.lavori);
+      if (inCorso) tSegui = setTimeout(segui, 1000);
+      else carica();
+    }, function () { tSegui = setTimeout(segui, 3000); });
+    inCorso = true;
+  }
+
+  $("abbina").onclick = function () {
+    api("/api/pc/abbina", {}).then(function (r) { $("abbina-stato").textContent = "abbinamento aperto per " + Math.ceil(r.abbinamento / 60) + " min: apri l'app sul tablet"; },
+                                   function (e) { avviso(e.message, true); });
+  };
+
+  function carica() {
+    return api("/api/pc/configura").then(function (d) {
+      mostra(d); leggiJarvis();
+      if (Object.keys(d.lavori).some(function (n) { return !d.lavori[n].finito; })) segui();
+    }, function (e) {
+      $("riepilogo-testo").textContent = e.message === "token mancante o sbagliato"
+        ? "Apri questa pagina dal collegamento \"Pannello PC - Configurazione\" sul Desktop" : e.message;
+    });
+  }
+  carica();
+  setInterval(function () { if (!inCorso && document.visibilityState === "visible") carica(); }, 15000);
+})();
+</script>
+</body>
+</html>
