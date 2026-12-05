@@ -447,6 +447,15 @@ def test_jarvis_capisce_il_resto_di_alexa():
     assert capisci("metti la musica jazz") == ("chiedi", {"comando": "metti la musica jazz"})
     for altro in ("spegni le luci", "apri steam", "aggiungi un promemoria alle 18", "alza il volume"):
         assert capisci(altro) is None, altro
+    # cose da fare sul PC: mai all'Echo (le frasi vere del registro del 2026-12-05)
+    for sul_pc in ("metti le canzoni di natale che abbiamo messo nei giorni scorsi su youtube",
+                   "metti le canzoni di natale su youtube, non su alexa. sul pc", "metti la musica jazz su spotify",
+                   "metti la musica sul pc", "metti in pausa la musica sul computer", "metti della musica, non con alexa",
+                   "dimmi le notizie nel browser", "che tempo fa domani, cercalo su chrome"):
+        assert capisci(sul_pc) is None, sul_pc
+        assert casa_voce.capisci(sul_pc) is None, sul_pc
+    assert casa_voce.capisci("accendi la tv, non quella di alexa") is None
+    assert capisci("metti le canzoni di natale") == ("chiedi", {"comando": "metti le canzoni di natale"})
 
 
 def test_jarvis_racconta():
