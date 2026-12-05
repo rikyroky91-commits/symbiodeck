@@ -1,0 +1,95 @@
+name: Screenshot dell'app Jarvis (iPhone e Apple Watch)
+
+# Simulatori di iPhone e Apple Watch con un Jarvis finto (apple/screenshot/jarvis_finto.py): dati di esempio, niente
+# PC e niente dati personali. Le immagini finiscono negli artefatti del workflow (per docs/ e il README).
+on:
+  workflow_dispatch:
+  push:
+    paths: [ "apple/screenshot/**", ".github/workflows/jarvis-screenshot.yml" ]
+
+jobs:
+  screenshot:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Strumenti
+        run: brew install xcodegen
+
+      - name: Compila per i simulatori
+        working-directory: apple
+        run: |
+          xcodegen generate
+          set -o pipefail
+          xcodebuild -project JarvisRemote.xcodeproj -scheme Jarvis -configuration Debug \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 30
+          find build/Build/Products -maxdepth 2 -name "*.app"
+
+      - name: Jarvis finto
+        run: |
+          nohup python3 apple/screenshot/jarvis_finto.py > finto.log 2>&1 &
+          sleep 2
+          curl -s http://127.0.0.1:47802/jarvis/sistemi | head -c 200
+
+      - name: Screenshot
+        run: |
+          set -x
+          mkdir -p screenshot
+          scegli() {  # $1 = prefisso del nome (iPhone 16 Pro, Apple Watch Series)
+            xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          for runtime, elenco in sorted(d.items(), reverse=True):
+              for x in elenco:
+                  if x['name'].startswith('$1'):
+                      print(x['udid']); sys.exit()"
+          }
+          IPHONE=$(scegli "iPhone 16 Pro Max"); [ -n "$IPHONE" ] || IPHONE=$(scegli "iPhone 16 Pro")
+          [ -n "$IPHONE" ] || IPHONE=$(scegli "iPhone")
+          WATCH=$(scegli "Apple Watch Ultra"); [ -n "$WATCH" ] || WATCH=$(scegli "Apple Watch")
+          echo "iPhone $IPHONE, Watch $WATCH"
+          APP=$(find apple/build/Build/Products/Debug-iphonesimulator -maxdepth 1 -name "Jarvis.app" | head -1)
+          WAPP=$(find apple/build/Build/Products/Debug-watchsimulator -maxdepth 1 -name "*.app" | head -1)
+          [ -n "$WAPP" ] || WAPP=$(find "$APP" -path "*Watch/*.app" -maxdepth 2 | head -1)
+          ARGS=(-indirizzo 127.0.0.1 -chiave demo -leggiAdAltaVoce NO)
+          DOMANDA="Jarvis, quanto spazio c'è sul disco C? Poi apri Steam"
+
+          xcrun simctl boot "$IPHONE"
+          xcrun simctl bootstatus "$IPHONE" -b
+          xcrun simctl status_bar "$IPHONE" override --time 9:41 --batteryState charged --batteryLevel 100 \
+            --wifiBars 3 --cellularBars 4 || true
+          xcrun simctl install "$IPHONE" "$APP"
+          xcrun simctl launch "$IPHONE" it.rikyr.jarvis "${ARGS[@]}" -demoDomanda "$DOMANDA"
+          sleep 25
+          xcrun simctl io "$IPHONE" screenshot screenshot/iphone-dialogo.png
+          xcrun simctl terminate "$IPHONE" it.rikyr.jarvis
+          xcrun simctl launch "$IPHONE" it.rikyr.jarvis "${ARGS[@]}" -demoPagina sistemi
+          sleep 20
+          xcrun simctl io "$IPHONE" screenshot screenshot/iphone-sistemi.png
+
+          if [ -n "$WATCH" ] && [ -n "$WAPP" ]; then
+            xcrun simctl boot "$WATCH"
+            xcrun simctl bootstatus "$WATCH" -b
+            xcrun simctl install "$WATCH" "$WAPP"
+            for p in reattore dialogo sistemi; do
+              xcrun simctl terminate "$WATCH" it.rikyr.jarvis.watchkitapp || true
+              if [ "$p" = dialogo ]; then
+                xcrun simctl launch "$WATCH" it.rikyr.jarvis.watchkitapp "${ARGS[@]}" -demoPagina dialogo -demoDomanda "$DOMANDA"
+              else
+                xcrun simctl launch "$WATCH" it.rikyr.jarvis.watchkitapp "${ARGS[@]}" -demoPagina $p
+              fi
+              sleep 20
+              xcrun simctl io "$WATCH" screenshot screenshot/watch-$p.png
+            done
+          fi
+          ls -la screenshot
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jarvis-screenshot
+          path: |
+            screenshot/
+            finto.log

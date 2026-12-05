@@ -30,6 +30,18 @@ struct SchermataOrologio: View {
                 .tag(PaginaOrologio.sistemi)
         }
         .tabViewStyle(.verticalPage)
+        .onAppear {
+            // solo per gli screenshot (workflow jarvis-screenshot.yml): -demoDomanda "…" -demoPagina dialogo|sistemi
+            let demo = UserDefaults.standard
+            if let domanda = demo.string(forKey: "demoDomanda") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { conversazione.invia(domanda) }
+            }
+            switch demo.string(forKey: "demoPagina") {
+            case "dialogo": pagina = .dialogo
+            case "sistemi": pagina = .sistemi
+            default: break
+            }
+        }
         .onChange(of: fase, initial: true) { _, nuova in
             if nuova == .active { conversazione.avviaMonitor(ogni: 5) } else { conversazione.fermaMonitor() }
         }

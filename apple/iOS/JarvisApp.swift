@@ -214,6 +214,14 @@ struct SchermataPrincipale: View {
         }
         .onAppear {
             dettatura.finito = { testo in conversazione.invia(testo) }
+            // solo per gli screenshot (workflow jarvis-screenshot.yml): -demoDomanda "…" -demoPagina sistemi
+            let demo = UserDefaults.standard
+            if let domanda = demo.string(forKey: "demoDomanda") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { conversazione.invia(domanda) }
+            }
+            if demo.string(forKey: "demoPagina") == "sistemi" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { withAnimation { pagina = .sistemi } }
+            }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: conversazione.messaggi.count)
         .sensoryFeedback(.warning, trigger: conversazione.conferma?.id)
