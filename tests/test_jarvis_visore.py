@@ -25,6 +25,8 @@ def casa(monkeypatch):
     base = None
     if sys.platform == "win32":
         base = Path(__file__).resolve().parent / "_tmp_visore"
+        if any(parte.startswith(".") for parte in base.parts[1:]):   # copia in .claude\worktrees: il visore la nasconde
+            base = Path.home() / "_tmp_visore_prove"
         base.mkdir(exist_ok=True)
     h = Path(tempfile.mkdtemp(dir=base))
     monkeypatch.setenv("HOME", str(h))
@@ -46,6 +48,8 @@ def casa(monkeypatch):
     (foto / "virus.exe").write_bytes(b"MZ")
     yield h
     shutil.rmtree(h, ignore_errors=True)
+    if base is not None and base.name == "_tmp_visore_prove":
+        shutil.rmtree(base, ignore_errors=True)
 
 
 def test_elenco_e_permessi(casa):

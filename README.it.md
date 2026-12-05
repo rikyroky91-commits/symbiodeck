@@ -6,7 +6,7 @@
 monitor con un tocco e un assistente vocale che **fa davvero le cose sul tuo PC**. Si spegne e si riaccende insieme al
 PC, e lo può anche accendere.*
 
-![Windows](https://img.shields.io/badge/PC-Windows%2010%2F11-0078D6) ![Python](https://img.shields.io/badge/server-Python%20stdlib-3776AB) ![Android](https://img.shields.io/badge/tablet-Android%208%2B-3DDC84) ![Jarvis](https://img.shields.io/badge/Jarvis-Claude%20Code-D97757) ![Quest 3](https://img.shields.io/badge/VR-Quest%203%20WebXR-1C1E20) ![iPhone](https://img.shields.io/badge/iPhone%20%26%20Watch-SwiftUI-000000) ![Local first](https://img.shields.io/badge/privacy-prima%20in%20locale-3ddc97)
+![Windows](https://img.shields.io/badge/PC-Windows%2010%2F11-0078D6) ![Python](https://img.shields.io/badge/server-Python%20stdlib-3776AB) ![Android](https://img.shields.io/badge/tablet-Android%208%2B-3DDC84) ![Jarvis](https://img.shields.io/badge/Jarvis-Claude%20Code-D97757) ![Quest 3](https://img.shields.io/badge/VR-Quest%203%20%C2%B7%20Moonlight-1C1E20) ![iPhone](https://img.shields.io/badge/iPhone%20%26%20Watch-SwiftUI-000000) ![Local first](https://img.shields.io/badge/privacy-prima%20in%20locale-3ddc97)
 
 ![Il pannello sul tablet: CPU, FPS con gli 1% low e GPU, app e scorciatoie](docs/pannello.png)
 
@@ -15,6 +15,11 @@ PC, e lo può anche accendere.*
 - 🗣️ **Un assistente vocale che fa le cose.** *"Hey Jarvis, liberami un po' di spazio e apri Steam"*: non si limita a
   rispondere, lavora sul tuo PC con [Claude Code](https://claude.com/claude-code). Usa l'abbonamento Claude che hai
   già, senza chiavi API e senza costi in più.
+- 💸 **Leggero sui token.** Jarvis dà a ogni lavoro il modello giusto. Un modello veloce e leggero (Haiku di
+  partenza) parla e decide; solo il lavoro vero sul PC va a Opus con tutti gli strumenti di Claude Code. Una
+  chiacchierata costa circa 4.100 token invece di 44.600 (−91%). Aggiornamenti, riassunti, notifiche, sentinella e
+  attenzione alla stanza costano **zero token**, perché girano sul PC o sul modello locale. Il modello per ogni ruolo
+  lo scegli nelle impostazioni.
 - ♻️ **Nessun hardware nuovo.** Il vecchio tablet nel cassetto diventa uno schermo sempre acceso accanto al PC. Si
   spegne quando il PC dorme, si sveglia con lui, e la batteria resta in salute perché si carica solo tra l'80% e l'87%.
 - 🔒 **Prima di tutto in locale.** Parola chiave, riconoscimento vocale, gesti, telecamera di sicurezza e attenzione
@@ -22,8 +27,8 @@ PC, e lo può anche accendere.*
   intelligenza artificiale locale** e torna indietro appena può. La modalità privata tiene tutto sul PC.
 - 🎮 **Fatto per chi gioca.** FPS veri in gioco con gli 1% low, temperature e consumi. Jarvis si fa da parte e libera
   la scheda video mentre giochi, e toccare il tablet non ruba mai il fuoco a un gioco a schermo intero.
-- 🥽 **Lo stesso Jarvis ovunque.** Ologrammi nella stanza con il **Meta Quest 3** (una pagina web, niente da
-  installare), un'app stile Iron Man per **iPhone e Apple Watch** e il tablet sulla scrivania. Da fuori casa funziona
+- 🥽 **Lo stesso Jarvis ovunque.** Ologrammi nella stanza con il **Meta Quest 3**, con lo schermo del PC portato
+  dentro da un **motore Moonlight integrato**, un'app stile Iron Man per **iPhone e Apple Watch** e il tablet sulla scrivania. Da fuori casa funziona
   con Tailscale.
 - 🧭 **Lo installa chiunque.** Doppio clic su `installa.cmd` e una configurazione guidata controlla il *tuo* PC
   (qualsiasi scheda video, RAM, Python, lingua, porte) e installa ogni pezzo con un clic, modello locale compreso.
@@ -45,6 +50,12 @@ e Jarvis risponde a voce dal tablet. Scorri dal bordo sinistro per vedere cosa s
   giorno, il meteo, lo spazio sul disco e le temperature
 - 📴 **Cervello d'emergenza**: senza Internet o al limite d'uso di Claude subentra un modello locale (llama.cpp sulla
   tua scheda video), anche con una voce locale
+- 💸 **Il modello giusto per ogni lavoro**: la voce è un Claude Code ridotto all'osso (niente strumenti, niente plugin,
+  un suo prompt corto) che risponde in circa 1,4 s. Quando c'è un lavoro vero lo passa all'esecutore, il Claude Code
+  completo con Opus. Gli esiti brevi li dice subito, senza un altro giro della voce (circa 4.000 token risparmiati a
+  lavoro). Le frasi di aggiornamento e i riassunti li scrive il modello locale se è acceso, altrimenti li compone il
+  PC. Il modello della voce e quello dell'esecutore (Opus, Sonnet o Haiku) e quanto ragionano si cambiano con un tocco
+  nelle impostazioni
 - 🏠 **Luci e TV con Alexa**: *"spegni le luci del soggiorno"* va dritto ad Alexa, senza nessun modello di intelligenza
   artificiale in mezzo. Acquisti, chiamate e serrature non passano mai
 - ✋ **Gesti della mano**: la telecamera davanti del tablet guarda la mano e il PC riconosce 16 gesti con MediaPipe.
@@ -74,6 +85,14 @@ scorciatoie, la conversazione, i promemoria e i comandi multimediali sospesi ad 
   ingrandisci, pizzichi e tieni la sfera per parlare
 - **Il tuo PC davanti agli occhi**: *"aprimi la cartella delle foto sul desktop"* e la cartella esce dalla sfera. Le
   finestre e lo schermo del PC arrivano in diretta nel visore, con il mouse vero quando serve
+- 🎬 **Moonlight integrato** (app nativa per Quest, in prova): l'app nativa di Jarvis XR (Meta Spatial SDK) ha dentro
+  il motore di streaming di Moonlight. Il desktop del PC e i tuoi giochi arrivano con la qualità di Moonlight *dentro*
+  la realtà mista, in mezzo agli ologrammi: risoluzione, fps, bitrate, HEVC/H.264/AV1, schermo piatto o curvo,
+  modalità cinema con la cupola scura e, se vuoi, conversione da 2D a 3D fatta dal visore. Sul PC usa Apollo: togli il
+  visore e la sessione si chiude da sola e il monitor torna
+- 🪄 **Bacchetta magica e mouse virtuale**: li prendi da una fondina sul polso. Con la bacchetta cerchi qualsiasi cosa
+  (lo schermo del PC, una finestra, una foto o la stanza) e Jarvis la cerca, la descrive o la traduce. Il mouse
+  virtuale segue la punta del dito e muove il cursore vero del PC nello streaming
 
 ## ⌚ Jarvis per iPhone e Apple Watch
 
@@ -154,6 +173,6 @@ pensa, un'onda sulla tua voce, satelliti in orbita mentre lavora, un allarme ros
 Python (`http.server`, Win32 con `ctypes`: memoria condivisa, eventi di alimentazione, `keybd_event`, AppBar) ·
 Server-Sent Events · JS / CSS senza framework · app Android in Java (WebView, DevicePolicyManager, ricerca UDP,
 telecamera, microfono) · Jarvis: Claude Code, openWakeWord, Silero VAD, faster-whisper, MediaPipe, YAMNet, llama.cpp ·
-three.js WebXR · SwiftUI · PowerShell · Apollo / Artemis
+three.js WebXR · Meta Spatial SDK + Moonlight · SwiftUI · PowerShell · Apollo / Artemis
 
 La documentazione tecnica completa è in [LEGGIMI.md](LEGGIMI.md).

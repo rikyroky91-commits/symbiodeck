@@ -17,8 +17,10 @@ try:
     from yarl import URL
 except ImportError:
     # questo Python non le ha (il 3.11 del pannello): si rilancia il file con il Python 3.12 di casa-librerie
-    if __name__ != "__main__":
-        raise
+    if __name__ != "__main__":   # sotto pytest: si salta invece di bloccare tutte le prove
+        import pytest
+        pytest.skip("servono bs4 e yarl: python tests/test_casa_accesso.py le cerca nel Python 3.12 di casa-librerie",
+                    allow_module_level=True)
     esterno = casa.python_esterno()
     if not esterno or os.environ.get("PROVA_CASA_RILANCIATA"):
         print("saltata: servono bs4 e yarl (server/casa-librerie con Python 3.12)")

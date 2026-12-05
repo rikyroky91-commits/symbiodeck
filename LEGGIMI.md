@@ -916,7 +916,8 @@ dettatura o tocco sul pannello) torna da solo al pannello principale.
   l'app riscrive le righe vecchie) e alla richiesta dopo comincia una conversazione nuova. Provato con un
   messaggio mandato alla sessione dall'app. Le sessioni restano "Untitled" nell'elenco.
 - **Haiku o Sonnet per la voce**: misurato a processo già avviato, Sonnet comincia a parlare in 1,1–1,3 s e Haiku
-  in 1,7–2,1 s (fine in ~5 s per entrambi): Sonnet resta il predefinito, Haiku si può scegliere nel pannello.
+  in 1,7–2,1 s (fine in ~5 s per entrambi). Dal 2026-11-29 il predefinito è Haiku, che consuma meno (vedi "Più
+  veloce a costo zero"); Sonnet si può rimettere dal pannello.
 - **Personalità** (`persona.md`): dà del tu, niente "signore", simpatica, ironica, dice la sua. Una conversazione
   vecchia ne imita lo stile: dopo il cambio si riparte con "Nuova conversazione".
 - **Sostituto completo di Claude Code** (richiesta dell'utente, 2026-11-23: "non deve fare niente di meno"). Il
