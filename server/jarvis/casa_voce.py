@@ -30,6 +30,11 @@ _IMPERATIVO = {"accendere": "accendi", "spegnere": "spegni", "alzare": "alza", "
 # cose del PC che non sono di Alexa (anche se la frase contiene "luci" o "tv")
 _DEL_PC = re.compile(r"\b(?:pc|computer|monitor|schermo|tablet|sentinella|jarvis|visore|tastiera|mouse|rgb|"
                      r"secondo monitor|gioco|steam|pannello)\b")
+# richieste per il PC anche se somigliano a quelle di Alexa ("metti le canzoni di natale su youtube", "non su
+# alexa, sul pc"): vanno a Claude e all'esecutore, mai all'Echo (dal 2026-12-05)
+_SUL_PC = re.compile(r"\b(?:pc|computer|portatile|desktop|windows|monitor|schermo|youtube|you tube|spotify|"
+                     r"browser|chrome|edge|firefox|vlc|twitch|cuffie|auricolari|casse del pc)\b"
+                     r"|\b(?:non|senza|niente)\b[^.;]{0,20}?\b(?:alexa|echo)\b")
 
 
 def capisci(testo):
@@ -41,7 +46,7 @@ def capisci(testo):
         resto = re.sub(r"^(\w+)re\b", lambda v: _IMPERATIVO.get(v[0], v[0]), resto)
         return resto if len(resto) >= 3 else None
     t = _DIETRO.sub("", _DAVANTI.sub("", t, count=1)).strip(" .!?,")
-    if _DEL_PC.search(t):
+    if _DEL_PC.search(t) or _SUL_PC.search(t):
         return None
     if not (_COMANDO.match(t) or _PERCENTO.match(t)):
         return None
@@ -129,6 +134,8 @@ def capisci_altro(testo, routine=()):
     for nome in routine:
         if nome and t == " ".join(str(nome).lower().split()).strip(" .!?"):
             return "routine", {"nome": nome}
+    if _SUL_PC.search(t):   # musica, video, meteo e notizie sul PC: li fa l'esecutore, non l'Echo
+        return None
     m = _MUSICA.match(t)
     if m:
         parola = m[1] or m[2] or m[3] or ""

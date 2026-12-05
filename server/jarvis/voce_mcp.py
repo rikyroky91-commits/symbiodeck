@@ -90,7 +90,8 @@ def _alexa(azione, **args):
 def chiedi_ad_alexa(domanda: str) -> str:
     """Passa una domanda ad Alexa (l'utente ha Alexa+): meteo, notizie, traffico, calendario, orari dei negozi,
     musica da mettere ("metti musica rilassante in cucina"), timer e sveglie da impostare. Risponde lei a voce
-    dall'Echo, gratis: usalo invece dell'esecutore per queste cose. Tu non senti la risposta: dopo, taci."""
+    dall'Echo, gratis: usalo invece dell'esecutore per queste cose. Tu non senti la risposta: dopo, taci.
+    Mai per cose da fare sul PC (YouTube, Spotify, browser, programmi, "sul PC", "non su Alexa"): quelle a esegui."""
     return _alexa("chiedi", comando=domanda[:200])
 
 
