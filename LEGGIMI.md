@@ -1353,8 +1353,12 @@ tablet (**Impostazioni > Modalità Ultron**), dove si vede anche cosa sa adesso,
     non conta per l'antifumo); rumore leggero solo "White noise". Con `Orecchio` + `Udito` veri: 3 s di allarme
     nessun avviso, allarme continuo avviso. Un campanello e un bussare **sintetici** non sono stati riconosciuti
     (escono "Music" e "Tick"): vanno provati con quelli veri di casa.
+- **Dal vero col tablet** (2026-12-05, app 1.15.0 installata, pannello e Jarvis riavviati): accesa e spenta
+  dall'interruttore del pannello di Jarvis; il tablet manda ~9 fotogrammi al secondo (17 ms l'uno sul PC), il
+  riassunto dice "Davanti al tablet vedo una persona. Usi il PC in questo momento.", l'udito parte ("in ascolto") e
+  allo spegnimento si chiudono riconoscitore e udito.
 - **Non provato**:
-  - la voce vera e il tablet vero (nemmeno il volto vero davanti alla telecamera del tablet);
+  - la voce vera: "attiva modalità Ultron" detto, l'ascolto guardando il tablet, i suoni veri di casa;
   - le soglie di `fronte` e dei suoni, che vanno regolate dal vero: il registro di Jarvis scrive `ultron: sentito …`
     con i punteggi e `ultron: frase scartata, guardavi il tablet solo il …%`;
   - l'APK 1.15.0 va ricostruito sul PC (`python android/costruisci.py`).
