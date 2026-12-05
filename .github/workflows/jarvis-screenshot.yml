@@ -2,10 +2,9 @@ name: Screenshot dell'app Jarvis (iPhone e Apple Watch)
 
 # Simulatori di iPhone e Apple Watch con un Jarvis finto (apple/screenshot/jarvis_finto.py): dati di esempio, niente
 # PC e niente dati personali. Le immagini finiscono negli artefatti del workflow (per docs/ e il README).
+# Solo a mano (Actions > Run workflow): un giro sul Mac dura ~20 minuti.
 on:
   workflow_dispatch:
-  push:
-    paths: [ "apple/screenshot/**", ".github/workflows/jarvis-screenshot.yml" ]
 
 jobs:
   screenshot:
@@ -71,7 +70,7 @@ jobs:
 
           if [ -n "$WATCH" ] && [ -n "$WAPP" ]; then
             xcrun simctl boot "$WATCH"
-            xcrun simctl bootstatus "$WATCH" -b
+            perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl bootstatus "$WATCH" -b || { echo "il simulatore dell'orologio non parte"; exit 0; }
             xcrun simctl install "$WATCH" "$WAPP"
             for p in reattore dialogo sistemi; do
               xcrun simctl terminate "$WATCH" it.rikyr.jarvis.watchkitapp || true

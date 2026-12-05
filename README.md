@@ -1,3 +1,5 @@
+🇬🇧 **English** · 🇮🇹 [Italiano](README.it.md)
+
 # 🧬 SymbioDeck: your old tablet becomes the control deck of your gaming PC, with Jarvis inside
 
 *Give a forgotten Android tablet a second life: a live gaming dashboard, a one-tap second monitor and a voice
@@ -69,7 +71,10 @@ and hotkeys, the conversation, reminders and media controls floating in an arc.
 
 ## ⌚ Jarvis for iPhone and Apple Watch
 
-<!-- ios-screenshots -->
+<p align="center">
+  <img src="docs/jarvis-iphone-dialogo.png" width="300" alt="Jarvis on iPhone: the reactor and the conversation, with the actions done on the PC">
+  <img src="docs/jarvis-iphone-sistemi.png" width="300" alt="Jarvis on iPhone: CPU and GPU gauges, memory, FPS, Jarvis status and reminders">
+</p>
 
 An Iron Man-style **HUD app** in SwiftUI. The reactor changes with Jarvis's state: a radar while it thinks, a wave on
 your voice, satellites in orbit while it works, a red alarm when it needs your OK.
@@ -133,26 +138,4 @@ vanilla JS / CSS · Java Android app (WebView, DevicePolicyManager, UDP discover
 Claude Code, openWakeWord, Silero VAD, faster-whisper, MediaPipe, YAMNet, llama.cpp · three.js WebXR · SwiftUI ·
 PowerShell · Apollo / Artemis
 
----
-
-## 🇮🇹 In breve
-
-**SymbioDeck** (l'app si chiama ancora *Pannello PC*) dà una seconda vita a un vecchio tablet Android: diventa il
-pannello sempre acceso del PC da gioco, con temperature, FPS veri con gli 1% low, carico di CPU e GPU, app e
-scorciatoie personalizzabili e **secondo monitor con un tocco**. Si spegne e si riaccende insieme al PC, e lo può
-anche accendere.
-
-Al centro c'è **Jarvis**: dici "Hey Jarvis" al tablet (anche a schermo spento) e Claude Code **fa davvero** quello che
-chiedi sul PC, rispondendo a voce, con l'abbonamento Claude che hai già. Cosa lo rende unico:
-- **tutto in locale quando serve**: parola chiave, voce, gesti, telecamera e stanza girano sul PC; senza Internet o
-  senza crediti passa da solo a un **modello locale** sulla scheda video;
-- **pensato per chi gioca**: si fa da parte quando giochi e non ruba mai il fuoco al gioco;
-- **sicuro**: prima di cancellare, spegnere o mandare qualcosa chiede il tuo sì, e le modifiche si possono annullare;
-- **ovunque**: ologrammi nel visore **Quest 3** (una pagina web, niente da installare), app stile Iron Man per
-  **iPhone e Apple Watch**, da fuori casa con Tailscale;
-- **e in più**: luci e TV con Alexa, 16 gesti della mano, **sentinella** (telecamera di sicurezza con clip solo sul
-  tuo PC, senza abbonamenti) e **modalità Ultron** (sa chi c'è nella stanza senza mai mandare audio o video a Claude).
-
-Per provarlo: sul PC `installa.ps1`, sul tablet l'APK dalle
-[Release](https://github.com/rikyroky91-commits/symbiodeck/releases/latest); il tablet trova il PC da solo.
-La documentazione tecnica completa (in italiano) è in [LEGGIMI.md](LEGGIMI.md).
+The full technical documentation is in Italian: [LEGGIMI.md](LEGGIMI.md). 🇮🇹 Questa pagina in italiano: [README.it.md](README.it.md).
