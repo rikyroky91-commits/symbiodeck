@@ -1405,14 +1405,47 @@ anche per usare un modello locale come facciamo noi".
   più grande che entra nella scheda video (da `nvidia-smi`, con 32K di contesto): Qwen3 4B Instruct Q4_K_M (2,3 GB,
   anche senza scheda), Qwen3 8B Q4_K_M (4,7 GB, 8 GB), **Qwen3.8 27B GSQ IQ3_XXS** (9,4 GB, 12 GB: il nostro), Qwen3.8
   27B IQ4_XS (13,4 GB, 16 GB), Qwen3.8 27B Q4_K_XL (16,4 GB, 24 GB). Oppure un link di Hugging Face a qualsiasi .gguf.
-- "Jarvis lo usa: Quando serve / Sempre / Mai" nella pagina è l'impostazione `emergenza` di Jarvis (porta 47802).
-- **Provato**: `tests/test_configura.py` (13 prove: impostazioni e modo automatico, Jarvis che segue le impostazioni,
+- "Jarvis lo usa: Quando serve / Sempre / Mai" nella pagina è l'impostazione `emergenza` di Jarvis.
+- **Ogni PC è diverso** (stesso giorno, "pensa anche a cosa la gente potrebbe avere di diverso nella loro configurazione
+  per adattare i settings"). `server/rileva.py` legge, senza amministratore, cosa c'è su questo PC e la pagina lo mostra
+  in alto ("Cosa ho trovato su questo PC"); ogni passo parte da lì:
+  - *scheda video*: NVIDIA da `nvidia-smi`, AMD e Intel dal registro (`HardwareInformation.qwMemorySize` nella classe
+    delle schede video: `Win32_VideoController` si ferma a 4 GB; le schede virtuali di Apollo, Virtual Desktop e Meta
+    non hanno memoria e restano fuori). llama.cpp: CUDA per NVIDIA, Vulkan per AMD e Intel dedicate (2 GB o più),
+    CPU senza scheda dedicata, sempre cambiabile a mano. Senza scheda dedicata i modelli si misurano sulla RAM e si
+    consiglia il 4B (un 27B sul processore scrive una parola al secondo);
+  - *sensori*, dai dati veri del pannello: cosa arriva al tablet e cosa manca con il rimedio (Afterburner spento o
+    senza "Temperatura CPU", scheda non NVIDIA senza Afterburner, RivaTuner che non misura);
+  - *Python* del pannello (Store, python.org, Anaconda) e gli altri del lanciatore `py`; per Alexa senza Python 3.12
+    c'è "Installa Python 3.12" (winget in una finestra);
+  - *Windows*: lingua (pannello e Jarvis parlano italiano: lo si dice se Windows è in un'altra lingua) e Desktop vero
+    (anche in OneDrive o con il nome tradotto); *cartelle* con spazi, accenti o apostrofi (gestiti: l'accesso a Claude
+    raddoppia l'apostrofo per PowerShell) o in OneDrive (sconsigliato per i modelli);
+  - *rete*: un profilo "Pubblico" blocca il tablet e la pagina dice come metterlo "Privato";
+  - *porte*: 47800, 47802 o 8099 prese da un altro programma. Il cervello locale gestito sceglie da solo una porta
+    libera tra 8100 e 8199 (`"porta"` in `modello-locale.json`); la cartella con script resta sulla 8099;
+  - *tablet*: collegato via USB (`adb reverse`, 127.0.0.1) o in Wi-Fi (IP); il limite di carica e lo schermo che segue
+    il PC sono "facoltativi" e la pagina spiega che servono root e adb: senza, il resto funziona. **Non ho un tablet**
+    nasconde il passo e mette microfono e casse di Jarvis sul PC;
+  - *Jarvis*: microfono e casse (tablet o un dispositivo del PC per nome, da `/jarvis/dispositivi`), cartella di
+    lavoro (vuota = la cartella del progetto; "La mia cartella utente"); **senza abbonamento Claude**: "Solo cervello
+    locale" mette `emergenza` a `sempre` e l'accesso a Claude non conta più come mancante (Claude Code serve
+    comunque: è gratis);
+  - *extra* che non servono a tutti (Alexa, gesti, Apollo, Quest, iPhone): **Non mi serve** li nasconde
+    (`configura_nascosti` in `config.json`) e non contano più come mancanti.
+  Le impostazioni di Jarvis passano dal pannello (`POST /api/pc/configura/jarvis`, solo emergenza, profilo, microfono,
+  casse e cartella di lavoro): a Jarvis acceso gliele manda con la chiave del pannello, a Jarvis spento le scrive in
+  `jarvis.json`, che legge all'avvio.
+- **Provato**: `tests/test_configura.py` (19 prove; le 6 dei PC diversi: marche e scheda da usare, AMD/solo CPU/scelta a
+  mano con i modelli giusti per memoria e RAM, porta presa da Steam, sensori spiegati, tipi di Python, "Non mi serve" e
+  impostazioni di Jarvis a Jarvis spento. Le altre: impostazioni e modo automatico, Jarvis che segue le impostazioni,
   catalogo per 0/8/12/16/24 GB, scelta della build sui nomi veri di b13019, link di Hugging Face, scaricamento ripreso
   da un server finto, estrazione di llama.cpp, comando e avvio, prova con un finto `/v1/messages`, lavori, indirizzi del
-  pannello) e tutti gli altri test (36 file); la pagina nel browser (luci, pulsanti, catalogo con il 27B consigliato
-  sulla RTX 3080 Ti, errore di un server esterno spento); `llama-server` b12633 accetta tutte le opzioni generate
+  pannello) e tutti gli altri test; la pagina nel browser (luci, pulsanti, catalogo con il 27B consigliato sulla RTX
+  3080 Ti, errore di un server esterno spento, "Cosa ho trovato" con i sensori veri, "Non mi serve"); `llama-server` b12633 accetta tutte le opzioni generate
   (arriva al caricamento del modello). **Non provato**: scaricare davvero llama.cpp e un modello dalla pagina,
-  l'installazione delle librerie dalla pagina, `installa.cmd` su un PC senza Python.
+  l'installazione delle librerie dalla pagina, `installa.cmd` su un PC senza Python, un PC con scheda AMD o Intel o
+  senza scheda video (provata solo la logica, con dati finti), la scelta di microfono e casse dalla pagina con Jarvis vero.
 
 ## Abbinamento automatico (APK generico, dal 2026-11-15)
 - `python android/costruisci.py --generico` crea in `android/build-generico/` un APK senza IP né chiave: è quello

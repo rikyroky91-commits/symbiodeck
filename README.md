@@ -81,15 +81,17 @@ Jarvis answers out loud through the tablet. It runs on your Claude subscription:
 1. **PC (Windows 10/11)**: download this repo and double-click **`installa.cmd`**. No admin rights needed. If Python is
    missing it offers to install it (winget), then sets the server to start at login and opens the **setup wizard**.
    Optional: [MSI Afterburner](https://www.msi.com/Landing/afterburner) for FPS and CPU temperature.
-2. **🧭 Setup wizard** (*Pannello PC - Configurazione* on the Desktop): green, red and grey lights show what's ready,
-   what's missing and what's optional, and every missing piece is one click away, installed in the background with a
-   progress bar: Jarvis, Claude Code and its login, Alexa, gestures, tablet pairing.
+2. **🧭 Setup wizard** (*Pannello PC - Configurazione* on the Desktop): it first shows what it found on *your* PC
+   (graphics card of any brand, RAM, Python, Windows language, network, busy ports) and adapts every step to it.
+   Green, red and grey lights show what's ready, missing or optional; every missing piece is one click away,
+   installed in the background with a progress bar. No tablet? Jarvis uses the PC's microphone and speakers. No Claude
+   subscription? Jarvis can run on the local brain only. Don't need Alexa, gestures, VR or iPhone? *Non mi serve*.
 3. **Tablet (Android 8+)**: install `PannelloPC.apk` from the
    [latest release](https://github.com/rikyroky91-commits/symbiodeck/releases/latest) and open it. It finds the PC by
    itself while pairing is open (wizard → **📲 Apri l'abbinamento**).
-4. **🧠 Local brain for Jarvis** (optional, in the wizard): the panel downloads llama.cpp and the model that best fits
-   your graphics card (from Qwen3 4B up to Qwen 3.8 27B, the one we run on a 12 GB RTX 3080 Ti), or uses a server you
-   already have (Ollama, llama-server). Jarvis switches to it without Internet, when Claude's usage limit is hit or
+4. **🧠 Local brain for Jarvis** (optional, in the wizard): the panel downloads llama.cpp (CUDA for NVIDIA, Vulkan
+   for AMD/Intel, CPU otherwise) and the model that best fits your graphics card or RAM (from Qwen3 4B up to Qwen 3.8
+   27B, the one we run on a 12 GB RTX 3080 Ti), or uses a server you already have (Ollama, llama-server). Jarvis switches to it without Internet, when Claude's usage limit is hit or
    in private mode. Zero tokens, nothing leaves the PC.
 5. Optional extras: [Apollo](https://github.com/ClassicOldSong/Apollo) on the PC and Artemis on the tablet for the
    second monitor; root/system-app install for the full power-management features (see `LEGGIMI.md`).

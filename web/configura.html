@@ -73,7 +73,15 @@
   .avviso { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: #0e2433; border: 1px solid rgba(53,200,255,.4);
             padding: 10px 16px; border-radius: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
   .avviso.si { opacity: 1; } .avviso.ko { background: #3a1d24; border-color: rgba(255,77,94,.5); }
-  @media (max-width: 800px) { .modi { grid-template-columns: 1fr 1fr; } .voci, .barra, .modi, .pannello-modo, .lavoro, section > p.sotto { margin-left: 0; } }
+  .trovato { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-left: 36px; }
+  .trovato div { padding: 8px 10px; background: var(--scheda); border: 1px solid var(--bordo); border-radius: 12px; }
+  .trovato b { display: block; font-size: 12px; color: var(--tenue); font-weight: 400; }
+  .trovato .attenzione { border-color: rgba(255,193,69,.5); }
+  .nascosti { margin: 8px 0 0 36px; color: var(--tenue); font-size: 12.5px; }
+  .nascosti button { padding: 2px 8px; font-size: 12px; margin-left: 4px; }
+  button.piccolo { padding: 4px 9px; font-size: 12px; color: var(--tenue); }
+  .voce select { max-width: 220px; padding: 5px 8px; }
+  @media (max-width: 800px) { .modi { grid-template-columns: 1fr 1fr; } .trovato, .nascosti, .voci, .barra, .modi, .pannello-modo, .lavoro, section > p.sotto { margin-left: 0; } }
 </style>
 </head>
 <body>
@@ -90,10 +98,17 @@
   <p class="intro">Passo per passo: cosa c'è già (luce verde), cosa manca (rossa) e le parti facoltative (grigia). Ogni installazione
     parte con un clic e va avanti in sottofondo: puoi chiudere la pagina e tornare dopo. Tutto resta su questo PC.</p>
 
+  <section id="s-trovato">
+    <h2><span class="num">🔍</span>Cosa ho trovato su questo PC</h2>
+    <p class="sotto">I passi qui sotto partono da questo: scheda video, memoria, Python e rete di ogni PC sono diversi.</p>
+    <div class="trovato" id="trovato"></div>
+  </section>
+
   <section id="s-pannello">
     <h2><span class="num">1</span>🖥️ Pannello sul PC</h2>
     <p class="sotto">Il server che manda al tablet temperature, FPS, app e scorciatoie.</p>
     <div class="voci" id="v-pannello"></div>
+    <div class="nascosti" id="n-pannello"></div>
     <div class="lavoro" id="l-base"></div>
     <div class="lavoro" id="l-avvio"></div>
   </section>
@@ -102,11 +117,18 @@
     <h2><span class="num">2</span>📱 Tablet Android</h2>
     <p class="sotto">Installa <b>PannelloPC.apk</b> sul tablet (Android 8 o più nuovo) e aprila: nella stessa rete Wi-Fi, o col cavo USB, trova
       questo PC da sola mentre l'abbinamento è aperto. Se Windows chiede di consentire Python nel firewall, scegli "Reti private".</p>
-    <div class="voci" id="v-tablet"></div>
-    <div class="barra">
-      <button class="primario" id="abbina">📲 Apri l'abbinamento (10 minuti)</button>
-      <a href="https://github.com/rikyroky91-commits/symbiodeck/releases/latest" target="_blank" rel="noopener">⬇ Scarica l'APK per il tablet</a>
-      <span class="tenue" id="abbina-stato"></span>
+    <div id="tablet-si">
+      <div class="voci" id="v-tablet"></div>
+      <div class="barra">
+        <button class="primario" id="abbina">📲 Apri l'abbinamento (10 minuti)</button>
+        <a href="https://github.com/rikyroky91-commits/symbiodeck/releases/latest" target="_blank" rel="noopener">⬇ Scarica l'APK per il tablet</a>
+        <span class="tenue" id="abbina-stato"></span>
+        <button class="piccolo" id="senza-tablet" style="margin-left:auto" title="Jarvis ascolta e parla con microfono e casse del PC">Non ho un tablet</button>
+      </div>
+    </div>
+    <div class="barra" id="tablet-no" style="display:none">
+      <span>Senza tablet: Jarvis ascolta e parla con il microfono e le casse del PC (passo 3).</span>
+      <button id="con-tablet">Ho un tablet</button>
     </div>
   </section>
 
@@ -115,6 +137,12 @@
     <p class="sotto">Dici "Hey Jarvis" al tablet e Claude Code fa sul PC quello che chiedi, rispondendo a voce. Usa il tuo abbonamento
       Claude: nessun'altra chiave. Wake word e riconoscimento della voce girano sul PC.</p>
     <div class="voci" id="v-jarvis"></div>
+    <div class="barra">
+      <span title="La cartella in cui Claude Code lavora quando gli chiedi qualcosa (file creati, comandi lanciati)">Cartella di lavoro di Jarvis:</span>
+      <input type="text" id="j-cartella" style="flex:1;min-width:260px">
+      <button id="j-cartella-salva">Salva</button>
+      <button id="j-cartella-utente" class="piccolo">La mia cartella utente</button>
+    </div>
     <div class="lavoro" id="l-jarvis"></div>
   </section>
 
@@ -206,6 +234,7 @@
     <h2><span class="num">5</span>✨ Extra <span class="etichetta blu">facoltativi</span></h2>
     <p class="sotto">Si possono aggiungere quando vuoi.</p>
     <div class="voci" id="v-extra"></div>
+    <div class="nascosti" id="n-extra"></div>
     <div class="lavoro" id="l-casa"></div>
     <div class="lavoro" id="l-gesti"></div>
   </section>
@@ -217,7 +246,7 @@
   "use strict";
   var token = location.hash.slice(1);
   var $ = function (id) { return document.getElementById(id); };
-  var dati = null, portaJarvis = 47802, jarvisImp = null, inCorso = false;
+  var dati = null, portaJarvis = 47802, inCorso = false;
   $("vai-impostazioni").href = "/impostazioni#" + token;
 
   function api(p, corpo, base) {
@@ -244,20 +273,38 @@
   function installa(cosa) { return api("/api/pc/configura/installa", { cosa: cosa }).then(function () { avviso("Installazione partita"); segui(); }); }
 
   // ------------------------------------------------------------ voci con la luce
+  var NASCONDIBILI = ["casa", "gesti", "apollo", "xr", "iphone"];
+  function nascondi(id, si) {
+    return api("/api/pc/configura/nascondi", { id: id, nascosto: si }).then(carica, function (e) { avviso(e.message, true); });
+  }
   function voci(box, elenco, azioni) {
     box.innerHTML = "";
+    var nascosti = (dati && dati.controlli.nascosti) || [], via = [];
+    var lista = $("n" + box.id.slice(1));
     elenco.forEach(function (v) {
+      if (nascosti.indexOf(v.id) >= 0) { via.push(v); return; }
       var r = el("div", "voce");
       r.appendChild(el("span", "luce" + (v.ok === true ? " ok" : v.ok === null ? " fac" : "")));
       var t = el("div", "", v.titolo); if (v.dettaglio) t.appendChild(el("small", "", v.dettaglio)); r.appendChild(t);
       var a = el("div", "azioni");
       (azioni[v.id] ? azioni[v.id](v) : []).forEach(function (x) { if (x) a.appendChild(x); });
       if (v.link && !v.ok && !(azioni[v.id] && azioni[v.id].senzaLink)) a.appendChild(link("Dove trovarlo", v.link));
+      if (NASCONDIBILI.indexOf(v.id) >= 0 && v.ok !== true) {
+        var n = el("button", "piccolo", "Non mi serve"); n.onclick = function () { nascondi(v.id, true); }; a.appendChild(n);
+      }
       r.appendChild(a); box.appendChild(r);
     });
+    if (lista) {
+      lista.innerHTML = "";
+      if (via.length) lista.appendChild(document.createTextNode("Nascosti:"));
+      via.forEach(function (v) {
+        var b = el("button", "", v.titolo + " · mostra"); b.onclick = function () { nascondi(v.id, false); }; lista.appendChild(b);
+      });
+    }
   }
   function pronta(id, elenco) {
-    var ok = elenco.every(function (v) { return v.ok !== false; });
+    var nascosti = (dati && dati.controlli.nascosti) || [];
+    var ok = elenco.every(function (v) { return v.ok !== false || nascosti.indexOf(v.id) >= 0; });
     $(id).classList.toggle("pronta", ok); return ok;
   }
 
@@ -268,6 +315,10 @@
       psutil: function (v) { return v.ok ? [] : [bottone("⬇ Installa", function () { return installa("base"); }, true)]; },
       avvio: function (v) { return v.ok ? [] : [bottone("Attiva", function () { return installa("avvio"); }, true)]; }
     });
+    trovato(d.ambiente || {}, d.modello);
+    var senzaTablet = c.nascosti.indexOf("tablet") >= 0;
+    $("tablet-si").style.display = senzaTablet ? "none" : "";
+    $("tablet-no").style.display = senzaTablet ? "" : "none";
     voci($("v-tablet"), c.tablet, {});
     $("abbina-stato").textContent = d.abbinamento ? "abbinamento aperto ancora " + Math.ceil(d.abbinamento / 60) + " min" : "";
     var j = {}; c.jarvis.forEach(function (v) { j[v.id] = v; });
@@ -276,12 +327,28 @@
       claude: function (v) { return v.ok ? [] : [bottone("⬇ Installa Claude Code", function () {
         return api("/api/pc/configura/claude", { azione: "installa" }).then(function () { avviso("Si apre una finestra: segui le istruzioni, poi torna qui"); });
       }, true)]; },
-      accesso: function (v) { return v.ok || !j.claude.ok ? [] : [bottone("🔑 Accedi a Claude", function () {
-        return api("/api/pc/configura/claude", { azione: "accedi" }).then(function () { avviso("Si apre una finestra e poi il browser: accedi e torna qui"); });
-      }, true)]; },
+      accesso: function (v) {
+        if (v.solo_locale) return [bottone("Usa Claude", function () { return impJarvis({ emergenza: "auto" }, "Jarvis usa Claude, il locale solo quando serve"); })];
+        var b = [];
+        if (!v.ok && j.claude.ok) b.push(bottone("🔑 Accedi a Claude", function () {
+          return api("/api/pc/configura/claude", { azione: "accedi" }).then(function () { avviso("Si apre una finestra e poi il browser: accedi e torna qui"); });
+        }, true));
+        if (!v.ok) b.push(bottone("Solo cervello locale", function () {
+          return impJarvis({ emergenza: "sempre" }, "Jarvis userà solo il cervello locale: sceglilo al passo 4").then(function () {
+            $("s-cervello").scrollIntoView({ behavior: "smooth" });
+          });
+        }));
+        return b;
+      },
+      audio: function (v) { return sceltaAudio(v); },
       acceso: function (v) { return v.ok ? [bottone("▶ Prova la voce", function () { return jarvis("/jarvis/prova-voce", {}); })] : []; }
     });
-    var extra = { casa: function (v) { return v.ok ? [] : [bottone("⬇ Installa", function () { return installa("casa"); })]; },
+    var extra = { casa: function (v) {
+                    if (v.ok) return [];
+                    if (!v.python312) return [bottone("⬇ Installa Python 3.12", function () {
+                      return api("/api/pc/configura/python312", {}).then(function () { avviso("Si apre una finestra con winget: poi torna qui e premi Installa"); });
+                    })];
+                    return [bottone("⬇ Installa", function () { return installa("casa"); })]; },
                   gesti: function (v) { return v.ok ? [] : [bottone("⬇ Installa", function () { return installa("gesti"); })]; } };
     voci($("v-extra"), c.extra, extra);
     var passi = [pronta("s-pannello", c.pannello), pronta("s-tablet", c.tablet), pronta("s-jarvis", c.jarvis),
@@ -292,6 +359,71 @@
     $("riepilogo-testo").textContent = passi.filter(function (x) { return x !== false; }).length + " di " + passi.length + " passi pronti";
     lavori(d.lavori);
   }
+
+  // ------------------------------------------------------------ cosa c'è su questo PC
+  function gb(mb) { return (mb / 1024).toFixed(mb < 10240 ? 1 : 0).replace(".", ",") + " GB"; }
+  function trovato(a, m) {
+    var box = $("trovato"); box.innerHTML = "";
+    function riquadro(titolo, testo, attenzione) {
+      var d = el("div", attenzione ? "attenzione" : ""); d.appendChild(el("b", "", titolo)); d.appendChild(document.createTextNode(testo)); box.appendChild(d);
+    }
+    var sc = a.scheda, marche = { nvidia: "NVIDIA", amd: "AMD", intel: "Intel", altro: "" };
+    riquadro("Scheda video", sc ? sc.nome + " · " + gb(sc.mb) + (sc.marca !== "nvidia" ? " (llama.cpp Vulkan)" : " (llama.cpp CUDA)")
+      : ((a.schede || []).length ? (a.schede[0].nome + ": integrata, ") : "") + "nessuna scheda dedicata: il cervello locale va sul processore", !sc);
+    riquadro("Memoria (RAM)", a.ram_mb ? gb(a.ram_mb) : "?");
+    if (a.python) {
+      var altri = (a.python.altri || []).map(function (p) { return p.versione; }).join(", ");
+      riquadro("Python del pannello", a.python.versione + " · " + a.python.tipo + (altri ? " · altri: " + altri : ""));
+    }
+    if (a.windows) {
+      riquadro("Windows", "lingua " + (a.windows.lingua || "?") + " · Desktop: " + a.windows.desktop);
+      if ((a.windows.lingua || "").slice(0, 2) !== "it") riquadro("Lingua", "Pannello e Jarvis parlano italiano: Jarvis capisce e risponde in italiano.", true);
+    }
+    var pubbliche = (a.rete || []).filter(function (r) { return !r.privata; });
+    riquadro("Rete", (a.rete || []).length ? (a.rete.map(function (r) { return r.scheda + ": " + (r.privata ? "privata" : "PUBBLICA"); }).join(" · ")) : "?", pubbliche.length > 0);
+    (a.conflitti || []).forEach(function (c) { riquadro("Porta " + c.porta, "occupata da " + c.processo + " (serve a: " + c.per + ")", true); });
+    ((a.percorsi || {}).note || []).forEach(function (n) { riquadro("Cartelle", n, n.indexOf("OneDrive") >= 0); });
+  }
+
+  // ------------------------------------------------------------ Jarvis: dove ascolta e parla, cervello
+  function impJarvis(d, testo) {
+    return api("/api/pc/configura/jarvis", d).then(function (r) {
+      avviso((testo || "Salvato") + (r.dove === "jarvis.json" ? " (vale quando Jarvis parte)" : "")); carica();
+    });
+  }
+  var dispositivi = null;
+  function sceltaAudio(v) {
+    var fuori = [];
+    function scelta(tipo, attuale, elenco, chiave) {
+      var s = el("select"); s.title = tipo === "microfono" ? "Microfono" : "Casse";
+      [["tablet", (tipo === "microfono" ? "🎙 " : "🔊 ") + "dal tablet"], ["pc:", (tipo === "microfono" ? "🎙 " : "🔊 ") + "PC: predefinito di Windows"]]
+        .concat((elenco || []).map(function (x) { return ["pc:" + x.nome, "PC: " + x.nome]; }))
+        .forEach(function (o) { var op = el("option", "", o[1]); op.value = o[0]; s.appendChild(op); });
+      var nome = v[chiave] || "";
+      s.value = attuale === "pc" ? "pc:" + nome : "tablet";
+      if (s.selectedIndex < 0) s.value = "pc:";
+      s.onchange = function () {
+        var d = {};
+        if (s.value === "tablet") d[tipo === "microfono" ? "microfono" : "casse"] = "tablet";
+        else { d[tipo === "microfono" ? "microfono" : "casse"] = "pc"; d[chiave] = s.value.slice(3); }
+        impJarvis(d).catch(function (e) { avviso(e.message, true); });
+      };
+      return s;
+    }
+    fuori.push(scelta("microfono", v.microfono, dispositivi && dispositivi.ingressi, "microfono_pc"));
+    fuori.push(scelta("casse", v.casse, dispositivi && dispositivi.uscite, "casse_pc"));
+    return fuori;
+  }
+  function senzaTablet(si) {
+    return nascondi("tablet", si).then(function () {
+      if (si) return impJarvis({ microfono: "pc", casse: "pc" }, "Jarvis ascolta e parla dal PC");
+    });
+  }
+  $("senza-tablet").onclick = function () { senzaTablet(true).catch(function (e) { avviso(e.message, true); }); };
+  $("con-tablet").onclick = function () {
+    senzaTablet(false).then(function () { return impJarvis({ microfono: "tablet", casse: "tablet" }, "Jarvis ascolta e parla dal tablet"); })
+      .catch(function (e) { avviso(e.message, true); });
+  };
 
   // ------------------------------------------------------------ cervello locale
   function mostraModello(m) {
@@ -304,8 +436,10 @@
     ["gestito", "esterno", "cartella"].forEach(function (x) { $("p-" + x).classList.toggle("visto", x === modo); });
     $("p-comune").style.display = modo === "nessuno" ? "none" : "";
     // gestito
-    $("gpu").textContent = m.gpu ? "Scheda video: " + m.gpu.nome + " · " + mb(m.gpu.mb) + " di memoria"
-                                 : "Nessuna scheda NVIDIA trovata: con AMD o Intel scegli Vulkan, altrimenti va sul processore (lento).";
+    var tipi = { cuda: "CUDA (NVIDIA)", vulkan: "Vulkan (AMD, Intel)", cpu: "solo processore" };
+    $("gpu").textContent = (m.gpu ? "Scheda video: " + m.gpu.nome + " · " + mb(m.gpu.mb) + " di memoria"
+                                  : "Nessuna scheda video dedicata: il modello gira sul processore (più lento), conta la RAM (" + (m.ram_mb ? gb(m.ram_mb) : "?") + ")")
+      + " · llama.cpp da scaricare: " + (tipi[m.tipo_gpu] || m.tipo_gpu) + (imp.gpu === "auto" ? " (scelto da solo)" : "");
     $("llama-stato").textContent = m.llama ? "✓ installato: " + m.versione_llama : "non ancora installato";
     $("llama-installa").textContent = m.llama ? "↻ Aggiorna llama.cpp" : "⬇ Installa llama.cpp";
     $("llama-installa").className = m.llama ? "" : "primario";
@@ -317,8 +451,8 @@
       if (x.consigliato) r1.appendChild(el("span", "etichetta", "consigliato"));
       if (!x.entra) r1.appendChild(el("span", "tenue", "serve una scheda più grande"));
       b.appendChild(r1);
-      b.appendChild(el("div", "tenue", x.nota));
-      var r2 = el("div", "righe"); r2.appendChild(el("span", "tenue", mb(x.mb) + " · scheda da " + x.vram + " GB"));
+      b.appendChild(el("div", "tenue", x.nota + (x.nota_ram ? " · " + x.nota_ram : "")));
+      var r2 = el("div", "righe"); r2.appendChild(el("span", "tenue", mb(x.mb) + (m.gpu ? " · scheda da " + x.vram + " GB" : "")));
       if (x.scaricato) r2.appendChild(el("span", "etichetta blu", "✓ scaricato"));
       else r2.appendChild(bottone("⬇ Scarica", function () {
         return api("/api/pc/configura/modello/scarica", { id: x.id }).then(function () { avviso("Scaricamento partito"); segui(); });
@@ -370,7 +504,7 @@
   $("e-salva").onclick = function () { salvaModello({ modo: "esterno", indirizzo: $("e-indirizzo").value, nome: $("e-nome").value }, "Salvato"); };
   $("c-salva").onclick = function () {
     salvaModello({ modo: "cartella", cartella: $("c-cartella").value }, "Salvato");
-    if (jarvisImp) jarvis("/jarvis/impostazioni", { modello_emergenza: $("c-profilo").value }).then(mostraJarvis, function () {});
+    impJarvis({ modello_emergenza: $("c-profilo").value }).catch(function (e) { avviso(e.message, true); });
   };
   $("m-avvia").onclick = function () {
     api("/api/pc/configura/modello/" + (dati.modello.modo === "esterno" ? "prova" : "avvia"), {}).then(segui, function (e) { avviso(e.message, true); });
@@ -378,23 +512,17 @@
   $("m-prova").onclick = function () { api("/api/pc/configura/modello/prova", {}).then(segui, function (e) { avviso(e.message, true); }); };
   $("m-ferma").onclick = function () { api("/api/pc/configura/modello/ferma", {}).then(function (r) { mostraModello(r.stato); avviso("Spento"); }); };
 
-  // impostazioni di Jarvis che servono qui (quando usare il cervello locale, profilo della cartella)
-  function mostraJarvis(s) {
-    jarvisImp = s.impostazioni;
+  // impostazioni di Jarvis che servono qui (quando usare il cervello locale, profilo della cartella): passano dal
+  // pannello, così valgono anche a Jarvis spento (si scrivono in jarvis.json)
+  function mostraJarvis(ji) {
     Array.prototype.forEach.call(document.querySelectorAll("[data-emergenza]"), function (b) {
-      b.disabled = false; b.className = jarvisImp.emergenza === b.getAttribute("data-emergenza") ? "primario" : "";
+      b.className = ji.emergenza === b.getAttribute("data-emergenza") ? "primario" : "";
     });
-    $("emergenza-nota").textContent = "";
-    $("c-profilo").value = jarvisImp.modello_emergenza || "27b";
-  }
-  function leggiJarvis() {
-    jarvis("/jarvis/stato").then(mostraJarvis, function () {
-      Array.prototype.forEach.call(document.querySelectorAll("[data-emergenza]"), function (b) { b.disabled = true; b.className = ""; });
-      $("emergenza-nota").textContent = "(si sceglie quando Jarvis è acceso)";
-    });
+    $("emergenza-nota").textContent = ji.emergenza === "sempre" ? "Jarvis non usa Claude: tutto con il cervello locale" : "";
+    $("c-profilo").value = ji.modello_emergenza || "27b";
   }
   Array.prototype.forEach.call(document.querySelectorAll("[data-emergenza]"), function (b) {
-    b.onclick = function () { jarvis("/jarvis/impostazioni", { emergenza: b.getAttribute("data-emergenza") }).then(mostraJarvis, function (e) { avviso(e.message, true); }); };
+    b.onclick = function () { impJarvis({ emergenza: b.getAttribute("data-emergenza") }).catch(function (e) { avviso(e.message, true); }); };
   });
 
   // ------------------------------------------------------------ lavori in sottofondo
@@ -428,14 +556,22 @@
     inCorso = true;
   }
 
+  $("j-cartella-salva").onclick = function () {
+    impJarvis({ cartella_lavoro: $("j-cartella").value.trim() }, "Cartella di lavoro salvata").catch(function (e) { avviso(e.message, true); });
+  };
   $("abbina").onclick = function () {
     api("/api/pc/abbina", {}).then(function (r) { $("abbina-stato").textContent = "abbinamento aperto per " + Math.ceil(r.abbinamento / 60) + " min: apri l'app sul tablet"; },
                                    function (e) { avviso(e.message, true); });
   };
 
   function carica() {
+    if (!dispositivi) api("/api/pc/configura/jarvis/dispositivi", {}).then(function (r) { dispositivi = r; if (dati) mostra(dati); }, function () {});
     return api("/api/pc/configura").then(function (d) {
-      mostra(d); leggiJarvis();
+      mostra(d); mostraJarvis(d.controlli.jarvis_imp || {});
+      var cl = $("j-cartella");
+      if (document.activeElement !== cl) cl.value = (d.controlli.jarvis_imp || {}).cartella_lavoro || "";
+      cl.placeholder = "vuota = la cartella del progetto: " + (d.ambiente.percorsi || {}).progetto;
+      $("j-cartella-utente").onclick = function () { cl.value = (d.ambiente.percorsi || {}).utente || ""; };
       if (Object.keys(d.lavori).some(function (n) { return !d.lavori[n].finito; })) segui();
     }, function (e) {
       $("riepilogo-testo").textContent = e.message === "token mancante o sbagliato"

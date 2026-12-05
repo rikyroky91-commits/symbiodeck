@@ -242,51 +242,108 @@ def attivita(nome):
         return False
 
 
-def controlli(cfg, jarvis_risponde=lambda: False, tablet_visti=0):
-    """Lo stato di ogni passo per la pagina. Ogni voce: id, titolo, ok (True/False/None = facoltativo), dettaglio."""
+def impostazioni_jarvis():
+    """jarvis.json letto da qui (Jarvis può essere spento): microfono, casse, quando usare il cervello locale."""
+    try:
+        return json.loads((SERVER / "jarvis.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def controlli(cfg, jarvis_risponde=lambda: False, tablet_visti=0, ultima=None, tablet_ip=(), carica_stato=None,
+              ambiente=None):
+    """Lo stato di ogni passo per la pagina. Ogni voce: id, titolo, ok (True = c'è, False = manca, None =
+    facoltativo), dettaglio. Parte da quello che c'è su questo PC (ambiente = rileva.ambiente())."""
+    import rileva
+
     def voce(id_, titolo, ok, dettaglio="", **extra):
         return dict(id=id_, titolo=titolo, ok=ok, dettaglio=dettaglio, **extra)
 
+    amb = ambiente or {}
     exe = trova_claude()
     connesso, abbonamento = claude_accesso(exe)
     librerie = jarvis_librerie()
     afterburner = (PROGRAMMI_X86 / "MSI Afterburner" / "MSIAfterburner.exe").exists()
     rtss = (PROGRAMMI_X86 / "RivaTuner Statistics Server" / "RTSS.exe").exists()
     py = sys.version_info
+    pyinfo = amb.get("python") or {"tipo": rileva.tipo_python()}
+    sens = rileva.sensori(ultima, afterburner, rtss, bool(modello_locale.gpu()))
+    imp_j = impostazioni_jarvis()
+    solo_locale = imp_j.get("emergenza") == "sempre"
+    pubbliche = [r["scheda"] for r in amb.get("rete", []) if not r["privata"]]
+    conflitti = amb.get("conflitti", [])
+    usb = any(ip in ("127.0.0.1", "::1") for ip in tablet_ip)
+    wifi = [ip for ip in tablet_ip if ip not in ("127.0.0.1", "::1")]
+    adb = bool(shutil.which("adb") or any(os.path.exists(p) for p in (
+        r"C:\platform-tools\adb.exe", os.path.expandvars(r"%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe"))))
+    carica_ok = any(v.get("carica") is not None for v in (carica_stato or {}).values())
+    py_casa = python_casa()
     return {
         "pannello": [
-            voce("python", "Python", py >= (3, 9), f"{py.major}.{py.minor}.{py.micro}"
-                 + ("" if py >= (3, 9) else ": serve il 3.9 o più nuovo (winget install Python.Python.3.12)")),
+            voce("python", "Python", py >= (3, 9), f"{py.major}.{py.minor}.{py.micro} ({pyinfo['tipo']})"
+                 + ("" if py >= (3, 9) else ": serve il 3.9 o più nuovo")),
             voce("psutil", "Libreria psutil (CPU, RAM, rete)", _modulo("psutil")),
             voce("avvio", "Parte da solo all'accesso a Windows", attivita("Pannello PC"),
                  "attività pianificata \"Pannello PC\""),
-            voce("afterburner", "MSI Afterburner (temperatura della CPU)", True if afterburner else None,
-                 "" if afterburner else "facoltativo: senza, niente temperatura della CPU",
-                 link="https://www.msi.com/Landing/afterburner"),
-            voce("rtss", "RivaTuner (FPS nei giochi)", True if rtss else None,
-                 "" if rtss else "facoltativo: si installa insieme ad Afterburner"),
+            voce("sensori", "Cosa arriva al tablet", True if sens["funziona"] and not sens["manca"] else None,
+                 sens.get("nota") or ("c'è: " + ", ".join(sens["funziona"])
+                                      + (". Manca: " + "; ".join(sens["manca"]) if sens["manca"] else "")),
+                 **({"link": "https://www.msi.com/Landing/afterburner"} if not afterburner else {})),
+            voce("rete", "Rete", False if pubbliche else True,
+                 ("rete \"Pubblica\" su " + ", ".join(pubbliche) + ": Windows blocca il tablet. Impostazioni di Windows > "
+                  "Rete e Internet > la tua rete > Tipo di profilo: Privata") if pubbliche else
+                 ("privata: il tablet può trovare il PC" if amb.get("rete") else "")),
+            voce("porte", "Porte del pannello", False if conflitti else True,
+                 "; ".join(f"la {c['porta']} ({c['per']}) è occupata da {c['processo']}" for c in conflitti)
+                 + (": chiudi quel programma, o cambia \"porta\" in config.json (il cervello locale ne sceglie "
+                    "un'altra da solo)" if conflitti else "") or "47800 pannello, 47802 Jarvis, 8099 cervello locale"),
         ],
         "tablet": [
             voce("abbinato", "Tablet abbinato", bool(cfg.get("abbinato")),
-                 f"{tablet_visti} collegato adesso" if tablet_visti else "", link=RELEASE_APK),
+                 ("collegato via USB" if usb else "") + (" e " if usb and wifi else "")
+                 + (("in Wi-Fi (" + ", ".join(wifi) + ")") if wifi else "")
+                 + ("" if tablet_visti else ("non collegato adesso" if cfg.get("abbinato") else "")), link=RELEASE_APK),
+            voce("carica", "Carica ferma all'87% e schermo che segue il PC", True if carica_ok else None,
+                 "attivo" if carica_ok else
+                 "facoltativo: serve un tablet con root (LineageOS userdebug) collegato via USB"
+                 + ("" if adb else " e adb sul PC (Android platform-tools)")
+                 + ". Senza, il resto funziona: il tablet resta acceso e carica normalmente"),
         ],
         "jarvis": [
             voce("librerie", "Librerie di Jarvis (~3 GB)", librerie, "" if librerie else "si installano da qui"),
-            voce("claude", "Claude Code", bool(exe), exe or "", link="https://claude.com/claude-code"),
-            voce("accesso", "Accesso a Claude", connesso if exe else False,
-                 f"abbonamento {abbonamento}" if connesso and abbonamento else ""),
+            voce("claude", "Claude Code", bool(exe), exe or ("serve anche per il solo cervello locale: è gratis, "
+                                                                 "l'abbonamento no"), link="https://claude.com/claude-code"),
+            voce("accesso", "Accesso a Claude", None if solo_locale and not connesso else (connesso if exe else False),
+                 "non serve: Jarvis usa solo il cervello locale" if solo_locale and not connesso else
+                 (f"abbonamento {abbonamento}" if connesso and abbonamento else
+                  "" if connesso else "senza abbonamento Claude: \"Solo cervello locale\" qui sotto"),
+                 solo_locale=solo_locale),
+            voce("audio", "Dove ascolta e parla",  True,
+                 f"microfono: {'PC' if imp_j.get('microfono') == 'pc' else 'tablet'} · "
+                 f"casse: {'PC' if imp_j.get('casse') == 'pc' else 'tablet'} · parla e capisce l'italiano",
+                 microfono=imp_j.get("microfono", "tablet"), casse=imp_j.get("casse", "tablet"),
+                 microfono_pc=imp_j.get("microfono_pc", ""), casse_pc=imp_j.get("casse_pc", "")),
             voce("acceso", "Jarvis acceso", jarvis_risponde() if librerie else False,
                  "disattivato in config.json" if cfg.get("jarvis") is False else ""),
         ],
         "extra": [
             voce("casa", "Casa: luci e TV con Alexa", True if (SERVER / "casa-librerie").exists()
-                 or _modulo("aioamazondevices") else None, "poi l'accesso ad Amazon nelle impostazioni, sezione Casa"),
+                 or _modulo("aioamazondevices") else None,
+                 "poi l'accesso ad Amazon nelle impostazioni, sezione Casa" if py_casa else
+                 "serve Python 3.12 o più nuovo (la libreria di Alexa non va sul " +
+                 f"{py.major}.{py.minor}): installalo, il pannello resta sul suo", python312=bool(py_casa)),
             voce("gesti", "Gesti della mano davanti al tablet (~500 MB)",
                  True if (SERVER / "gesti-librerie" / "mediapipe").exists() else None,
                  "poi si accendono nelle impostazioni, sezione Gesti"),
             voce("apollo", "Apollo (secondo monitor)", True if (PROGRAMMI / "Apollo" / "sunshine.exe").exists()
                  else None, "e Artemis sul tablet", link="https://github.com/ClassicOldSong/Apollo/releases/latest"),
+            voce("xr", "Jarvis XR per Meta Quest 3", None, "nelle impostazioni, sezione Jarvis: niente da installare"),
+            voce("iphone", "Jarvis su iPhone e Apple Watch", None,
+                 "nelle impostazioni, sezione Jarvis; l'app dalle release jarvis-ios", link=RELEASE_APK.rsplit("/", 1)[0]),
         ],
+        "nascosti": list(cfg.get("configura_nascosti") or []),
+        "jarvis_imp": {"emergenza": imp_j.get("emergenza", "auto"), "modello_emergenza": imp_j.get("modello_emergenza", "27b"),
+                       "cartella_lavoro": imp_j.get("cartella_lavoro", "")},
     }
 
 
@@ -302,10 +359,66 @@ def accedi_claude():
     exe = trova_claude()
     if not exe:
         raise RuntimeError("Claude Code non è installato")
-    apri_terminale(f"& '{exe}' auth login")
+    apri_terminale("& '" + exe.replace("'", "''") + "' auth login")   # un apostrofo nel nome utente (D'Amico)
 
 
 def installa_claude():
     # l'installatore ufficiale per Windows (https://claude.com/claude-code), poi l'accesso nella stessa finestra
     apri_terminale("irm https://claude.ai/install.ps1 | iex; "
                    "& \"$env:USERPROFILE\\.local\\bin\\claude.exe\" auth login")
+
+
+def installa_python312():
+    apri_terminale("winget install --id Python.Python.3.12 --scope user --accept-package-agreements "
+                   "--accept-source-agreements; 'Fatto: torna alla configurazione guidata e premi Installa'")
+
+
+NASCONDIBILI = {"tablet", "casa", "gesti", "apollo", "xr", "iphone", "afterburner"}
+
+
+def nascondi(cfg, id_, nascosto=True):
+    """"Non mi serve": il passo o la voce sparisce dalla pagina (e non conta come mancante). In config.json."""
+    if id_ not in NASCONDIBILI:
+        raise ValueError(f"non si può nascondere {id_}")
+    nascosti = set(cfg.get("configura_nascosti") or [])
+    nascosti = nascosti | {id_} if nascosto else nascosti - {id_}
+    cfg["configura_nascosti"] = sorted(nascosti)
+    return cfg["configura_nascosti"]
+
+
+CHIAVI_JARVIS = {"emergenza": ("auto", "sempre", "mai"), "microfono": ("tablet", "pc"), "casse": ("tablet", "pc"),
+                 "modello_emergenza": ("27b", "27b-mtp"), "microfono_pc": None, "casse_pc": None, "cartella_lavoro": None}
+
+
+def imposta_jarvis(dati, token, porta, acceso):
+    """Le impostazioni di Jarvis che servono alla configurazione (cervello, microfono e casse, cartella di lavoro).
+    Jarvis acceso: gliele manda lui (le salva e le applica subito). Spento: si scrivono in jarvis.json, che legge
+    all'avvio."""
+    nuove = {}
+    for k, v in (dati or {}).items():
+        if k not in CHIAVI_JARVIS:
+            raise ValueError(f"impostazione di Jarvis non prevista qui: {k}")
+        if CHIAVI_JARVIS[k] and v not in CHIAVI_JARVIS[k]:
+            raise ValueError(f"valore non valido per {k}: {v}")
+        if k == "cartella_lavoro" and v and not Path(str(v)).expanduser().is_dir():
+            raise ValueError(f"la cartella non esiste: {v}")
+        nuove[k] = str(v)
+    if acceso:
+        import urllib.error
+        import urllib.request
+        r = urllib.request.Request(f"http://127.0.0.1:{porta}/jarvis/impostazioni", method="POST",
+                                   data=json.dumps(nuove).encode("utf-8"),
+                                   headers={"X-Token": token, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(r, timeout=15) as risposta:
+                risposta.read()
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"Jarvis non le ha accettate: {e.read()[:200].decode('utf-8', 'replace')}")
+        return {"salvate": nuove, "dove": "jarvis"}
+    imp = impostazioni_jarvis()
+    imp.update(nuove)
+    f = SERVER / "jarvis.json"
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(imp, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, f)
+    return {"salvate": nuove, "dove": "jarvis.json"}

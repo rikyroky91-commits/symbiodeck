@@ -309,12 +309,117 @@ def test_controlli():
             mock.patch.object(configura, "attivita", lambda nome: True), \
             mock.patch.object(configura, "jarvis_librerie", lambda: False):
         c = configura.controlli({"abbinato": True}, lambda: True, tablet_visti=1)
-    assert set(c) == {"pannello", "tablet", "jarvis", "extra"}
-    per = {v["id"]: v for parte in c.values() for v in parte}
+    assert {"pannello", "tablet", "jarvis", "extra", "nascosti", "jarvis_imp"} <= set(c)
+    per = {v["id"]: v for parte in ("pannello", "tablet", "jarvis", "extra") for v in c[parte]}
     assert per["python"]["ok"] and per["avvio"]["ok"] and per["abbinato"]["ok"]
     assert per["claude"]["ok"] is False and per["accesso"]["ok"] is False and per["acceso"]["ok"] is False
-    assert per["apollo"]["ok"] in (True, None) and per["afterburner"]["ok"] in (True, None)   # facoltativi
+    assert per["apollo"]["ok"] in (True, None) and per["sensori"]["ok"] in (True, None)   # facoltativi
     json.dumps(c)
+
+
+# ---------------------------------------------------------------- PC diversi dal nostro (rileva.py)
+
+def test_marche_e_scheda_da_usare():
+    import rileva
+    assert [rileva.marca(n) for n in ("NVIDIA GeForce RTX 3060", "AMD Radeon RX 7800 XT", "Intel(R) Arc(TM) A770",
+                                      "Intel(R) UHD Graphics 770", "Parsec Virtual Display")] == \
+        ["nvidia", "amd", "intel", "intel", "altro"]
+    registro = [{"nome": "Intel UHD", "marca": "intel", "mb": 128, "dedicata": False},
+                {"nome": "AMD Radeon RX 7800 XT", "marca": "amd", "mb": 16368, "dedicata": True}]
+    assert rileva.scheda_migliore(None, registro)["nome"].startswith("AMD")
+    assert rileva.scheda_migliore(None, registro[:1]) is None          # solo integrata: processore
+    assert rileva.scheda_migliore({"nome": "RTX", "mb": 12288, "driver": "617"}, registro)["marca"] == "nvidia"
+
+
+def test_cervello_locale_su_pc_diversi():
+    p, t = _isola()
+    with p:
+        amd = {"nome": "AMD Radeon RX 7800 XT", "marca": "amd", "mb": 16368, "dedicata": True}
+        assert ml.tipo_gpu(sc=amd) == "vulkan" and ml.tipo_gpu(sc=None) == "cpu"
+        assert ml.tipo_gpu(sc={"nome": "RTX", "mb": 8192, "marca": "nvidia"}) == "cuda"
+        ml.salva({"gpu": "cpu"})
+        assert ml.tipo_gpu(sc=amd) == "cpu"                              # scelto a mano
+        assert next(m for m in ml.catalogo(amd) if m["consigliato"])["id"] == "qwen3.8-27b-iq4"
+        # senza scheda dedicata conta la RAM e si consiglia il più piccolo
+        solo_cpu = ml.catalogo(None, 16 * 1024)
+        assert next(m for m in solo_cpu if m["consigliato"])["id"] == "qwen3-4b"
+        assert [m["entra"] for m in solo_cpu] == [True, True, False, False, False]
+        assert solo_cpu[1].get("nota_ram") == "sul processore: lento"
+        assert [m["entra"] for m in ml.catalogo(None, 8 * 1024)] == [True, False, False, False, False]
+
+
+def test_porta_occupata_da_un_altro_programma():
+    import rileva
+    p, t = _isola()
+    with p:
+        ml.salva({"modo": "gestito"})
+        occupate = {8099: "Steam.exe"}
+        with mock.patch.object(rileva, "chi_ascolta", lambda porte: {q: occupate.get(q) for q in porte}):
+            imp = ml.porta_libera(ml.carica(), log=lambda *a: None)
+            assert imp["porta"] == 8100 and ml.indirizzo() == "http://127.0.0.1:8100"
+            occupate[8100] = "llama-server.exe"                           # il nostro: va bene così
+            assert ml.porta_libera(ml.carica(), log=lambda *a: None)["porta"] == 8100
+        ml.salva({"modo": "cartella"})
+        assert ml.indirizzo() == "http://127.0.0.1:8099"                # lo script della cartella usa la 8099
+    assert rileva.porte_in_conflitto({47800: "python.exe", 47802: "Docker.exe", 8099: None}) == \
+        [{"porta": 47802, "per": "Jarvis", "processo": "Docker.exe"}]
+
+
+def test_sensori_spiegati():
+    import rileva
+    assert rileva.sensori(None, False, False, False)["nota"]
+    pieno = {"fonte": "afterburner", "cpu": {"temp": 60}, "gpu": {"carico": 5}, "rtss": "ok", "fps": {}}
+    assert rileva.sensori(pieno, True, True, True)["manca"] == []
+    s = rileva.sensori({"fonte": "afterburner", "cpu": {"temp": None}, "gpu": {"carico": 5}, "rtss": "spento",
+                        "fps": {"ora": None}}, True, True, True)
+    assert any("Temperatura CPU" in m for m in s["manca"]) and any("RivaTuner" in m for m in s["manca"])
+    s = rileva.sensori({"fonte": "base", "cpu": {"temp": None}, "gpu": {"carico": None}, "fps": {}}, False, False, False)
+    assert any("non è NVIDIA" in m for m in s["manca"]) and any("serve MSI Afterburner" in m for m in s["manca"])
+
+
+def test_tipo_di_python():
+    import rileva
+    assert rileva.tipo_python(r"C:\Users\a\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.11_x\python.exe") \
+        == "Microsoft Store"
+    assert rileva.tipo_python(r"C:\Users\a b\AppData\Local\Programs\Python\Python312\python.exe") == "python.org"
+    assert rileva.tipo_python(r"C:\ProgramData\anaconda3\python.exe") == "Anaconda"
+
+
+def test_nascondere_e_impostazioni_di_jarvis_a_jarvis_spento():
+    cfg = {}
+    assert configura.nascondi(cfg, "gesti") == ["gesti"] and configura.nascondi(cfg, "tablet") == ["gesti", "tablet"]
+    assert configura.nascondi(cfg, "gesti", False) == ["tablet"]
+    try:
+        configura.nascondi(cfg, "python")
+        assert False
+    except ValueError:
+        pass
+    t = Path(tempfile.mkdtemp())
+    (t / "jarvis.json").write_text(json.dumps({"voce": "x", "microfono": "tablet"}), encoding="utf-8")
+    with mock.patch.object(configura, "SERVER", t):
+        r = configura.imposta_jarvis({"microfono": "pc", "microfono_pc": "Microfono (USB)", "emergenza": "sempre"},
+                                     "k", 1, acceso=False)
+        assert r["dove"] == "jarvis.json"
+        salvate = json.loads((t / "jarvis.json").read_text(encoding="utf-8"))
+        assert salvate == {"voce": "x", "microfono": "pc", "microfono_pc": "Microfono (USB)", "emergenza": "sempre"}
+        for sbagliate in ({"modello_voce": "opus"}, {"emergenza": "boh"}, {"cartella_lavoro": str(t / "non-c-e")}):
+            try:
+                configura.imposta_jarvis(sbagliate, "k", 1, acceso=False)
+                assert False, sbagliate
+            except ValueError:
+                pass
+        with mock.patch.object(configura, "trova_claude", lambda: None), \
+                mock.patch.object(configura, "jarvis_librerie", lambda: False):
+            c = configura.controlli({"abbinato": True}, tablet_ip=["127.0.0.1", "192.168.1.20"], ambiente={
+                "rete": [{"scheda": "Wi-Fi", "privata": False}],
+                "conflitti": [{"porta": 47802, "per": "Jarvis", "processo": "Docker.exe"}]})
+    per = {v["id"]: v for parte in ("pannello", "tablet", "jarvis") for v in c[parte]}
+    assert per["accesso"]["ok"] is None and per["accesso"]["solo_locale"]      # senza abbonamento: va bene
+    assert per["audio"]["microfono"] == "pc" and per["audio"]["microfono_pc"] == "Microfono (USB)"
+    assert per["rete"]["ok"] is False and "Privata" in per["rete"]["dettaglio"]
+    assert per["porte"]["ok"] is False and "Docker.exe" in per["porte"]["dettaglio"]
+    assert "USB" in per["abbinato"]["dettaglio"] and "192.168.1.20" in per["abbinato"]["dettaglio"]
+    assert c["jarvis_imp"]["emergenza"] == "sempre"
 
 
 # ---------------------------------------------------------------- pannello

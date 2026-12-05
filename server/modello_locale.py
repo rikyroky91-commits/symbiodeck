@@ -39,6 +39,7 @@ PREDEFINITE = {
     "modello": "",                              # modo gestito: nome del file GGUF in server/llm/modelli
     "contesto": 32768,
     "gpu": "auto",                              # auto | cuda | vulkan | cpu (quale llama.cpp scaricare)
+    "porta": 8099,                              # modo gestito: se è occupata da un altro programma se ne sceglie un'altra
 }
 SENZA_FINESTRA = 0x08000000 if os.name == "nt" else 0
 AGENTE = {"User-Agent": "SymbioDeck"}
@@ -88,7 +89,9 @@ def salva(nuove):
             raise ValueError("indirizzo: http://host:porta")
         if k == "modello" and v and (Path(str(v)).name != str(v) or not str(v).lower().endswith(".gguf")):
             raise ValueError("modello: il nome di un file .gguf")
-        imp[k] = int(v) if k == "contesto" else str(v).strip()
+        imp[k] = int(v) if k in ("contesto", "porta") else str(v).strip()
+    if not 1024 <= int(imp["porta"]) <= 65535:
+        raise ValueError("porta: da 1024 a 65535")
     imp["contesto"] = max(4096, min(262144, int(imp["contesto"])))
     imp["indirizzo"] = imp["indirizzo"].rstrip("/") or PREDEFINITE["indirizzo"]
     imp["nome"] = imp["nome"] or "worker"
@@ -129,7 +132,10 @@ def modo(imp=None):
 
 def indirizzo(imp=None):
     imp = imp or carica()
-    return imp["indirizzo"] if modo(imp) == "esterno" else f"http://127.0.0.1:{PORTA_GESTITO}"
+    m = modo(imp)
+    if m == "esterno":
+        return imp["indirizzo"]
+    return f"http://127.0.0.1:{int(imp['porta']) if m == 'gestito' else PORTA_GESTITO}"   # cartella: lo script usa la 8099
 
 
 def nome_modello(imp=None):
@@ -170,25 +176,48 @@ def gpu():
     return {"nome": nome, "mb": int(float(mb)), "driver": driver, "nvidia": True}
 
 
-def catalogo(scheda=None):
-    """I modelli consigliati, con quello più adatto alla scheda video segnato "consigliato"."""
-    gb = (scheda or {}).get("mb", 0) / 1024
-    adatti = [m for m in CATALOGO if m["vram"] <= gb + 0.5] or [CATALOGO[0]]
-    scelto = adatti[-1]["id"]
+def scheda():
+    """La scheda video da usare: NVIDIA (nvidia-smi), se no AMD o Intel dedicata (registro), se no None."""
+    import rileva
+    return rileva.scheda_migliore(gpu())
+
+
+def ram():
+    import rileva
+    return rileva.ram_mb()
+
+
+def catalogo(scheda=None, ram_mb=0):
+    """I modelli consigliati, con quello più adatto segnato "consigliato". Con una scheda video dedicata conta la sua
+    memoria; senza (solo processore o grafica integrata) conta la RAM, e si consiglia il più piccolo: sul processore
+    un 27B scriverebbe una parola al secondo."""
     scaricati = set(modelli_scaricati())
-    return [dict(m, consigliato=m["id"] == scelto, entra=m["vram"] <= gb + 0.5 or m is CATALOGO[0],
-                 scaricato=m["file"] in scaricati) for m in CATALOGO]
+    if scheda and scheda.get("dedicata", True) and scheda.get("mb"):
+        gb = scheda["mb"] / 1024
+        entra = [m["vram"] <= gb + 0.5 for m in CATALOGO]
+        scelto = max([i for i, e in enumerate(entra) if e], default=0)
+        nota = None
+    else:
+        gb_ram = (ram_mb or 0) / 1024
+        entra = [m["mb"] / 1024 * 1.3 + 3 <= gb_ram * 0.75 for m in CATALOGO]   # modello + contesto + Windows
+        entra[0] = True
+        scelto = 0
+        nota = "sul processore: lento"
+    return [dict(m, consigliato=i == scelto, entra=entra[i], scaricato=m["file"] in scaricati,
+                 **({"nota_ram": nota} if nota and entra[i] and i else {}))
+            for i, m in enumerate(CATALOGO)]
 
 
 def stato():
     imp = carica()
     m = modo(imp)
-    scheda = gpu()
+    sc, ram_mb = scheda(), ram()
     return {"impostazioni": imp, "modo": m, "indirizzo": indirizzo(imp), "nome": nome_modello(imp),
             "attivo": m != "nessuno" and attivo(1.0, imp), "llama": bool(eseguibile()),
             "versione_llama": (BIN / "versione.txt").read_text(encoding="utf-8").strip()
             if (BIN / "versione.txt").exists() else "",
-            "modelli": modelli_scaricati(), "gpu": scheda, "catalogo": catalogo(scheda),
+            "modelli": modelli_scaricati(), "gpu": sc, "ram_mb": ram_mb, "catalogo": catalogo(sc, ram_mb),
+            "tipo_gpu": tipo_gpu(imp, sc),
             "cartella_worker": str(cartella_worker(imp)),
             "cartella_worker_c_e": (cartella_worker(imp) / "start-server.ps1").exists(),
             "cartella": str(CARTELLA)}
@@ -251,23 +280,25 @@ def scarica(url, dest, avanzamento=lambda fatto, totale: None, attesa=60):
     return dest
 
 
-def tipo_gpu(imp=None):
+def tipo_gpu(imp=None, sc=False):
+    """Quale llama.cpp: CUDA per NVIDIA, Vulkan per AMD e Intel dedicate, CPU senza scheda dedicata."""
     imp = imp or carica()
     if imp["gpu"] != "auto":
         return imp["gpu"]
-    if gpu():
-        return "cuda"
-    return "vulkan"     # AMD e Intel; se Vulkan non va si sceglie "cpu" a mano
+    sc = scheda() if sc is False else sc     # None = nessuna scheda dedicata
+    if not sc:
+        return "cpu"
+    return "cuda" if sc.get("marca") == "nvidia" else "vulkan"
 
 
 def installa_llama(avanzamento=lambda testo, fatto=0, totale=0: None):
     """Scarica l'ultima build di llama.cpp per Windows in server/llm/bin. Ritorna la versione."""
     imp = carica()
     tipo = tipo_gpu(imp)
-    scheda = gpu() or {}
+    nvidia = gpu() or {}
     avanzamento(f"Cerco l'ultima versione di llama.cpp ({tipo})…")
     rilasci = _json("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10")
-    file, versione = scegli_build(rilasci, tipo, scheda.get("driver", ""))
+    file, versione = scegli_build(rilasci, tipo, nvidia.get("driver", ""))
     ferma()
     temp = CARTELLA / "scaricati"
     nuova = CARTELLA / "bin.nuova"
@@ -345,7 +376,7 @@ def comando_gestito(imp=None):
     modello = imp.get("modello") or (modelli_scaricati() or [""])[0]
     if not modello or not (MODELLI / modello).exists():
         raise RuntimeError("nessun modello scaricato (configurazione guidata > Cervello locale)")
-    cmd = [str(exe), "-m", str(MODELLI / modello), "--host", "127.0.0.1", "--port", str(PORTA_GESTITO),
+    cmd = [str(exe), "-m", str(MODELLI / modello), "--host", "127.0.0.1", "--port", str(int(imp["porta"])),
            "--alias", "worker", "-c", str(imp["contesto"]), "--jinja", "--reasoning", "off", "--no-webui",
            "-ctk", "q8_0", "-ctv", "q8_0", "-np", "1", "--temp", "0.3", "--top-p", "0.9", "--top-k", "20"]
     versione = (BIN / "versione.txt").read_text(encoding="utf-8") if (BIN / "versione.txt").exists() else ""
@@ -354,6 +385,21 @@ def comando_gestito(imp=None):
     else:
         cmd += ["-ngl", "99", "-fa", "on"]
     return cmd
+
+
+def porta_libera(imp, log=print):
+    """Se la porta del modello è presa da un altro programma (non llama-server) se ne sceglie una libera e si salva."""
+    import rileva
+    porta = int(imp["porta"])
+    chi = rileva.chi_ascolta((porta,)).get(porta)
+    if not chi or chi.lower().startswith("llama-server"):
+        return imp
+    libere = rileva.chi_ascolta(tuple(range(8100, 8200)))
+    nuova = next((p for p, n in libere.items() if n is None), None)
+    if not nuova:
+        raise RuntimeError(f"la porta {porta} è occupata da {chi} e non ne trovo una libera")
+    log(f"porta {porta} occupata da {chi}: uso la {nuova}")
+    return salva({"porta": nuova})
 
 
 def _pid_vivo(pid):
@@ -385,6 +431,7 @@ def avvia(profilo="", attesa=300, log=print):
         if not attivo(5, imp):
             raise RuntimeError((r.stdout + r.stderr)[-300:] or "llama-server non risponde")
         return True
+    imp = porta_libera(imp, log)
     cmd = comando_gestito(imp)
     CARTELLA.mkdir(parents=True, exist_ok=True)
     registro = open(CARTELLA / "llama-server.log", "wb")

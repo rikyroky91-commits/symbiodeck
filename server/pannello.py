@@ -37,6 +37,7 @@ import casa as casa_alexa
 import configura
 import gesti as gesti_mano
 import modello_locale
+import rileva
 import risveglio
 import sequenze
 from rivatuner import RivaTuner
@@ -1557,6 +1558,24 @@ class Gestore(BaseHTTPRequestHandler):
                 r = modello_locale.prova()
                 lavoro.scrivi(f"Risposta in {r['secondi']} s: {r['testo'][:150]}")
             return configura.avvia_lavoro("modello", prova, log)
+        if azione == "nascondi":                      # "Non mi serve" / "Mostra"
+            nascosti = configura.nascondi(self.server.cfg, str(dati.get("id", "")), bool(dati.get("nascosto", True)))
+            salva_config(self.server.cfg)
+            return {"nascosti": nascosti}
+        if azione == "jarvis":                        # microfono, casse, cervello: anche a Jarvis spento
+            return configura.imposta_jarvis(dati, self.server.cfg["token"], PORTA_JARVIS, jarvis_risponde())
+        if azione == "jarvis/dispositivi":            # microfoni e casse del PC (da Jarvis, che ha sounddevice)
+            import urllib.request
+            q = urllib.request.Request(f"http://127.0.0.1:{PORTA_JARVIS}/jarvis/dispositivi",
+                                       headers={"X-Token": self.server.cfg["token"]})
+            try:
+                with urllib.request.urlopen(q, timeout=10) as r:
+                    return json.loads(r.read())
+            except OSError:
+                return {"ingressi": [], "uscite": [], "errore": "Jarvis è spento: si usano quelli predefiniti di Windows"}
+        if azione == "python312":
+            configura.installa_python312()
+            return {"ok": True}
         if azione == "claude":
             if dati.get("azione") == "installa":
                 configura.installa_claude()
@@ -1667,8 +1686,13 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(200, dati, tipo, extra)
         if livello == "pc" and u.path == "/api/pc/configura":
             ora = time.time()
-            visti = sum(1 for t in self.server.tablet.values() if ora - t < 30)
-            return self.manda(200, {"controlli": configura.controlli(cfg, jarvis_risponde, visti),
+            ip = [i for i, t in self.server.tablet.items() if ora - t < 30]
+            amb = rileva.ambiente(modello_locale.gpu())
+            camp = getattr(self.server, "campionatore", None)
+            controlli = configura.controlli(cfg, jarvis_risponde, len(ip), ultima=getattr(camp, "ultima", None),
+                                            tablet_ip=ip, carica_stato=getattr(LIMITATORE.get("l"), "stato", None),
+                                            ambiente=amb)
+            return self.manda(200, {"controlli": controlli, "ambiente": amb,
                                     "modello": modello_locale.stato(), "lavori": configura.lavori(),
                                     "abbinamento": Abbinamento.secondi_rimasti(), "porta_jarvis": PORTA_JARVIS})
         if livello == "pc" and u.path == "/api/pc/configura/lavori":
@@ -2086,6 +2110,7 @@ def jarvis_installato():
 
 
 _custode = {"avviato": False}
+LIMITATORE = {}   # il limitatore di carica del tablet (la configurazione guidata ne legge lo stato)
 
 
 def avvia_custode_jarvis(cfg, controlla=True):
@@ -2536,7 +2561,8 @@ def main():
     threading.Thread(target=pulizia_sentinella, daemon=True, name="pulizia-sentinella").start()
     threading.Thread(target=guardia_sentinella, daemon=True, name="guardia-sentinella").start()
     threading.Thread(target=adb_reverse, daemon=True).start()
-    carica.Limitatore(cfg, log).start()   # carica del tablet ferma all'87%, di nuovo accesa all'80%
+    LIMITATORE["l"] = carica.Limitatore(cfg, log)   # carica del tablet ferma all'87%, di nuovo accesa all'80%
+    LIMITATORE["l"].start()
     if not cfg.get("abbinato") or "--abbina" in sys.argv:
         Abbinamento.apri()
     threading.Thread(target=Abbinamento.ascolta, args=(cfg,), daemon=True).start()
