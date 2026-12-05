@@ -25,6 +25,8 @@ PC, e lo può anche accendere.*
 - 🥽 **Lo stesso Jarvis ovunque.** Ologrammi nella stanza con il **Meta Quest 3** (una pagina web, niente da
   installare), un'app stile Iron Man per **iPhone e Apple Watch** e il tablet sulla scrivania. Da fuori casa funziona
   con Tailscale.
+- 🧭 **Lo installa chiunque.** Doppio clic su `installa.cmd` e una configurazione guidata controlla il *tuo* PC
+  (qualsiasi scheda video, RAM, Python, lingua, porte) e installa ogni pezzo con un clic, modello locale compreso.
 - 🛡️ **Sicuro per come è fatto.** Tutto quello che non si può annullare (cancellare, spegnere, mandare) aspetta il tuo
   "sì". I file modificati si possono ripristinare e nei registri non finiscono mai le password.
 
@@ -126,15 +128,24 @@ pensa, un'onda sulla tua voce, satelliti in orbita mentre lavora, un allarme ros
   Android compilata **senza Gradle** (aapt2 + javac + d8)
 
 ### Provalo
-1. **PC (Windows 10/11)**: scarica questo repository, tasto destro su `installa.ps1` → *Esegui con PowerShell*. Installa
-   l'unica dipendenza, fa partire il server all'accesso e apre la pagina delle impostazioni. Non servono permessi di
-   amministratore. Facoltativo: [MSI Afterburner](https://www.msi.com/Landing/afterburner) per gli FPS e la
-   temperatura della CPU.
-2. **Tablet (Android 8+)**: installa `PannelloPC.apk` dall'[ultima release](https://github.com/rikyroky91-commits/symbiodeck/releases/latest)
-   e aprila. Trova il PC da sola. Per abbinare un altro tablet più tardi: impostazioni → **📲 Abbina un tablet**.
-3. **Jarvis**: rispondi "s" quando `installa.ps1` lo chiede (≈3 GB: `requirements-jarvis.txt`), installa Claude Code ed
-   esegui una volta `claude auth login`. `installa.ps1` propone anche i gesti e Alexa.
-4. Extra facoltativi: [Apollo](https://github.com/ClassicOldSong/Apollo) sul PC e Artemis sul tablet per il secondo
+1. **PC (Windows 10/11)**: scarica questo repository e fai doppio clic su **`installa.cmd`**. Non servono permessi di
+   amministratore. Se manca Python si offre di installarlo (winget), poi fa partire il server all'accesso e apre la
+   **configurazione guidata**. Facoltativo: [MSI Afterburner](https://www.msi.com/Landing/afterburner) per gli FPS e
+   la temperatura della CPU.
+2. **🧭 Configurazione guidata** (*Pannello PC - Configurazione* sul Desktop): prima mostra cosa ha trovato sul *tuo*
+   PC (scheda video di qualsiasi marca, RAM, Python, lingua di Windows, rete, porte occupate) e adatta ogni passo a
+   quello. Luci verdi, rosse e grigie dicono cosa è pronto, cosa manca e cosa è facoltativo; ogni pezzo mancante è a
+   un clic, installato in sottofondo con la barra di avanzamento. Niente tablet? Jarvis usa microfono e casse del PC.
+   Niente abbonamento Claude? Jarvis può andare solo con il cervello locale. Non ti servono Alexa, gesti, visore o
+   iPhone? *Non mi serve*.
+3. **Tablet (Android 8+)**: installa `PannelloPC.apk` dall'[ultima release](https://github.com/rikyroky91-commits/symbiodeck/releases/latest)
+   e aprila. Trova il PC da sola mentre l'abbinamento è aperto (configurazione → **📲 Apri l'abbinamento**).
+4. **🧠 Cervello locale per Jarvis** (facoltativo, nella configurazione): il pannello scarica llama.cpp (CUDA per
+   NVIDIA, Vulkan per AMD/Intel, altrimenti CPU) e il modello più adatto alla tua scheda video o alla RAM (da Qwen3 4B
+   fino a Qwen 3.8 27B, quello che usiamo su una RTX 3080 Ti da 12 GB), oppure usa un server che hai già (Ollama,
+   llama-server). Jarvis ci passa senza Internet, al limite d'uso di Claude o in modalità privata. Zero token, niente
+   esce dal PC.
+5. Extra facoltativi: [Apollo](https://github.com/ClassicOldSong/Apollo) sul PC e Artemis sul tablet per il secondo
    monitor; installazione come app di sistema (root) per tutte le funzioni di alimentazione (vedi `LEGGIMI.md`).
 
 > Per ora l'interfaccia è in italiano.

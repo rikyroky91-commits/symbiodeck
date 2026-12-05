@@ -40,3 +40,8 @@ server/casa-librerie/
 
 # gesti: MediaPipe e il modello (installati qui da requirements-gesti.txt)
 server/gesti-librerie/
+
+# cervello locale gestito dal pannello: llama.cpp, modelli GGUF e impostazioni (configurazione guidata)
+server/llm/
+server/modello-locale.json
+server/modello-locale.tmp

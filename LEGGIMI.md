@@ -1363,6 +1363,90 @@ tablet (**Impostazioni > Modalità Ultron**), dove si vede anche cosa sa adesso,
     con i punteggi e `ultron: frase scartata, guardavi il tablet solo il …%`;
   - l'APK 1.15.0 va ricostruito sul PC (`python android/costruisci.py`).
 
+## Configurazione guidata e cervello locale per tutti (2026-12-05)
+Richiesta dell'utente: "fai sì che chiunque possa installarlo e configurarlo creando un pannello facile da configurare
+anche per usare un modello locale come facciamo noi".
+- **Installazione**: doppio clic su `installa.cmd` (avvia `installa.ps1` con `-ExecutionPolicy Bypass`: niente
+  "Esegui con PowerShell" bloccato dai criteri). Se Python manca propone `winget install Python.Python.3.12` e rilegge
+  il PATH. Le domande sulle parti facoltative si saltano con Invio (o tutte con `-SoloBase`): si fanno dopo dalla
+  configurazione guidata. Alla fine si apre la configurazione guidata.
+- **Configurazione guidata**: `web/configura.html`, indirizzo `/configura#<chiave del PC>`, collegamento
+  **Pannello PC - Configurazione** sul Desktop e nel menu Start (`pannello.py --collegamenti`), link 🧭 in alto nelle
+  impostazioni. Solo dal PC con la chiave delle impostazioni (livello "pc"). Cinque passi con le luci (verde = c'è,
+  rossa = manca, grigia = facoltativo) e un pulsante per ogni cosa che manca: Python e psutil, avvio con Windows
+  (attività "Pannello PC"), Afterburner/RivaTuner, tablet (abbinamento di 10 minuti, link all'APK), Jarvis (librerie
+  ~3 GB, Claude Code con l'installatore ufficiale `irm https://claude.ai/install.ps1 | iex` e `claude auth login` in
+  una finestra di PowerShell, "Prova la voce"), cervello locale, extra (Alexa con la logica del Python 3.12, gesti in
+  `server/gesti-librerie`, Apollo).
+- **Come è fatta** (`server/configura.py`): `controlli()` legge lo stato (`claude auth status` per l'accesso, solo
+  "connesso" e abbonamento, niente email); le installazioni sono le stesse di `installa.ps1` e girano in sottofondo
+  (`Lavoro`: testo, byte, ultime righe di pip), una per tipo alla volta. La pagina le segue ogni secondo
+  (`GET /api/pc/configura/lavori`) e si può chiudere. Indirizzi: `GET /api/pc/configura`, `POST
+  /api/pc/configura/installa {cosa: base|avvio|jarvis|casa|gesti|llama}`, `.../modello` (impostazioni),
+  `.../modello/scarica {id | link}`, `.../modello/importa` (finestra "Apri" per un .gguf già sul PC: collegamento
+  fisso, niente copia), `.../modello/avvia|ferma|prova`, `.../claude {azione: installa|accedi}`. Finita l'installazione
+  di Jarvis il pannello avvia il suo custode senza bisogno di riavviarsi.
+- **Cervello locale** (`server/modello_locale.py`, impostazioni in `server/modello-locale.json`, fuori da git; lo usano
+  sia il pannello sia Jarvis: `jarvis/llm_locale.py` e `jarvis/emergenza.py` non hanno più indirizzo, nome del modello
+  e cartella scritti dentro). Quattro modi:
+  - *nessuno*;
+  - *cartella con script*: `start-server.ps1 [-Mode profilo]` / `stop-server.ps1`, il profilo è `modello_emergenza`
+    di Jarvis. È il nostro (`C:\Users\<utente>\llm`) e si sceglie da solo se la cartella c'è: **da noi non cambia
+    niente**;
+  - *lo installa il pannello*: llama.cpp ufficiale di ggml-org in `server/llm/bin` (CUDA 13.5 con driver 580+, se no
+    12.4, con il suo `cudart`; Vulkan per AMD/Intel; CPU) e il modello GGUF da Hugging Face in `server/llm/modelli`,
+    con avanzamento e ripresa se si interrompe. Il rilascio "latest" di llama.cpp non va bene (il 2026-12-04 era
+    `v1.1.1`, senza build): si prende il primo degli ultimi 10 che ha i file per Windows. llama-server con le stesse
+    opzioni del nostro `start-server.ps1` (porta 8099, alias `worker`, `--jinja --reasoning off`, cache q8_0, `-ngl 99
+    -fa on`, `-ngl 0` per la build CPU), contesto da 8K a 64K;
+  - *ho già un server*: indirizzo e nome del modello di un server acceso da altri (Ollama, llama-server…). Deve parlare
+    l'API di Anthropic (`/v1/messages`), perché in emergenza Jarvis usa Claude Code puntato lì: "Prova" lo controlla.
+- **Modelli consigliati** (file e dimensioni verificati su Hugging Face il 2026-12-05), con l'etichetta "consigliato" sul
+  più grande che entra nella scheda video (da `nvidia-smi`, con 32K di contesto): Qwen3 4B Instruct Q4_K_M (2,3 GB,
+  anche senza scheda), Qwen3 8B Q4_K_M (4,7 GB, 8 GB), **Qwen3.8 27B GSQ IQ3_XXS** (9,4 GB, 12 GB: il nostro), Qwen3.8
+  27B IQ4_XS (13,4 GB, 16 GB), Qwen3.8 27B Q4_K_XL (16,4 GB, 24 GB). Oppure un link di Hugging Face a qualsiasi .gguf.
+- "Jarvis lo usa: Quando serve / Sempre / Mai" nella pagina è l'impostazione `emergenza` di Jarvis.
+- **Ogni PC è diverso** (stesso giorno, "pensa anche a cosa la gente potrebbe avere di diverso nella loro configurazione
+  per adattare i settings"). `server/rileva.py` legge, senza amministratore, cosa c'è su questo PC e la pagina lo mostra
+  in alto ("Cosa ho trovato su questo PC"); ogni passo parte da lì:
+  - *scheda video*: NVIDIA da `nvidia-smi`, AMD e Intel dal registro (`HardwareInformation.qwMemorySize` nella classe
+    delle schede video: `Win32_VideoController` si ferma a 4 GB; le schede virtuali di Apollo, Virtual Desktop e Meta
+    non hanno memoria e restano fuori). llama.cpp: CUDA per NVIDIA, Vulkan per AMD e Intel dedicate (2 GB o più),
+    CPU senza scheda dedicata, sempre cambiabile a mano. Senza scheda dedicata i modelli si misurano sulla RAM e si
+    consiglia il 4B (un 27B sul processore scrive una parola al secondo);
+  - *sensori*, dai dati veri del pannello: cosa arriva al tablet e cosa manca con il rimedio (Afterburner spento o
+    senza "Temperatura CPU", scheda non NVIDIA senza Afterburner, RivaTuner che non misura);
+  - *Python* del pannello (Store, python.org, Anaconda) e gli altri del lanciatore `py`; per Alexa senza Python 3.12
+    c'è "Installa Python 3.12" (winget in una finestra);
+  - *Windows*: lingua (pannello e Jarvis parlano italiano: lo si dice se Windows è in un'altra lingua) e Desktop vero
+    (anche in OneDrive o con il nome tradotto); *cartelle* con spazi, accenti o apostrofi (gestiti: l'accesso a Claude
+    raddoppia l'apostrofo per PowerShell) o in OneDrive (sconsigliato per i modelli);
+  - *rete*: un profilo "Pubblico" blocca il tablet e la pagina dice come metterlo "Privato";
+  - *porte*: 47800, 47802 o 8099 prese da un altro programma. Il cervello locale gestito sceglie da solo una porta
+    libera tra 8100 e 8199 (`"porta"` in `modello-locale.json`); la cartella con script resta sulla 8099;
+  - *tablet*: collegato via USB (`adb reverse`, 127.0.0.1) o in Wi-Fi (IP); il limite di carica e lo schermo che segue
+    il PC sono "facoltativi" e la pagina spiega che servono root e adb: senza, il resto funziona. **Non ho un tablet**
+    nasconde il passo e mette microfono e casse di Jarvis sul PC;
+  - *Jarvis*: microfono e casse (tablet o un dispositivo del PC per nome, da `/jarvis/dispositivi`), cartella di
+    lavoro (vuota = la cartella del progetto; "La mia cartella utente"); **senza abbonamento Claude**: "Solo cervello
+    locale" mette `emergenza` a `sempre` e l'accesso a Claude non conta più come mancante (Claude Code serve
+    comunque: è gratis);
+  - *extra* che non servono a tutti (Alexa, gesti, Apollo, Quest, iPhone): **Non mi serve** li nasconde
+    (`configura_nascosti` in `config.json`) e non contano più come mancanti.
+  Le impostazioni di Jarvis passano dal pannello (`POST /api/pc/configura/jarvis`, solo emergenza, profilo, microfono,
+  casse e cartella di lavoro): a Jarvis acceso gliele manda con la chiave del pannello, a Jarvis spento le scrive in
+  `jarvis.json`, che legge all'avvio.
+- **Provato**: `tests/test_configura.py` (19 prove; le 6 dei PC diversi: marche e scheda da usare, AMD/solo CPU/scelta a
+  mano con i modelli giusti per memoria e RAM, porta presa da Steam, sensori spiegati, tipi di Python, "Non mi serve" e
+  impostazioni di Jarvis a Jarvis spento. Le altre: impostazioni e modo automatico, Jarvis che segue le impostazioni,
+  catalogo per 0/8/12/16/24 GB, scelta della build sui nomi veri di b13019, link di Hugging Face, scaricamento ripreso
+  da un server finto, estrazione di llama.cpp, comando e avvio, prova con un finto `/v1/messages`, lavori, indirizzi del
+  pannello) e tutti gli altri test; la pagina nel browser (luci, pulsanti, catalogo con il 27B consigliato sulla RTX
+  3080 Ti, errore di un server esterno spento, "Cosa ho trovato" con i sensori veri, "Non mi serve"); `llama-server` b12633 accetta tutte le opzioni generate
+  (arriva al caricamento del modello). **Non provato**: scaricare davvero llama.cpp e un modello dalla pagina,
+  l'installazione delle librerie dalla pagina, `installa.cmd` su un PC senza Python, un PC con scheda AMD o Intel o
+  senza scheda video (provata solo la logica, con dati finti), la scelta di microfono e casse dalla pagina con Jarvis vero.
+
 ## Abbinamento automatico (APK generico, dal 2026-11-15)
 - `python android/costruisci.py --generico` crea in `android/build-generico/` un APK senza IP né chiave: è quello
   pubblicato nelle Release per chiunque. La build personale (`costruisci.py` senza opzioni) resta com'era.

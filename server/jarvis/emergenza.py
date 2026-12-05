@@ -1,6 +1,7 @@
 """Modalità emergenza: senza Internet o fuori dai limiti d'uso di Claude, Jarvis continua con un cervello locale.
 
-- Cervello: Qwen 3.8 27B su llama-server (C:\\Users\\<utente>\\llm, lo stesso del worker), sulla scheda video. Profilo
+- Cervello: quello scelto nella configurazione guidata (server/modello_locale.py). Da noi Qwen 3.8 27B su llama-server
+  (C:\\Users\\<utente>\\llm, lo stesso del worker), sulla scheda video. Profilo
   predefinito "27b" (32K di contesto, ~40-46 token/s): stesso modello del profilo veloce "27b-mtp" (~93 token/s) ma con
   il doppio di memoria per la conversazione, che a un agente con strumenti serve più della velocità. Si cambia con
   l'impostazione `modello_emergenza`.
@@ -13,15 +14,14 @@ import json
 import os
 import re
 import socket
-import subprocess
 import threading
 import time
 from pathlib import Path
 
 import numpy as np
 
-from .esecutore import QUI, SENZA_FINESTRA, Esecutore
-from .llm_locale import CARTELLA_LLM, attivo, contesto
+from .esecutore import QUI, Esecutore
+from .llm_locale import attivo, contesto, indirizzo, modello_locale, nome
 from .memoria import componi
 
 LIMITE = re.compile(r"usage limit|limit reached|rate.?limit|exceeded.*(quota|limit)|out of (extra )?usage|"
@@ -91,7 +91,7 @@ class EsecutoreLocale(Esecutore):
 
     def _comando(self, exe):
         cmd = [exe, "--bare", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-               "--include-partial-messages", "--permission-mode", "bypassPermissions", "--model", "worker",
+               "--include-partial-messages", "--permission-mode", "bypassPermissions", "--model", nome(),
                "--effort", "low", "--append-system-prompt-file",
                str(componi(QUI / "persona_locale.md", self.dati / "persona-locale-con-memoria.md")),
                "--settings", str(self._file_impostazioni()), "--mcp-config", str(self._file_mcp()),
@@ -101,9 +101,10 @@ class EsecutoreLocale(Esecutore):
         return cmd
 
     def _ambiente(self):
-        env = dict(os.environ, ANTHROPIC_BASE_URL="http://127.0.0.1:8099", ANTHROPIC_API_KEY="jarvis-locale",
-                   ANTHROPIC_MODEL="worker", ANTHROPIC_DEFAULT_HAIKU_MODEL="worker",
-                   ANTHROPIC_DEFAULT_SONNET_MODEL="worker", ANTHROPIC_DEFAULT_OPUS_MODEL="worker",
+        m = nome()
+        env = dict(os.environ, ANTHROPIC_BASE_URL=indirizzo(), ANTHROPIC_API_KEY="jarvis-locale",
+                   ANTHROPIC_MODEL=m, ANTHROPIC_DEFAULT_HAIKU_MODEL=m,
+                   ANTHROPIC_DEFAULT_SONNET_MODEL=m, ANTHROPIC_DEFAULT_OPUS_MODEL=m,
                    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1",
                    CLAUDE_CODE_MAX_OUTPUT_TOKENS="4096",
                    CLAUDE_CODE_AUTO_COMPACT_WINDOW=str(finestra_riassunto(self.imp)))
@@ -289,21 +290,12 @@ class Emergenza:
     def avvia_server(self):
         if attivo():
             return
-        script = CARTELLA_LLM / "start-server.ps1"
-        if not script.exists():
-            raise RuntimeError(f"manca {script}")
-        modo = self.j.imp.get("modello_emergenza") or "27b"
-        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
-                            "-Mode", modo], capture_output=True, text=True, timeout=300,
-                           creationflags=SENZA_FINESTRA)
-        if not attivo(5):
-            raise RuntimeError((r.stdout + r.stderr)[-300:])
-        self.server_nostro = True
-        self.log("modello locale pronto:", modo)
+        # modo "cartella" (il worker): il profilo di jarvis.json; "gestito": llama-server scaricato dal pannello
+        profilo = self.j.imp.get("modello_emergenza") or "27b"
+        self.server_nostro = modello_locale.avvia(profilo=profilo, log=self.log)
+        self.log("modello locale pronto:", modello_locale.modo(), profilo)
 
     def ferma_server(self):
-        script = CARTELLA_LLM / "stop-server.ps1"
-        subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
-                       capture_output=True, timeout=60, creationflags=SENZA_FINESTRA)
+        modello_locale.ferma()
         self.server_nostro = False
         self.log("modello locale spento")

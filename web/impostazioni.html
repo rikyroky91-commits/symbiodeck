@@ -71,6 +71,7 @@
 <header>
   <h1>🖥️ Pannello PC</h1>
   <span class="nota">Le modifiche si salvano da sole e compaiono subito sul tablet.</span>
+  <a id="vai-configura" href="/configura" style="color:var(--acc)" title="Cosa manca, installazioni con un clic e cervello locale di Jarvis">🧭 Configurazione guidata</a>
   <div class="stato"><span class="punto" id="punto"></span><span id="stato">…</span>
     <button id="abbina" title="Per 10 minuti un tablet con l'app Pannello PC, nella stessa rete o via USB, trova questo PC da solo">📲 Abbina un tablet</button></div>
 </header>
@@ -241,6 +242,7 @@
 (function () {
   "use strict";
   var token = location.hash.slice(1);
+  document.getElementById("vai-configura").href = "/configura#" + token;
   var $ = function (id) { return document.getElementById(id); };
   var config = { app: [], scorciatoie: [], monitor_app: [] }, catalogo = [], filtro = "tutte", destinazione = "app";
   var MASSIMO = { app: 18, monitor_app: 10 };

@@ -34,7 +34,10 @@ except ImportError:  # il pannello funziona lo stesso, con meno dati
 
 import carica
 import casa as casa_alexa
+import configura
 import gesti as gesti_mano
+import modello_locale
+import rileva
 import risveglio
 import sequenze
 from rivatuner import RivaTuner
@@ -730,8 +733,13 @@ $proprietario.Close()
 """
 
 
-def sfoglia():
-    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", SFOGLIA_PS],
+def sfoglia(filtro=None, titolo=None):
+    script = SFOGLIA_PS
+    if filtro:
+        script = script.replace("'Programmi e collegamenti|*.exe;*.lnk;*.url;*.bat;*.cmd;*.ps1|Tutti i file|*.*'", repr(filtro))
+    if titolo:
+        script = script.replace("'Pannello PC: scegli un programma, un collegamento o un file'", repr(titolo))
+    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script],
                        capture_output=True, timeout=600, creationflags=SENZA_FINESTRA)
     return r.stdout.decode("utf-8", errors="replace").strip()
 
@@ -1504,6 +1512,78 @@ class Gestore(BaseHTTPRequestHandler):
         finally:
             c.close()
 
+    def configura(self, azione, dati):
+        """Configurazione guidata (web/configura.html): installazioni in sottofondo e cervello locale."""
+        installazioni = {"base": configura.installa_base, "avvio": configura.installa_avvio,
+                         "jarvis": configura.installa_jarvis, "casa": configura.installa_casa,
+                         "gesti": configura.installa_gesti, "llama": configura.installa_llama}
+        if azione == "installa":
+            cosa = str(dati.get("cosa", ""))
+            if cosa not in installazioni:
+                raise ValueError(f"niente da installare con il nome {cosa}")
+
+            def fai(lavoro, f=installazioni[cosa]):
+                f(lavoro)
+                if cosa == "jarvis":
+                    avvia_custode_jarvis(self.server.cfg, controlla=False)
+                    self.server.jarvis = True
+            return configura.avvia_lavoro(cosa, fai, log)
+        if azione == "modello":                       # impostazioni del cervello locale
+            return {"impostazioni": modello_locale.salva(dati), "stato": modello_locale.stato()}
+        if azione == "modello/scarica":
+            if dati.get("link"):
+                repo, file = modello_locale.da_link(dati["link"])
+            else:
+                voce = next((m for m in modello_locale.CATALOGO if m["id"] == dati.get("id")), None)
+                if not voce:
+                    raise ValueError("modello sconosciuto")
+                repo, file = voce["repo"], voce["file"]
+            return configura.avvia_lavoro("modello-scarica", lambda l: configura.scarica_modello(l, repo, file), log)
+        if azione == "modello/importa":
+            percorso = dati.get("percorso") or sfoglia("Modelli GGUF|*.gguf", "Scegli un modello .gguf")
+            if not percorso:
+                return {"annullato": True}
+            nome = modello_locale.importa_modello(percorso)
+            if modello_locale.carica().get("modo") in ("", "nessuno"):
+                modello_locale.salva({"modo": "gestito"})
+            return {"modello": nome, "stato": modello_locale.stato()}
+        if azione == "modello/avvia":
+            return configura.avvia_lavoro("modello", configura.avvia_modello, log)
+        if azione == "modello/ferma":
+            modello_locale.ferma()
+            return {"stato": modello_locale.stato()}
+        if azione == "modello/prova":
+            def prova(lavoro):
+                lavoro.scrivi("Mando una domanda al modello…")
+                r = modello_locale.prova()
+                lavoro.scrivi(f"Risposta in {r['secondi']} s: {r['testo'][:150]}")
+            return configura.avvia_lavoro("modello", prova, log)
+        if azione == "nascondi":                      # "Non mi serve" / "Mostra"
+            nascosti = configura.nascondi(self.server.cfg, str(dati.get("id", "")), bool(dati.get("nascosto", True)))
+            salva_config(self.server.cfg)
+            return {"nascosti": nascosti}
+        if azione == "jarvis":                        # microfono, casse, cervello: anche a Jarvis spento
+            return configura.imposta_jarvis(dati, self.server.cfg["token"], PORTA_JARVIS, jarvis_risponde())
+        if azione == "jarvis/dispositivi":            # microfoni e casse del PC (da Jarvis, che ha sounddevice)
+            import urllib.request
+            q = urllib.request.Request(f"http://127.0.0.1:{PORTA_JARVIS}/jarvis/dispositivi",
+                                       headers={"X-Token": self.server.cfg["token"]})
+            try:
+                with urllib.request.urlopen(q, timeout=10) as r:
+                    return json.loads(r.read())
+            except OSError:
+                return {"ingressi": [], "uscite": [], "errore": "Jarvis è spento: si usano quelli predefiniti di Windows"}
+        if azione == "python312":
+            configura.installa_python312()
+            return {"ok": True}
+        if azione == "claude":
+            if dati.get("azione") == "installa":
+                configura.installa_claude()
+            else:
+                configura.accedi_claude()
+            return {"ok": True}
+        raise ValueError("azione sconosciuta")
+
     def casa(self):
         """Luci e TV via Alexa (casa.py): una sola per server, creata al primo uso."""
         c = getattr(self.server, "casa", None)
@@ -1604,6 +1684,19 @@ class Gestore(BaseHTTPRequestHandler):
                 extra["Content-Range"] = f"bytes {da}-{a}/{len(dati)}"
                 return self.manda(206, dati[da:a + 1], tipo, extra)
             return self.manda(200, dati, tipo, extra)
+        if livello == "pc" and u.path == "/api/pc/configura":
+            ora = time.time()
+            ip = [i for i, t in self.server.tablet.items() if ora - t < 30]
+            amb = rileva.ambiente(modello_locale.gpu())
+            camp = getattr(self.server, "campionatore", None)
+            controlli = configura.controlli(cfg, jarvis_risponde, len(ip), ultima=getattr(camp, "ultima", None),
+                                            tablet_ip=ip, carica_stato=getattr(LIMITATORE.get("l"), "stato", None),
+                                            ambiente=amb)
+            return self.manda(200, {"controlli": controlli, "ambiente": amb,
+                                    "modello": modello_locale.stato(), "lavori": configura.lavori(),
+                                    "abbinamento": Abbinamento.secondi_rimasti(), "porta_jarvis": PORTA_JARVIS})
+        if livello == "pc" and u.path == "/api/pc/configura/lavori":
+            return self.manda(200, {"lavori": configura.lavori()})
         if livello == "pc" and u.path == "/api/pc/stato":
             ora = time.time()
             return self.manda(200, {"tablet": [{"ip": ip, "secondi_fa": round(ora - t)}
@@ -1633,7 +1726,8 @@ class Gestore(BaseHTTPRequestHandler):
         return self.manda(200, f.read_bytes(), "image/png", {"Cache-Control": "max-age=86400"})
 
     def statico(self, percorso):
-        pagine = {"/": "index.html", "": "index.html", "/impostazioni": "impostazioni.html", "/xr": "xr.html"}
+        pagine = {"/": "index.html", "": "index.html", "/impostazioni": "impostazioni.html", "/xr": "xr.html",
+                  "/configura": "configura.html"}
         if getattr(self.server, "xr", False):   # server HTTPS del visore: l'indirizzo nudo apre Jarvis XR
             pagine.update({"/": "xr.html", "": "xr.html"})
         nome = pagine.get(percorso, percorso.lstrip("/"))
@@ -1729,6 +1823,8 @@ class Gestore(BaseHTTPRequestHandler):
                 imp = self.server.gesti.cambia_impostazioni(dati)
                 self.server.campionatore.sentinella_cambiata()   # al tablet subito: telecamera accesa o spenta
                 return self.manda(200, {"imp": imp})
+            if livello == "pc" and u.path.startswith("/api/pc/configura/"):
+                return self.manda(200, self.configura(u.path.rsplit("/configura/", 1)[1], dati))
             if livello == "pc" and u.path == "/api/pc/abbina":
                 Abbinamento.apri()
                 return self.manda(200, {"abbinamento": Abbinamento.secondi_rimasti()})
@@ -2013,10 +2109,25 @@ def jarvis_installato():
     return all(importlib.util.find_spec(m) for m in ("openwakeword", "faster_whisper", "edge_tts", "sounddevice"))
 
 
-def custode_jarvis(cfg):
+_custode = {"avviato": False}
+LIMITATORE = {}   # il limitatore di carica del tablet (la configurazione guidata ne legge lo stato)
+
+
+def avvia_custode_jarvis(cfg, controlla=True):
+    """Il custode di Jarvis, una volta sola (all'avvio, o subito dopo l'installazione dalla configurazione guidata)."""
+    if _custode["avviato"] or cfg.get("jarvis") is False:
+        return
+    if controlla and not jarvis_installato():
+        log("jarvis non attivo: non installato")
+        return
+    _custode["avviato"] = True
+    threading.Thread(target=custode_jarvis, args=(cfg, False), daemon=True, name="custode-jarvis").start()
+
+
+def custode_jarvis(cfg, controlla=True):
     """Tiene in vita server/jarvis in un processo a parte (librerie pesanti: se cade, il pannello non ne
     risente). python.exe e non pythonw: è quello consentito dal firewall sulla rete privata."""
-    if cfg.get("jarvis") is False or not jarvis_installato():
+    if cfg.get("jarvis") is False or (controlla and not jarvis_installato()):
         log("jarvis non attivo:", "disattivato in config.json" if cfg.get("jarvis") is False else "non installato")
         return
     muto = 0
@@ -2229,9 +2340,11 @@ class Abbinamento:
 
 
 def crea_collegamenti(cfg):
-    """Collegamenti "Pannello PC - Impostazioni" sul Desktop e nel menu Start (li usa installa.ps1)."""
-    url = f"http://127.0.0.1:{int(cfg.get('porta', PORTA))}/impostazioni#{cfg['token_pc']}"
-    testo = f"[InternetShortcut]\r\nURL={url}\r\n"
+    """Collegamenti "Pannello PC - Impostazioni" e "Pannello PC - Configurazione" sul Desktop e nel menu Start (li
+    usa installa.ps1)."""
+    base = f"http://127.0.0.1:{int(cfg.get('porta', PORTA))}"
+    collegamenti = {"Pannello PC - Impostazioni.url": f"{base}/impostazioni#{cfg['token_pc']}",
+                    "Pannello PC - Configurazione.url": f"{base}/configura#{cfg['token_pc']}"}
     cartelle = [Path(os.path.expandvars(r"%APPDATA%\Microsoft\Windows\Start Menu\Programs"))]
     try:
         buf = ctypes.create_unicode_buffer(260)
@@ -2241,8 +2354,9 @@ def crea_collegamenti(cfg):
         cartelle.append(Path.home() / "Desktop")
     for c in cartelle:
         if c.is_dir():
-            (c / "Pannello PC - Impostazioni.url").write_text(testo, encoding="utf-8")
-            print("creato", c / "Pannello PC - Impostazioni.url")
+            for nome, url in collegamenti.items():
+                (c / nome).write_text(f"[InternetShortcut]\r\nURL={url}\r\n", encoding="utf-8")
+                print("creato", c / nome)
 
 
 class ServerUnico(ThreadingHTTPServer):
@@ -2447,7 +2561,8 @@ def main():
     threading.Thread(target=pulizia_sentinella, daemon=True, name="pulizia-sentinella").start()
     threading.Thread(target=guardia_sentinella, daemon=True, name="guardia-sentinella").start()
     threading.Thread(target=adb_reverse, daemon=True).start()
-    carica.Limitatore(cfg, log).start()   # carica del tablet ferma all'87%, di nuovo accesa all'80%
+    LIMITATORE["l"] = carica.Limitatore(cfg, log)   # carica del tablet ferma all'87%, di nuovo accesa all'80%
+    LIMITATORE["l"].start()
     if not cfg.get("abbinato") or "--abbina" in sys.argv:
         Abbinamento.apri()
     threading.Thread(target=Abbinamento.ascolta, args=(cfg,), daemon=True).start()
@@ -2471,12 +2586,13 @@ def main():
     srv_pronto["srv"] = srv
     srv.casa = casa_alexa.Casa(QUI, log)
     srv.jarvis = cfg.get("jarvis") is not False and jarvis_installato()
-    threading.Thread(target=custode_jarvis, args=(cfg,), daemon=True).start()
+    avvia_custode_jarvis(cfg)
     threading.Thread(target=avvia_https_xr, args=(srv,), daemon=True).start()
     log("pannello in ascolto sulla porta", PORTA)
     if "--stampa" in sys.argv:
         print(f"http://127.0.0.1:{PORTA}/?t={cfg['token']}")
         print(f"http://127.0.0.1:{PORTA}/impostazioni#{cfg['token_pc']}")
+        print(f"http://127.0.0.1:{PORTA}/configura#{cfg['token_pc']}")
     srv.serve_forever()
 
 
