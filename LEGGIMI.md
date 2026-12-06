@@ -1470,6 +1470,32 @@ anche per usare un modello locale come facciamo noi".
   - l'app del tablet **non cambia** (già oggi senza chiave nella risposta riprova). Prove: `tests/test_abbinamento.py`.
   Idea dall'abbinamento con codice di Homedroid (GPL-3.0), riscritta da zero. **Non provato** con il tablet vero in
   Wi-Fi: la prima volta guarda che la richiesta compaia e che dopo Consenti il pannello parta.
+- **Wi-Fi in HTTPS con certificato fissato (2026-12-06, idea da PhoneBox).** Fino a qui in Wi-Fi il tablet usava
+  `http://IP:47800/?t=CHIAVE` e la chiave arrivava nella risposta UDP: chi ascoltava la rete di casa la leggeva, e
+  con quella chiave apre anche Jarvis (che lavora sul PC con Claude Code). Ora, con l'HTTPS attivo (pacchetto
+  `cryptography`, lo stesso certificato del visore, `xr_https.py`):
+  - il tablet fissa l'**impronta** della chiave pubblica del certificato (SHA-256 della SubjectPublicKeyInfo) e accetta
+    solo quella: WebView (`onReceivedSslError`), connessioni native e clip della sentinella (`Sicurezza.java`). La
+    chiave privata resta la stessa quando il certificato si rifà per un IP nuovo, quindi l'impronta non cambia;
+  - il pannello del tablet in Wi-Fi è `https://IP:443/?t=…&tablet=1` (o la 47443); Jarvis passa dall'inoltro
+    `/jarvis/*` del pannello (`web/jarvis.js`) e, per microfono e voce nativi, dalla **47803** in HTTPS (stesse API
+    della 47802, `avvia_tls` in `jarvis/principale.py`). Col cavo USB resta tutto in http su 127.0.0.1;
+  - la risposta UDP non porta più la chiave, solo `https` (porta) e `impronta`. Tablet nuovo: si collega in TLS con
+    quell'impronta, sceglie un nonce e chiede (`POST /api/abbina/rete {nonce, nome}`); tablet e PC mostrano lo stesso
+    **codice di 6 cifre** (`xr_https.codice_controllo`: SHA-256 di impronta e nonce). Si consente solo se i codici
+    coincidono (le impostazioni rimandano il codice visto: `POST /api/pc/abbina/consenti {ip, ok, codice}`); la
+    chiave arriva sulla stessa connessione fissata (`GET /api/abbina/rete?id=…`, una volta sola). Chi si mettesse in
+    mezzo con un altro certificato farebbe comparire sul tablet un codice diverso;
+  - tablet **già abbinato** senza impronta (o con un'impronta cambiata): il PC prova di conoscere la sua chiave con un
+    HMAC (`GET /api/abbina/conferma?n=…`, `xr_https.firma_conferma`) e allora l'impronta si fissa, senza riabbinare
+    e senza che la chiave viaggi. Lo fa da solo all'avvio dell'app. Col cavo USB l'impronta arriva insieme alla chiave;
+  - un tablet che ha un'impronta non torna mai in chiaro (una risposta UDP senza HTTPS la ignora). APK personale
+    (`costruisci.py`) fatto su un PC con il certificato: dentro c'è l'impronta e niente indirizzo in chiaro;
+  - senza HTTPS (manca `cryptography`) resta il giro di prima: Consenti e chiave in UDP.
+  Prove: `tests/test_abbinamento_https.py` (anche fuori da Windows; con `javac` e `ANDROID_JAR` controlla che
+  `Sicurezza.java` calcoli codice e firma come il PC e che rifiuti un certificato diverso). **Non provato** con il
+  tablet vero: la prima volta in Wi-Fi guarda che il codice compaia uguale su tablet e PC e che il pannello parta.
+  Resta in chiaro l'app iPhone a casa (`http://IP:47802`): da fare con lo stesso schema.
 - `installa.ps1` (senza amministratore): dipendenze, attività pianificata `Pannello PC`, collegamenti alle
   impostazioni (`pannello.py --collegamenti`) e primo avvio.
 

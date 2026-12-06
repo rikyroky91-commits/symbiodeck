@@ -80,6 +80,16 @@ def icona(lato=192):
             + blocco(b"IDAT", zlib.compress(bytes(dati), 9)) + blocco(b"IEND", b""))
 
 
+def impronta_https():
+    """Impronta del certificato HTTPS del pannello (server/xr_https.py), se c'è già: "" altrimenti."""
+    sys.path.insert(0, str(QUI.parent / "server"))
+    try:
+        import xr_https
+        return xr_https.impronta()
+    except Exception:   # niente certificato o niente pacchetto cryptography: APK come prima
+        return ""
+
+
 def main():
     import json
     t = attrezzi()
@@ -92,6 +102,11 @@ def main():
         porta, token = cfg.get("porta", 47800), cfg["token"]
     url_usb = "" if generico else f"http://127.0.0.1:{porta}/?t={token}"
     url_rete = "" if generico else f"http://{ip}:{porta}/?t={token}"
+    impronta = "" if generico else impronta_https()
+    if impronta:
+        # il PC ha l'HTTPS: niente indirizzo in chiaro con la chiave dentro. Il tablet nasce con l'impronta del
+        # certificato e, in Wi-Fi, trova il PC da solo e ci parla in HTTPS (Sicurezza.java, Abbinamento.java)
+        url_rete = ""
 
     global COSTRUZIONE
     if generico:
@@ -103,6 +118,7 @@ def main():
         "package it.rikyr.pannello;\n\n/** Generato da costruisci.py: indirizzi del PC. */\nfinal class Config {\n"
         f'    static final String URL_USB = "{url_usb}";\n'
         f'    static final String URL_RETE = "{url_rete}";\n'
+        f'    static final String IMPRONTA = "{impronta}";\n'
         # secondo monitor: PC (per nome) e app di Apollo (per UUID, così non serve l'elenco in cache di Artemis)
         f'    static final String PC_NOME = "{pc_nome}";\n'
         f'    static final String APP_MONITOR = "{cfg.get("app_monitor", "Virtual Display")}";\n'

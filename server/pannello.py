@@ -1614,7 +1614,7 @@ class Gestore(BaseHTTPRequestHandler):
         if u.path == "/lingua.json":   # la lingua scelta, per tutte le pagine (web/lingue.js): niente di riservato
             return self.manda(200, {"lingua": lingue.lingua(), "lingue": lingue.elenco()})
         if not u.path.startswith("/api/"):
-            return self.statico(u.path)
+            return self.statico(u.path, q)
         if u.path == "/api/abbina":
             # tablet collegato via USB (adb reverse: arriva da 127.0.0.1) mentre l'abbinamento è aperto
             if not ipaddress.ip_address(self.client_address[0]).is_loopback or not Abbinamento.aperto():
@@ -1622,6 +1622,17 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(200, Abbinamento.risposta(self.server.cfg, con_chiave=True))
         if u.path == "/api/xr/abbina":
             return self.manda(200, AbbinaVisore.esito(self.server.cfg, (q.get("id") or [""])[0], self.client_address[0]))
+        if u.path in ("/api/abbina/rete", "/api/abbina/conferma"):
+            if not getattr(self.server, "xr", False) or not XR["impronta"]:
+                return self.manda(404, {"errore": "solo in HTTPS"})
+            if u.path == "/api/abbina/rete":
+                return self.manda(200, Abbinamento.esito_tls(self.server.cfg, (q.get("id") or [""])[0],
+                                                             self.client_address[0]))
+            nonce = (q.get("n") or [""])[0]
+            if not Abbinamento.nonce_valido(nonce):
+                return self.manda(400, {"errore": "nonce non valido"})
+            import xr_https
+            return self.manda(200, {"firma": xr_https.firma_conferma(self.server.cfg["token"], nonce, XR["impronta"])})
         livello = self.livello(q)
         if not livello:
             return self.manda(401, {"errore": "token mancante o sbagliato"})
@@ -1730,10 +1741,11 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(404, {"errore": "icona non disponibile"})
         return self.manda(200, f.read_bytes(), "image/png", {"Cache-Control": "max-age=86400"})
 
-    def statico(self, percorso):
+    def statico(self, percorso, q=None):
         pagine = {"/": "index.html", "": "index.html", "/impostazioni": "impostazioni.html", "/xr": "xr.html",
                   "/configura": "configura.html"}
-        if getattr(self.server, "xr", False):   # server HTTPS del visore: l'indirizzo nudo apre Jarvis XR
+        # server HTTPS: l'indirizzo nudo apre Jarvis XR (il visore), "/?t=…&tablet=1" il pannello del tablet in Wi-Fi
+        if getattr(self.server, "xr", False) and not (q or {}).get("tablet"):
             pagine.update({"/": "xr.html", "": "xr.html"})
         nome = pagine.get(percorso, percorso.lstrip("/"))
         f = (WEB / nome).resolve()
@@ -1779,6 +1791,18 @@ class Gestore(BaseHTTPRequestHandler):
             except PermissionError as e:
                 return self.manda(429, {"errore": str(e)})
             return self.manda(200, {"id": r["id"], "codice": r["codice"]})
+        if u.path == "/api/abbina/rete":
+            if not getattr(self.server, "xr", False) or not XR["impronta"]:
+                return self.manda(404, {"errore": "solo in HTTPS"})
+            try:
+                dati = self.corpo_json()
+                r = Abbinamento.richiesta_tls(self.client_address[0], str(dati.get("nonce", "")),
+                                              str(dati.get("nome", "")))
+            except ValueError as e:
+                return self.manda(400, {"errore": str(e)})
+            except PermissionError as e:
+                return self.manda(403, {"errore": str(e)})
+            return self.manda(200, {"id": r["id"], "stato": r["stato"]})
         q = parse_qs(u.query)
         livello = self.livello(q)
         if not livello:
@@ -1841,7 +1865,7 @@ class Gestore(BaseHTTPRequestHandler):
                 Abbinamento.apri()
                 return self.manda(200, {"abbinamento": Abbinamento.secondi_rimasti()})
             if livello == "pc" and u.path == "/api/pc/abbina/consenti":   # tablet in Wi-Fi: Consenti / Rifiuta
-                if not Abbinamento.decidi(str(dati.get("ip", "")), bool(dati.get("ok"))):
+                if not Abbinamento.decidi(str(dati.get("ip", "")), bool(dati.get("ok")), dati.get("codice")):
                     return self.manda(409, {"errore": "la richiesta non c'è più: riapri l'app sul tablet"})
                 return self.manda(200, {"richieste_tablet": Abbinamento.in_attesa()})
             if livello == "pc" and u.path == "/api/pc/sfoglia":
@@ -2303,18 +2327,35 @@ class Abbinamento:
     viaggia solo mentre l'abbinamento è aperto: i primi 10 minuti finché nessun tablet si è mai collegato, oppure
     10 minuti dal pulsante "Abbina un tablet" nelle impostazioni. Il primo tablet che entra con la chiave lo chiude.
 
-    Dal 2026-12-06: col cavo USB (adb reverse, arriva da 127.0.0.1) la chiave si consegna da sola, come prima. In
-    Wi-Fi no: qualsiasi dispositivo della rete può mandare "PANNELLO-PC?", e la chiave del tablet apre anche Jarvis.
-    Chi chiede in Wi-Fi diventa una richiesta che compare nelle impostazioni e nella configurazione guidata
-    (Consenti / Rifiuta); il tablet, che riprova ogni 3 s, riceve la chiave al giro dopo il Consenti. L'app del
-    tablet non cambia. Idea dall'abbinamento con codice di Homedroid (GPL-3.0), riscritta da zero."""
+    Col cavo USB (adb reverse, arriva da 127.0.0.1) la chiave si consegna da sola, insieme all'impronta del
+    certificato HTTPS. In Wi-Fi no: qualsiasi dispositivo della rete può mandare "PANNELLO-PC?", e la chiave del
+    tablet apre anche Jarvis. Idea dall'abbinamento con codice di Homedroid (GPL-3.0), riscritta da zero.
+
+    Dal 2026-12-06 (sera), con l'HTTPS attivo (xr_https.py, idea da PhoneBox), in Wi-Fi la chiave non passa più in
+    UDP né in chiaro: la risposta UDP porta solo porta HTTPS e impronta della chiave pubblica. Il tablet si collega
+    in TLS fissando quell'impronta, sceglie un nonce e chiede l'abbinamento (POST /api/abbina/rete); tablet e PC
+    mostrano lo stesso codice di 6 cifre (xr_https.codice_controllo) e si consente sul PC solo se i codici sono
+    uguali. La chiave arriva poi sulla stessa connessione fissata (GET /api/abbina/rete). Un tablet già abbinato
+    senza impronta la verifica con GET /api/abbina/conferma (HMAC con la sua chiave, xr_https.firma_conferma).
+    Senza HTTPS (manca il pacchetto cryptography) resta il giro di prima: Consenti sul PC e chiave in UDP."""
     DURATA = 600
     ATTESA = 20          # s senza nuovi "PANNELLO-PC?": la richiesta sparisce (il tablet ne manda uno ogni 3 s)
     VALE_CONSENSO = 180  # s in cui un tablet consentito può ritirare la chiave
     MAX_RICHIESTE = 8
     _fino = 0.0
-    _richieste = {}      # ip -> {"ip", "nome", "t0", "t", "stato": "attesa" | "ok" | "no", "deciso"}
+    _richieste = {}      # ip -> {"ip", "nome", "t0", "t", "stato": "attesa"|"ok"|"no"|"consegnata", "deciso",
+                         #        e in TLS anche "id", "codice"}
     _blocco = threading.Lock()
+    _avvisato_vecchio = set()
+
+    @staticmethod
+    def https():
+        """True se il tablet in Wi-Fi deve passare dall'HTTPS con l'impronta fissata."""
+        return bool(XR.get("attivo") and XR.get("impronta"))
+
+    @staticmethod
+    def nonce_valido(nonce):
+        return bool(re.fullmatch(r"[A-Za-z0-9_-]{16,64}", nonce or ""))
 
     @classmethod
     def apri(cls):
@@ -2333,12 +2374,12 @@ class Abbinamento:
     def _pulisci(cls, ora):
         for ip, r in list(cls._richieste.items()):
             if (r["stato"] == "attesa" and ora - r["t"] > cls.ATTESA) or \
-                    (r["stato"] == "ok" and ora - r["deciso"] > cls.VALE_CONSENSO):
+                    (r["stato"] in ("ok", "no", "consegnata") and r["deciso"] and ora - r["deciso"] > cls.VALE_CONSENSO):
                 del cls._richieste[ip]
 
     @classmethod
     def chiede_rete(cls, ip):
-        """Un tablet in Wi-Fi chiede la chiave (abbinamento aperto). True se è stato consentito sul PC."""
+        """Un tablet in Wi-Fi chiede la chiave in UDP (giro senza HTTPS). True se è stato consentito sul PC."""
         ora = time.time()
         nuovo = False
         with cls._blocco:
@@ -2357,6 +2398,57 @@ class Abbinamento:
         return ok
 
     @classmethod
+    def richiesta_tls(cls, ip, nonce, nome=""):
+        """Il tablet, collegato in TLS con l'impronta fissata, chiede la chiave con il suo nonce. Ogni nuovo nonce
+        rifà il codice e rimette la richiesta in attesa (un consenso vale solo per il codice che si è visto)."""
+        if not cls.nonce_valido(nonce):
+            raise ValueError("nonce non valido")
+        if not cls.aperto():
+            raise PermissionError("abbinamento chiuso: aprilo dalle impostazioni sul PC")
+        import xr_https
+        ora = time.time()
+        nuovo = False
+        with cls._blocco:
+            cls._pulisci(ora)
+            r = cls._richieste.get(ip)
+            if r is None:
+                if len(cls._richieste) >= cls.MAX_RICHIESTE:
+                    raise PermissionError("troppe richieste: riprova tra qualche minuto")
+                r = cls._richieste[ip] = {"ip": ip, "nome": "", "t0": ora, "stato": "attesa", "deciso": 0.0}
+                nuovo = True
+            if r.get("nonce") != nonce:
+                r.update(nonce=nonce, id=secrets.token_urlsafe(12), stato="attesa", deciso=0.0, t0=ora,
+                         codice=xr_https.codice_controllo(XR["impronta"], nonce))
+                nuovo = True
+            r["t"] = ora
+            nome = re.sub(r"[^\w .()-]", "", nome)[:40].strip()
+            if nome:
+                r["nome"] = nome
+            risposta = dict(r)
+        if nuovo:
+            log("un tablet in Wi-Fi chiede di abbinarsi:", ip, "codice", risposta["codice"], "(da consentire sul PC)")
+            if not risposta["nome"]:
+                threading.Thread(target=cls._nome, args=(ip,), daemon=True).start()
+        return risposta
+
+    @classmethod
+    def esito_tls(cls, cfg, id_, ip):
+        """Lo stato per il tablet che sta aspettando; la chiave una volta sola, solo a chi ha fatto la richiesta."""
+        ora = time.time()
+        with cls._blocco:
+            cls._pulisci(ora)
+            r = cls._richieste.get(ip)
+            if not r or not id_ or not secrets.compare_digest(str(r.get("id", "")), id_):
+                return {"stato": "sconosciuta"}
+            r["t"] = ora   # il tablet che chiede l'esito è ancora lì: la richiesta resta in elenco
+            esito = {"stato": r["stato"], "codice": r["codice"]}
+            if r["stato"] == "ok":
+                esito["token"] = cfg["token"]
+                r["stato"] = "consegnata"
+                log("chiave del pannello consegnata in HTTPS al tablet", ip)
+            return esito
+
+    @classmethod
     def _nome(cls, ip):
         """Il nome con cui il router conosce il dispositivo (es. "shield-tablet"), per riconoscerlo: facoltativo."""
         import socket
@@ -2366,7 +2458,7 @@ class Abbinamento:
             return
         if nome and nome != ip:
             with cls._blocco:
-                if ip in cls._richieste:
+                if ip in cls._richieste and not cls._richieste[ip]["nome"]:
                     cls._richieste[ip]["nome"] = nome[:60]
 
     @classmethod
@@ -2374,14 +2466,18 @@ class Abbinamento:
         ora = time.time()
         with cls._blocco:
             cls._pulisci(ora)
-            return [{"ip": r["ip"], "nome": r["nome"], "secondi": round(ora - r["t0"])}
+            return [{"ip": r["ip"], "nome": r["nome"], "secondi": round(ora - r["t0"]), "codice": r.get("codice", "")}
                     for r in sorted(cls._richieste.values(), key=lambda r: r["t0"]) if r["stato"] == "attesa"]
 
     @classmethod
-    def decidi(cls, ip, ok):
+    def decidi(cls, ip, ok, codice=None):
+        """Consenti / Rifiuta dal PC. Per le richieste in TLS le impostazioni rimandano il codice che hanno mostrato:
+        se nel frattempo il tablet ne ha uno nuovo, il consenso non vale (si ridecide sul codice nuovo)."""
         with cls._blocco:
             r = cls._richieste.get(ip)
             if not r or r["stato"] != "attesa" or not cls.aperto():
+                return False
+            if ok and r.get("codice") and str(codice or "") != r["codice"]:
                 return False
             r["stato"], r["deciso"] = ("ok" if ok else "no"), time.time()
         log("tablet in Wi-Fi", ip, "consentito" if ok else "rifiutato")
@@ -2400,14 +2496,23 @@ class Abbinamento:
         r = {"pannello": 1, "porta": PORTA, "pc": os.environ.get("COMPUTERNAME", ""),
              "app_monitor": cfg.get("app_monitor", "Virtual Display"), "app_monitor_uuid": cfg.get("app_monitor_uuid", ""),
              # schede di rete con cui il tablet potrà accendere il PC (Wake-on-LAN, risveglio.py)
-             "wol": schede_per_tablet(ip_tablet)}
+             "wol": schede_per_tablet(ip_tablet), "aperto": cls.aperto()}
+        if cls.https():   # porta HTTPS e impronta da fissare: niente di segreto (il segreto è la chiave privata)
+            r["https"] = XR["porta"]
+            r["impronta"] = XR["impronta"]
         if con_chiave:
             r["token"] = cfg["token"]
         return r
 
     @classmethod
     def risposta_rete(cls, cfg, ip):
-        """Risposta a "PANNELLO-PC?" arrivato in Wi-Fi: la chiave solo ad abbinamento aperto e tablet consentito."""
+        """Risposta a "PANNELLO-PC?" arrivato in Wi-Fi. Con l'HTTPS attivo mai la chiave (la si chiede in TLS); senza,
+        la chiave solo ad abbinamento aperto e tablet consentito."""
+        if cls.https():
+            if cls.aperto() and ip not in cls._avvisato_vecchio:
+                cls._avvisato_vecchio.add(ip)
+                log("tablet in Wi-Fi", ip, "trovato: se resta qui senza codice, la sua app è da aggiornare")
+            return cls.risposta(cfg, con_chiave=False, ip_tablet=ip)
         consegna = cls.aperto() and cls.chiede_rete(ip)
         if consegna:
             log("chiave del pannello inviata al tablet", ip)
@@ -2456,7 +2561,7 @@ class ServerUnico(ThreadingHTTPServer):
     allow_reuse_address = False  # su Windows SO_REUSEADDR farebbe ascoltare due server sulla stessa porta
 
 
-XR = {"attivo": False, "errore": "", "porta": 0, "breve": False}   # HTTPS per Jarvis XR: stato per le impostazioni
+XR = {"attivo": False, "errore": "", "porta": 0, "breve": False, "impronta": ""}   # HTTPS (visore e tablet in Wi-Fi)
 
 
 class AbbinaVisore:
@@ -2596,7 +2701,8 @@ def avvia_https_xr(principale):
             setattr(srv, k, getattr(principale, k))
         srv.xr = True    # su questo server "/" è la pagina del visore
         xr_https.avvolgi(srv, ctx)
-        XR.update(attivo=True, porta=srv.server_address[1], breve=srv.server_address[1] == 443)
+        XR.update(attivo=True, porta=srv.server_address[1], breve=srv.server_address[1] == 443,
+                  impronta=xr_https.impronta())
         if XR["breve"]:
             threading.Thread(target=rimanda_a_https, daemon=True).start()
         log("Jarvis XR in HTTPS sulla porta", XR["porta"])

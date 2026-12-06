@@ -7,7 +7,9 @@
   var parametri = new URLSearchParams(location.search);
   var token = parametri.get("t") || localStorage.getItem("token") || "";
   var nativo = window.Pannello || null;
-  var BASE = location.protocol + "//" + location.hostname + ":47802";
+  // tablet in Wi-Fi (pagina in HTTPS, certificato fissato dall'app): Jarvis passa dal pannello (/jarvis/* inoltrato),
+  // così niente in chiaro e niente contenuti misti; col cavo USB (http://127.0.0.1) diretto sulla 47802 come prima
+  var BASE = location.protocol === "https:" ? location.origin : location.protocol + "//" + location.hostname + ":47802";
   var NOMI_STATO = { spento: "Spento", riposo: "In attesa", ascolto: "Ti ascolto", penso: "Elaboro",
     lavoro: "Al lavoro", parlo: "Parlo", conferma: "Conferma", seguito: "Ti ascolto" };
 

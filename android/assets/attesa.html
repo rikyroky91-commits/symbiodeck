@@ -13,6 +13,8 @@
   p { color: #7d8a9c; margin: 0; font-size: 14px; max-width: 520px; line-height: 1.5; }
   .ora { font-size: 64px; font-weight: 200; }
   .accendi { border-color: rgba(118, 185, 0, .6); font-size: 18px; padding: 12px 24px; }
+  #codice { display: none; flex-direction: column; align-items: center; gap: 6px; margin-top: 6px; }
+  #codice b { font-size: 54px; font-weight: 300; letter-spacing: 6px; color: #35c8ff; font-variant-numeric: tabular-nums; }
   button { margin-top: 8px; padding: 10px 18px; border-radius: 10px; border: 1px solid rgba(255,255,255,.12);
     background: #10151d; color: #e8eef6; font: inherit; }
 </style>
@@ -23,6 +25,7 @@
   <h1 id="titolo">In attesa del PC…</h1>
   <p id="testo">Il pannello si collega da solo appena il PC è acceso e il programma "Pannello" è in esecuzione.
      Va bene sia col cavo USB sia in Wi-Fi sulla stessa rete.</p>
+  <div id="codice"><b id="cifre"></b><p id="codice-nota"></p></div>
   <button id="accendi" class="accendi" style="display:none" onclick="accendi()">⏻ Accendi il PC</button>
   <p id="esito-accendi"></p>
   <button onclick="window.Pannello && window.Pannello.apriAndroid()">Apri Android</button>
@@ -46,6 +49,19 @@
     document.getElementById("esito-accendi").textContent = ok
       ? "Sveglio il PC… il pannello torna da solo appena è acceso."
       : "Il tablet non conosce ancora la scheda di rete del PC.";
+  }
+  // Abbinamento in Wi-Fi (Abbinamento.java): il codice da confrontare con quello che compare sul PC
+  function mostraCodice(c, nota) {
+    var it = (navigator.language || "it").toLowerCase().indexOf("it") === 0;
+    var box = document.getElementById("codice");
+    document.getElementById("cifre").textContent = c ? c.slice(0, 3) + " " + c.slice(3) : "";
+    var testi = {
+      confronta: it ? "Sul PC compare una richiesta con un codice: premi Consenti solo se è uguale a questo."
+                    : "A request with a code appears on the PC: click Allow only if it matches this one.",
+      rifiutata: it ? "Richiesta rifiutata sul PC. Riprovo con un codice nuovo…" : "Request refused on the PC. Trying again with a new code…"
+    };
+    document.getElementById("codice-nota").textContent = testi[nota] || "";
+    box.style.display = c || testi[nota] ? "flex" : "none";
   }
   function ora() { var d = new Date(); document.getElementById("ora").textContent =
     ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }

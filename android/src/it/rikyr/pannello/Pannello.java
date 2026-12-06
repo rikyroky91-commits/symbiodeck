@@ -172,8 +172,18 @@ public class Pannello extends Activity {
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) errore = true;
             }
+            // PC in Wi-Fi in HTTPS: il suo certificato è fatto in casa, passa solo se è quello fissato (Sicurezza.java)
+            @Override public void onReceivedSslError(WebView v, android.webkit.SslErrorHandler h, android.net.http.SslError e) {
+                if (Sicurezza.accetta(e.getCertificate())) {
+                    h.proceed();
+                } else {
+                    android.util.Log.w("Pannello", "certificato rifiutato: " + e.getUrl());
+                    errore = true;
+                    h.cancel();
+                }
+            }
             @Override public void onPageFinished(WebView v, String url) {
-                if (url.startsWith("file:")) return;
+                if (url.startsWith("file:")) { mostraCodice(); return; }
                 if (errore) {
                     tentativo++;
                     web.loadUrl(ATTESA);
@@ -184,7 +194,7 @@ public class Pannello extends Activity {
                 } else {
                     caricato = true;
                     tentativo = 0;
-                    if (cerca != null) { cerca.ferma(); cerca = null; }
+                    if (cerca != null && !migrazione) { cerca.ferma(); cerca = null; }
                 }
             }
         });
@@ -196,7 +206,12 @@ public class Pannello extends Activity {
         setContentView(radice);
         web.loadUrl(ATTESA);
         if (indirizzi.length == 0) cercaPc();  // APK generico, tablet non ancora abbinato
-        else riprova(300);
+        else {
+            riprova(300);
+            // abbinato prima dell'HTTPS: si cerca il PC per fissarne il certificato (col cavo o con la prova HMAC).
+            // Questa ricerca non si ferma quando il pannello carica (col cavo carica subito) e dura al massimo 2 minuti
+            if (Sicurezza.daMigrare(this)) { cercaPc(40); migrazione = true; }
+        }
 
         registerReceiver(batteria, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         ritorno = new Ritorno(this);
@@ -220,12 +235,23 @@ public class Pannello extends Activity {
     }
 
     /** Cerca il PC in rete o via USB (vedi Abbinamento); appena lo trova ricarica il pannello. */
-    private void cercaPc() {
+    private void cercaPc() { cercaPc(0); }
+
+    private void cercaPc(int giri) {
         if (cerca != null && cerca.isAlive()) return;
+        migrazione = false;
         cerca = new Abbinamento(this, new Abbinamento.Esito() {
+            @Override public void codice(final String c, final String nota) {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() { codiceAbbinamento = c; notaAbbinamento = nota; mostraCodice(); }
+                });
+            }
             @Override public void riuscito() {
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        codiceAbbinamento = null;
+                        notaAbbinamento = null;
+                        migrazione = false;
                         indirizzi = Applicazione.indirizzi(Pannello.this);
                         ((Applicazione) getApplication()).abbinato();
                         tentativo = 0;
@@ -233,7 +259,7 @@ public class Pannello extends Activity {
                     }
                 });
             }
-        });
+        }, giri);
         cerca.start();
     }
 
@@ -246,6 +272,16 @@ public class Pannello extends Activity {
     }
 
     private static final String ATTESA = "file:///android_asset/attesa.html";
+    // abbinamento in Wi-Fi: il codice da confrontare con quello sul PC, ridisegnato a ogni ricarica della pagina d'attesa
+    private String codiceAbbinamento, notaAbbinamento;
+    private boolean migrazione = false;   // ricerca per fissare il certificato: non la ferma il pannello che carica
+
+    private void mostraCodice() {
+        if (web == null || web.getUrl() == null || !web.getUrl().startsWith("file:")) return;
+        web.evaluateJavascript("window.mostraCodice && mostraCodice(" + org.json.JSONObject.quote(
+                codiceAbbinamento == null ? "" : codiceAbbinamento) + "," + org.json.JSONObject.quote(
+                notaAbbinamento == null ? "" : notaAbbinamento) + ")", null);
+    }
     private boolean errore = false;
     private final Runnable carica = new Runnable() {
         @Override public void run() {

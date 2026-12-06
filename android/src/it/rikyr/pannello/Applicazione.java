@@ -66,6 +66,7 @@ public class Applicazione extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
+        Sicurezza.installa(this);   // HTTPS col certificato del PC fissato, per tutte le connessioni dell'app
         // In carica la CPU resta sveglia anche a schermo spento, così il tablet si accorge subito del PC;
         // a batteria dorme (la corrente la risveglia). Lo prende e lo lascia il ricevitore della batteria.
         sveglio = ((PowerManager) getSystemService(POWER_SERVICE))

@@ -5,8 +5,15 @@ di un'autorità ("Avanzate" > "Procedi"), poi se lo ricorda. Il certificato si r
 del PC (e allora il visore lo richiede una volta).
 
 File in server/xr-certificato/ (fuori da git). Serve il pacchetto `cryptography` (in requirements-jarvis.txt).
+
+Dal 2026-12-06 lo stesso certificato protegge anche il tablet in Wi-Fi (idea dall'abbinamento di PhoneBox, riscritta):
+il tablet fissa l'impronta della chiave pubblica (SHA-256 della SubjectPublicKeyInfo) e accetta solo quella. Per
+questo la chiave privata resta la stessa quando il certificato si rifà per un IP nuovo: cambia il certificato, non
+l'impronta, e il tablet non va riabbinato.
 """
 import datetime
+import hashlib
+import hmac
 import ipaddress
 import json
 import socket
@@ -39,7 +46,15 @@ def certificato(indirizzi, cartella=CARTELLA):
     from cryptography.hazmat.primitives.asymmetric import rsa
     from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-    chiave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    chiave = None
+    try:   # la chiave di prima, se c'è: l'impronta fissata sul tablet resta valida
+        chiave = serialization.load_pem_private_key(key.read_bytes(), password=None)
+        if not isinstance(chiave, rsa.RSAPrivateKey):
+            chiave = None
+    except (OSError, ValueError, TypeError):
+        chiave = None
+    if chiave is None:
+        chiave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     nome = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Jarvis XR (" + nomi[-1] + ")")])
     ora = datetime.datetime.now(datetime.timezone.utc)
     alt = [x509.DNSName(n) for n in nomi] + [x509.IPAddress(ipaddress.ip_address(a)) for a in ip]
@@ -59,10 +74,54 @@ def certificato(indirizzi, cartella=CARTELLA):
 
 def contesto(indirizzi, cartella=CARTELLA):
     crt, key = certificato(indirizzi, cartella)
+    return _contesto(crt, key)
+
+
+def _contesto(crt, key):
     c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     c.minimum_version = ssl.TLSVersion.TLSv1_2
     c.load_cert_chain(crt, key)
     return c
+
+
+def contesto_esistente(cartella=CARTELLA):
+    """Il contesto TLS col certificato che il pannello ha già fatto, senza rifarlo (per Jarvis, che gira in un altro
+    processo); None se non c'è ancora."""
+    crt, key = cartella / "jarvis-xr.crt", cartella / "jarvis-xr.key"
+    if not (crt.exists() and key.exists()):
+        return None
+    return _contesto(crt, key)
+
+
+def impronta(cartella=CARTELLA):
+    """SHA-256 (esadecimale minuscolo) della chiave pubblica del certificato, quella che il tablet fissa; "" se il
+    certificato non c'è."""
+    crt = cartella / "jarvis-xr.crt"
+    try:
+        dati = crt.read_bytes()
+    except OSError:
+        return ""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    spki = x509.load_pem_x509_certificate(dati).public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    return hashlib.sha256(spki).hexdigest()
+
+
+def codice_controllo(impronta_hex, nonce):
+    """Le 6 cifre che tablet e PC mostrano durante l'abbinamento in Wi-Fi. Legano l'impronta che il tablet ha visto
+    al nonce che il tablet ha scelto dopo averla vista: chi si mettesse in mezzo con un altro certificato farebbe
+    comparire sul tablet un codice diverso da quello del PC. Stesso calcolo in Sicurezza.java."""
+    h = hashlib.sha256(f"{impronta_hex}:{nonce}".encode("utf-8")).digest()
+    return f"{int.from_bytes(h, 'big') % 1_000_000:06d}"
+
+
+def firma_conferma(token, nonce, impronta_hex):
+    """Prova che questo PC conosce la chiave del tablet, senza mandarla: HMAC-SHA256(chiave, nonce:impronta).
+    Serve a un tablet già abbinato che non ha ancora l'impronta (o la vede cambiata): la verifica col suo token e,
+    se torna, fissa l'impronta. Contiene l'impronta, quindi non serve a un intermediario con un altro certificato."""
+    return hmac.new(token.encode("utf-8"), f"symbiodeck:{nonce}:{impronta_hex}".encode("utf-8"),
+                    hashlib.sha256).hexdigest()
 
 
 def avvolgi(server, ctx):

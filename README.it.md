@@ -142,7 +142,9 @@ pensa, un'onda sulla tua voce, satelliti in orbita mentre lavora, un allarme ros
 - 📲 **Abbinamento senza configurazione**: il tablet trova il PC da solo in Wi-Fi (broadcast UDP) o via USB
   (`adb reverse`). La chiave d'accesso si dà solo durante una finestra di abbinamento di 10 minuti: via USB da sola,
   in Wi-Fi solo dopo il tuo **Consenti** sul PC, così un altro dispositivo della rete non si prende la chiave che apre
-  anche Jarvis
+  anche Jarvis. In Wi-Fi il tablet parla col PC in **HTTPS con il certificato del PC fissato**: chiave, pannello,
+  microfono e voce di Jarvis non passano mai in chiaro, e all'abbinamento tablet e PC mostrano lo stesso codice di 6
+  cifre da confrontare
 - 🔒 Solo rete locale (più Tailscale per Jarvis), API protetta da chiave, chiave separata e solo dal PC per le
   impostazioni
 - 🪶 Leggero per scelta: libreria standard di Python per il pannello, una pagina HTML/JS semplice e una piccola app

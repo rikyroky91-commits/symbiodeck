@@ -460,6 +460,7 @@
  "Tablet collegato (": "Tablette connectée (",
  "Tablet collegato ({0})": "Tablette connectée ({0})",
  "Tablet consentito: entro pochi secondi si collega": "Tablette autorisée : elle se connecte dans quelques secondes",
+ "Consenti solo se sul tablet vedi lo stesso codice": "N'autorisez que si la tablette affiche le même code",
  "Tablet non collegato": "Tablette non connectée",
  "Tablet: stato sconosciuto (non si fa sentire)": "Tablette : état inconnu (ne répond pas)",
  "Tasti": "Touches",

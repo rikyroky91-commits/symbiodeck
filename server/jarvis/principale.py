@@ -2952,6 +2952,38 @@ class ServerUnico(ThreadingHTTPServer):
     daemon_threads = True
 
 
+PORTA_TLS = PORTA + 1   # 47803: le stesse API in HTTPS, per il tablet in Wi-Fi (microfono e voce non in chiaro)
+
+
+def avvia_tls(j):
+    """Le stesse API anche in HTTPS sulla 47803, col certificato che il pannello ha già fatto per il visore
+    (server/xr-certificato, xr_https.py): il tablet in Wi-Fi fissa la sua impronta. Si aspetta che il certificato ci
+    sia; la chiave privata non cambia quando il pannello lo rifà, quindi l'impronta resta valida anche dopo."""
+    try:
+        import xr_https
+    except ImportError as e:
+        log("HTTPS di Jarvis non disponibile:", e)
+        return
+    while True:
+        try:
+            ctx = xr_https.contesto_esistente()
+        except (OSError, ValueError) as e:
+            log("HTTPS di Jarvis: certificato non leggibile:", e)
+            ctx = None
+        if ctx is not None:
+            break
+        time.sleep(30)
+    try:
+        srv = ServerUnico(("0.0.0.0", PORTA_TLS), Gestore)
+    except OSError as e:
+        log("HTTPS di Jarvis: porta", PORTA_TLS, "non disponibile:", e)
+        return
+    srv.jarvis = j
+    xr_https.avvolgi(srv, ctx)
+    log("jarvis in HTTPS sulla porta", PORTA_TLS)
+    srv.serve_forever()
+
+
 def main():
     import ctypes
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -2967,6 +2999,7 @@ def main():
     srv = ServerUnico(("0.0.0.0", PORTA), Gestore)
     srv.jarvis = j
     j.avvia()
+    threading.Thread(target=avvia_tls, args=(j,), daemon=True, name="jarvis-https").start()
     log("jarvis in ascolto sulla porta", PORTA, "- voce", j.imp["modello_voce"], "- compiti", j.imp["modello_compiti"])
     if "--scrivi" in sys.argv:
         testo = sys.argv[sys.argv.index("--scrivi") + 1]

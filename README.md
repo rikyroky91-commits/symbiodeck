@@ -133,7 +133,9 @@ your voice, satellites in orbit while it works, a red alarm when it needs your O
   (via adb on the tablet's charger chip; LineageOS userdebug)
 - 📲 **Zero-config pairing**: the tablet finds the PC on its own over Wi-Fi (UDP broadcast) or USB (`adb reverse`).
   The access key is shared only in a 10-minute pairing window: over USB by itself, over Wi-Fi only after you click
-  **Allow** on the PC, so another device on your network can't grab the key that also opens Jarvis
+  **Allow** on the PC, so another device on your network can't grab the key that also opens Jarvis. Over Wi-Fi the
+  tablet talks to the PC over **HTTPS with the PC's certificate pinned**: the key, the panel, Jarvis's microphone and
+  voice never travel in clear text, and when pairing, the tablet and the PC show the same 6-digit code to compare
 - 🔒 Local network only (plus Tailscale for Jarvis), token-protected API, separate PC-only key for the settings page
 - 🪶 Lightweight by design: Python standard library for the deck, a vanilla HTML/JS page, and a tiny Android app built
   **without Gradle** (aapt2 + javac + d8)

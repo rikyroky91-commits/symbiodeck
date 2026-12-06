@@ -464,6 +464,7 @@
  "Tablet collegato (": "平板已连接（",
  "Tablet collegato ({0})": "平板已连接（{0}）",
  "Tablet consentito: entro pochi secondi si collega": "已允许平板：几秒内就会连接",
+ "Consenti solo se sul tablet vedi lo stesso codice": "只有平板上显示相同的代码时才允许",
  "Tablet non collegato": "平板未连接",
  "Tablet: stato sconosciuto (non si fa sentire)": "平板：状态未知（没有响应）",
  "Tasti": "按键",

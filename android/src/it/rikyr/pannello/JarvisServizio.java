@@ -121,14 +121,18 @@ public class JarvisServizio extends Service {
         } catch (Exception e) { Log.w(TAG, "wakelock: " + e); }
     }
 
-    /** Indirizzi di Jarvis ricavati da quelli del pannello (stesso host e stesso token, porta 47802). */
+    /** Indirizzi di Jarvis ricavati da quelli del pannello (stesso host e stesso token, porta 47802, o 47803 in HTTPS). */
     private String[][] candidati() {
         String[] pagine = Applicazione.indirizzi(this);
         String[][] r = new String[pagine.length][];
         for (int i = 0; i < pagine.length; i++) {
             Uri u = Uri.parse(pagine[i]);
             String t = u.getQueryParameter("t");
-            r[i] = new String[] { "http://" + u.getHost() + ":" + PORTA, t == null ? "" : t };
+            // pannello in HTTPS (Wi-Fi, certificato fissato): Jarvis anche, sulla 47803; col cavo http su 127.0.0.1
+            boolean sicuro = "https".equals(u.getScheme());
+            String host = u.getHost() != null && u.getHost().contains(":") ? "[" + u.getHost() + "]" : u.getHost();
+            r[i] = new String[] { (sicuro ? "https://" : "http://") + host + ":" + (sicuro ? PORTA + 1 : PORTA),
+                    t == null ? "" : t };
         }
         return r;
     }
