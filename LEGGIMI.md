@@ -1457,8 +1457,31 @@ anche per usare un modello locale come facciamo noi".
   (`"abbinato"` in `config.json`), oppure 10 minuti dal pulsante **📲 Abbina un tablet** nelle impostazioni.
 - Un tablet già abbinato che non trova il PC per tre giri di indirizzi lo ricerca in rete (IP cambiato) con la
   chiave che ha già.
+- **Consenso per il Wi-Fi (2026-12-06).** Prima, ad abbinamento aperto, la chiave andava a *qualsiasi* dispositivo
+  della rete che mandasse `PANNELLO-PC?`, e la chiave del tablet apre anche Jarvis (app iPhone, visore). Ora:
+  - col cavo USB (`/api/abbina`, solo da 127.0.0.1) niente cambia: la chiave arriva da sola;
+  - in Wi-Fi chi chiede diventa una richiesta (`Abbinamento.chiede_rete`) che compare nelle impostazioni e al passo 2
+    della configurazione guidata: "Un tablet (192.168.1.23 · nome dal router) chiede di collegarsi", **Consenti** /
+    **Rifiuta** (`POST /api/pc/abbina/consenti {ip, ok}`, solo dal PC). Il tablet riprova ogni 3 s e al giro dopo il
+    Consenti riceve la chiave (`Abbinamento.risposta_rete`). Con più richieste insieme la pagina avvisa di usare il
+    cavo nel dubbio;
+  - una richiesta sparisce se il dispositivo smette di chiedere per 20 s; un consenso vale 3 minuti; al massimo 8
+    richieste; un rifiuto vale fino alla chiusura dell'abbinamento; aprire o chiudere l'abbinamento le azzera;
+  - l'app del tablet **non cambia** (già oggi senza chiave nella risposta riprova). Prove: `tests/test_abbinamento.py`.
+  Idea dall'abbinamento con codice di Homedroid (GPL-3.0), riscritta da zero. **Non provato** con il tablet vero in
+  Wi-Fi: la prima volta guarda che la richiesta compaia e che dopo Consenti il pannello parta.
 - `installa.ps1` (senza amministratore): dipendenze, attività pianificata `Pannello PC`, collegamenti alle
   impostazioni (`pannello.py --collegamenti`) e primo avvio.
+
+## Lingue delle pagine (2026-12-06)
+- `web/lingue.js` cerca le frasi con gli spazi uniti: i paragrafi che nell'HTML vanno a capo ("trova\n      questo PC")
+  restavano in italiano anche se tradotti (13 nelle pagine). Tradotti anche i testi fissi che mancavano (pulsanti
+  del tablet come Sospendi/Spegni/Salva, sentinella, impostazioni, configurazione) e le frasi che mancavano solo in
+  spagnolo o in inglese.
+- `tests/test_lingue.py`: ogni frase tradotta c'è in tutte le lingue con gli stessi `{0}`; ogni testo fisso di
+  index/impostazioni/configura/xr ha la traduzione (nomi e comandi uguali ovunque stanno in `UGUALI`). Una frase
+  nuova nell'HTML va tradotta nello stesso cambiamento, in tutte e sei le lingue. Le frasi scritte dal JavaScript
+  non sono controllate. Idea dai controlli delle traduzioni di Homedroid.
 
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,

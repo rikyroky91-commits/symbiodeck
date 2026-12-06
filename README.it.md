@@ -140,7 +140,9 @@ pensa, un'onda sulla tua voce, satelliti in orbita mentre lavora, un allarme ros
 - 🔋 **Cura della batteria**: il tablet vive sul cavo USB del PC, quindi il PC ferma la carica all'87% e la riprende
   all'80% (con adb sul chip di carica del tablet; LineageOS userdebug)
 - 📲 **Abbinamento senza configurazione**: il tablet trova il PC da solo in Wi-Fi (broadcast UDP) o via USB
-  (`adb reverse`). La chiave d'accesso si dà solo durante una finestra di abbinamento di 10 minuti
+  (`adb reverse`). La chiave d'accesso si dà solo durante una finestra di abbinamento di 10 minuti: via USB da sola,
+  in Wi-Fi solo dopo il tuo **Consenti** sul PC, così un altro dispositivo della rete non si prende la chiave che apre
+  anche Jarvis
 - 🔒 Solo rete locale (più Tailscale per Jarvis), API protetta da chiave, chiave separata e solo dal PC per le
   impostazioni
 - 🪶 Leggero per scelta: libreria standard di Python per il pannello, una pagina HTML/JS semplice e una piccola app
@@ -158,7 +160,8 @@ pensa, un'onda sulla tua voce, satelliti in orbita mentre lavora, un allarme ros
    Niente abbonamento Claude? Jarvis può andare solo con il cervello locale. Non ti servono Alexa, gesti, visore o
    iPhone? *Non mi serve*.
 3. **Tablet (Android 8+)**: installa `PannelloPC.apk` dall'[ultima release](https://github.com/rikyroky91-commits/symbiodeck/releases/latest)
-   e aprila. Trova il PC da sola mentre l'abbinamento è aperto (configurazione → **📲 Apri l'abbinamento**).
+   e aprila. Trova il PC da sola mentre l'abbinamento è aperto (configurazione → **📲 Apri l'abbinamento**): col cavo
+   USB si collega subito, in Wi-Fi la configurazione ti chiede di **consentirlo**.
 4. **🧠 Cervello locale per Jarvis** (facoltativo, nella configurazione): il pannello scarica llama.cpp (CUDA per
    NVIDIA, Vulkan per AMD/Intel, altrimenti CPU) e il modello più adatto alla tua scheda video o alla RAM (da Qwen3 4B
    fino a Qwen 3.8 27B, quello che usiamo su una RTX 3080 Ti da 12 GB), oppure usa un server che hai già (Ollama,

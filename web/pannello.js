@@ -389,7 +389,9 @@
     var p = portal, acceso = p.fase === "attivo" || p.fase === "attesa" || p.fase === "errore" || p.fase === "avvio";
     disegnaP($("p-icona"), p);
     $("p-testo").textContent = p.testo || NOMI_PORTAL[p.fase] || p.fase;
-    $("p-accendi").textContent = acceso && p.fase !== "errore" ? "Disattiva" : "Attiva";
+    var spegne = acceso && p.fase !== "errore";
+    $("p-accendi").textContent = spegne ? "Disattiva" : "Attiva";
+    $("p-accendi").setAttribute("data-azione", spegne ? "disattiva" : "attiva");   // il testo si traduce, questo no
     $("p-accendi").classList.toggle("primario", !acceso || p.fase === "errore");
     var su = p.fase !== "chiuso" && p.fase !== "avvio" && p.fase !== "assente";
     Array.prototype.forEach.call(document.querySelectorAll("[data-profilo]"), function (b) {
@@ -415,7 +417,7 @@
     mostraPortal();
   };
   $("p-accendi").onclick = function () {
-    comandaPortal($("p-accendi").textContent === "Disattiva" ? "disattiva" : "attiva");
+    comandaPortal($("p-accendi").getAttribute("data-azione") === "disattiva" ? "disattiva" : "attiva");
   };
   $("p-ripara").onclick = function () { comandaPortal("ripara"); avviso("Portal Boost: riparo la rete…"); };
   Array.prototype.forEach.call(document.querySelectorAll("[data-profilo]"), function (b) {

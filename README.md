@@ -132,7 +132,8 @@ your voice, satellites in orbit while it works, a red alarm when it needs your O
 - 🔋 **Battery care**: the tablet lives on the PC's USB cable, so the PC stops charging at 87% and resumes at 80%
   (via adb on the tablet's charger chip; LineageOS userdebug)
 - 📲 **Zero-config pairing**: the tablet finds the PC on its own over Wi-Fi (UDP broadcast) or USB (`adb reverse`).
-  The access key is shared only in a 10-minute pairing window
+  The access key is shared only in a 10-minute pairing window: over USB by itself, over Wi-Fi only after you click
+  **Allow** on the PC, so another device on your network can't grab the key that also opens Jarvis
 - 🔒 Local network only (plus Tailscale for Jarvis), token-protected API, separate PC-only key for the settings page
 - 🪶 Lightweight by design: Python standard library for the deck, a vanilla HTML/JS page, and a tiny Android app built
   **without Gradle** (aapt2 + javac + d8)
@@ -148,7 +149,8 @@ your voice, satellites in orbit while it works, a red alarm when it needs your O
    subscription? Jarvis can run on the local brain only. Don't need Alexa, gestures, VR or iPhone? *Non mi serve*.
 3. **Tablet (Android 8+)**: install `PannelloPC.apk` from the
    [latest release](https://github.com/rikyroky91-commits/symbiodeck/releases/latest) and open it. It finds the PC by
-   itself while pairing is open (wizard → **📲 Apri l'abbinamento**).
+   itself while pairing is open (wizard → **📲 Apri l'abbinamento**): over USB it connects straight away, over Wi-Fi
+   the wizard asks you to **Allow** it.
 4. **🧠 Local brain for Jarvis** (optional, in the wizard): the panel downloads llama.cpp (CUDA for NVIDIA, Vulkan
    for AMD/Intel, CPU otherwise) and the model that best fits your graphics card or RAM (from Qwen3 4B up to Qwen 3.8
    27B, the one we run on a 12 GB RTX 3080 Ti), or uses a server you already have (Ollama, llama-server). Jarvis switches to it without Internet, when Claude's usage limit is hit or

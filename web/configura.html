@@ -128,8 +128,8 @@
 
   <section id="s-tablet">
     <h2><span class="num">2</span>📱 Tablet Android</h2>
-    <p class="sotto">Installa <b>PannelloPC.apk</b> sul tablet (Android 8 o più nuovo) e aprila: nella stessa rete Wi-Fi, o col cavo USB, trova
-      questo PC da sola mentre l'abbinamento è aperto. Se Windows chiede di consentire Python nel firewall, scegli "Reti private".</p>
+    <p class="sotto">Installa <b>PannelloPC.apk</b> sul tablet (Android 8 o più nuovo) e aprila mentre l'abbinamento è aperto: col cavo USB
+      si collega da sola, in Wi-Fi qui compare la richiesta da consentire. Se Windows chiede di consentire Python nel firewall, scegli "Reti private".</p>
     <div id="tablet-si">
       <div class="voci" id="v-tablet"></div>
       <div class="barra">
@@ -138,6 +138,7 @@
         <span class="tenue" id="abbina-stato"></span>
         <button class="piccolo" id="senza-tablet" style="margin-left:auto" title="Jarvis ascolta e parla con microfono e casse del PC">Non ho un tablet</button>
       </div>
+      <div id="tablet-richieste" style="display:none"></div>
     </div>
     <div class="barra" id="tablet-no" style="display:none">
       <span>Senza tablet: Jarvis ascolta e parla con il microfono e le casse del PC (passo 3).</span>
@@ -334,6 +335,8 @@
     $("tablet-no").style.display = senzaTablet ? "" : "none";
     voci($("v-tablet"), c.tablet, {});
     $("abbina-stato").textContent = d.abbinamento ? "abbinamento aperto ancora " + Math.ceil(d.abbinamento / 60) + " min" : "";
+    abbinamentoFino = Date.now() + (d.abbinamento || 0) * 1000;
+    richiesteTablet(d.richieste_tablet || []);
     var j = {}; c.jarvis.forEach(function (v) { j[v.id] = v; });
     voci($("v-jarvis"), c.jarvis, {
       librerie: function (v) { return v.ok ? [] : [bottone("⬇ Installa Jarvis", function () { return installa("jarvis"); }, true)]; },
@@ -573,9 +576,60 @@
     impJarvis({ cartella_lavoro: $("j-cartella").value.trim() }, "Cartella di lavoro salvata").catch(function (e) { avviso(e.message, true); });
   };
   $("abbina").onclick = function () {
-    api("/api/pc/abbina", {}).then(function (r) { $("abbina-stato").textContent = "abbinamento aperto per " + Math.ceil(r.abbinamento / 60) + " min: apri l'app sul tablet"; },
-                                   function (e) { avviso(e.message, true); });
+    api("/api/pc/abbina", {}).then(function (r) {
+      $("abbina-stato").textContent = "abbinamento aperto per " + Math.ceil(r.abbinamento / 60) + " min: apri l'app sul tablet";
+      abbinamentoFino = Date.now() + r.abbinamento * 1000;
+    }, function (e) { avviso(e.message, true); });
   };
+
+  // Tablet in Wi-Fi che chiedono la chiave: la ricevono solo dopo "Consenti" (col cavo USB entrano da soli).
+  // Si guarda ogni 3 s, solo mentre l'abbinamento è aperto o c'è una richiesta.
+  var abbinamentoFino = 0, richiesteViste = "", richiesteCi = false;
+  function richiesteTablet(elenco) {
+    richiesteCi = elenco.length > 0;
+    var box = $("tablet-richieste"), firma = JSON.stringify(elenco.map(function (r) { return [r.ip, r.nome]; }));
+    if (firma === richiesteViste) return;
+    richiesteViste = firma;
+    box.innerHTML = "";
+    box.style.display = elenco.length ? "" : "none";
+    if (elenco.length > 1) {
+      var att = document.createElement("p");
+      att.className = "sotto";
+      att.textContent = "Più dispositivi chiedono di collegarsi: consenti solo il tuo tablet. Nel dubbio usa il cavo USB, che non chiede conferma.";
+      box.appendChild(att);
+    }
+    elenco.forEach(function (r) {
+      var d = document.createElement("div");
+      d.className = "barra";
+      d.style.cssText = "margin-top:10px;padding:10px 12px;border:1px solid #39d5ff;border-radius:8px";
+      var t = document.createElement("span");
+      t.textContent = "Un tablet (" + r.ip + (r.nome ? " · " + r.nome : "") + ") chiede di collegarsi";
+      t.style.flex = "1";
+      d.appendChild(t);
+      [["Consenti", true], ["Rifiuta", false]].forEach(function (b) {
+        var bt = document.createElement("button");
+        bt.textContent = b[0];
+        if (b[1]) bt.className = "primario";
+        bt.onclick = function () {
+          api("/api/pc/abbina/consenti", { ip: r.ip, ok: b[1] }).then(function () {
+            avviso(b[1] ? "Tablet consentito: entro pochi secondi si collega" : "Richiesta rifiutata");
+            richiesteViste = ""; guardaRichieste(true);
+          }, function (e) { avviso(e.message, true); richiesteViste = ""; guardaRichieste(true); });
+        };
+        d.appendChild(bt);
+      });
+      box.appendChild(d);
+    });
+  }
+  function guardaRichieste(sempre) {
+    if (!sempre && (document.visibilityState !== "visible" || (Date.now() > abbinamentoFino && !richiesteCi))) return;
+    api("/api/pc/stato").then(function (s) {
+      abbinamentoFino = Date.now() + (s.abbinamento || 0) * 1000;
+      richiesteTablet(s.richieste_tablet || []);
+    }, function () {});
+  }
+  setInterval(guardaRichieste, 3000);
+  guardaRichieste(true);
 
   function carica() {
     if (!dispositivi) api("/api/pc/configura/jarvis/dispositivi", {}).then(function (r) { dispositivi = r; if (dati) mostra(dati); }, function () {});
