@@ -1697,7 +1697,8 @@ class Gestore(BaseHTTPRequestHandler):
                                             ambiente=amb)
             return self.manda(200, {"controlli": controlli, "ambiente": amb,
                                     "modello": modello_locale.stato(), "lavori": configura.lavori(),
-                                    "abbinamento": Abbinamento.secondi_rimasti(), "porta_jarvis": PORTA_JARVIS})
+                                    "abbinamento": Abbinamento.secondi_rimasti(),
+                                    "richieste_tablet": Abbinamento.in_attesa(), "porta_jarvis": PORTA_JARVIS})
         if livello == "pc" and u.path == "/api/pc/configura/lavori":
             return self.manda(200, {"lavori": configura.lavori()})
         if livello == "pc" and u.path == "/api/pc/stato":
@@ -1705,6 +1706,7 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(200, {"tablet": [{"ip": ip, "secondi_fa": round(ora - t)}
                                                for ip, t in self.server.tablet.items() if ora - t < 30],
                                     "porta": PORTA, "abbinamento": Abbinamento.secondi_rimasti(),
+                                    "richieste_tablet": Abbinamento.in_attesa(),
                                     # per l'app Jarvis su iPhone e Apple Watch (solo dal PC stesso)
                                     "app_jarvis": {"indirizzi": indirizzi_del_pc(), "chiave": cfg["token"],
                                                    "cartella": str(WEB.resolve().parent),
@@ -1838,6 +1840,10 @@ class Gestore(BaseHTTPRequestHandler):
             if livello == "pc" and u.path == "/api/pc/abbina":
                 Abbinamento.apri()
                 return self.manda(200, {"abbinamento": Abbinamento.secondi_rimasti()})
+            if livello == "pc" and u.path == "/api/pc/abbina/consenti":   # tablet in Wi-Fi: Consenti / Rifiuta
+                if not Abbinamento.decidi(str(dati.get("ip", "")), bool(dati.get("ok"))):
+                    return self.manda(409, {"errore": "la richiesta non c'è più: riapri l'app sul tablet"})
+                return self.manda(200, {"richieste_tablet": Abbinamento.in_attesa()})
             if livello == "pc" and u.path == "/api/pc/sfoglia":
                 return self.manda(200, {"percorso": sfoglia()})
             if livello == "pc" and u.path == "/api/pc/prova":
@@ -2295,18 +2301,91 @@ class Abbinamento:
     """Il tablet trova il PC da solo. Sulla porta UDP PORTA+1 risponde a "PANNELLO-PC?" (broadcast in rete locale)
     con porta e nome del PC: così un tablet già abbinato ritrova il PC anche se l'IP cambia. La chiave del pannello
     viaggia solo mentre l'abbinamento è aperto: i primi 10 minuti finché nessun tablet si è mai collegato, oppure
-    10 minuti dal pulsante "Abbina un tablet" nelle impostazioni. Il primo tablet che entra con la chiave lo chiude."""
+    10 minuti dal pulsante "Abbina un tablet" nelle impostazioni. Il primo tablet che entra con la chiave lo chiude.
+
+    Dal 2026-12-06: col cavo USB (adb reverse, arriva da 127.0.0.1) la chiave si consegna da sola, come prima. In
+    Wi-Fi no: qualsiasi dispositivo della rete può mandare "PANNELLO-PC?", e la chiave del tablet apre anche Jarvis.
+    Chi chiede in Wi-Fi diventa una richiesta che compare nelle impostazioni e nella configurazione guidata
+    (Consenti / Rifiuta); il tablet, che riprova ogni 3 s, riceve la chiave al giro dopo il Consenti. L'app del
+    tablet non cambia. Idea dall'abbinamento con codice di Homedroid (GPL-3.0), riscritta da zero."""
     DURATA = 600
+    ATTESA = 20          # s senza nuovi "PANNELLO-PC?": la richiesta sparisce (il tablet ne manda uno ogni 3 s)
+    VALE_CONSENSO = 180  # s in cui un tablet consentito può ritirare la chiave
+    MAX_RICHIESTE = 8
     _fino = 0.0
+    _richieste = {}      # ip -> {"ip", "nome", "t0", "t", "stato": "attesa" | "ok" | "no", "deciso"}
+    _blocco = threading.Lock()
 
     @classmethod
     def apri(cls):
         cls._fino = time.time() + cls.DURATA
+        with cls._blocco:
+            cls._richieste.clear()
         log("abbinamento aperto per", cls.DURATA, "s")
 
     @classmethod
     def chiudi(cls):
         cls._fino = 0.0
+        with cls._blocco:
+            cls._richieste.clear()
+
+    @classmethod
+    def _pulisci(cls, ora):
+        for ip, r in list(cls._richieste.items()):
+            if (r["stato"] == "attesa" and ora - r["t"] > cls.ATTESA) or \
+                    (r["stato"] == "ok" and ora - r["deciso"] > cls.VALE_CONSENSO):
+                del cls._richieste[ip]
+
+    @classmethod
+    def chiede_rete(cls, ip):
+        """Un tablet in Wi-Fi chiede la chiave (abbinamento aperto). True se è stato consentito sul PC."""
+        ora = time.time()
+        nuovo = False
+        with cls._blocco:
+            cls._pulisci(ora)
+            r = cls._richieste.get(ip)
+            if r is None:
+                if len(cls._richieste) >= cls.MAX_RICHIESTE:
+                    return False
+                r = cls._richieste[ip] = {"ip": ip, "nome": "", "t0": ora, "t": ora, "stato": "attesa", "deciso": 0.0}
+                nuovo = True
+            r["t"] = ora
+            ok = r["stato"] == "ok"
+        if nuovo:
+            log("un dispositivo in Wi-Fi chiede la chiave del pannello:", ip, "(da consentire sul PC)")
+            threading.Thread(target=cls._nome, args=(ip,), daemon=True).start()
+        return ok
+
+    @classmethod
+    def _nome(cls, ip):
+        """Il nome con cui il router conosce il dispositivo (es. "shield-tablet"), per riconoscerlo: facoltativo."""
+        import socket
+        try:
+            nome = socket.gethostbyaddr(ip)[0]
+        except (OSError, UnicodeError):
+            return
+        if nome and nome != ip:
+            with cls._blocco:
+                if ip in cls._richieste:
+                    cls._richieste[ip]["nome"] = nome[:60]
+
+    @classmethod
+    def in_attesa(cls):
+        ora = time.time()
+        with cls._blocco:
+            cls._pulisci(ora)
+            return [{"ip": r["ip"], "nome": r["nome"], "secondi": round(ora - r["t0"])}
+                    for r in sorted(cls._richieste.values(), key=lambda r: r["t0"]) if r["stato"] == "attesa"]
+
+    @classmethod
+    def decidi(cls, ip, ok):
+        with cls._blocco:
+            r = cls._richieste.get(ip)
+            if not r or r["stato"] != "attesa" or not cls.aperto():
+                return False
+            r["stato"], r["deciso"] = ("ok" if ok else "no"), time.time()
+        log("tablet in Wi-Fi", ip, "consentito" if ok else "rifiutato")
+        return True
 
     @classmethod
     def aperto(cls):
@@ -2327,6 +2406,14 @@ class Abbinamento:
         return r
 
     @classmethod
+    def risposta_rete(cls, cfg, ip):
+        """Risposta a "PANNELLO-PC?" arrivato in Wi-Fi: la chiave solo ad abbinamento aperto e tablet consentito."""
+        consegna = cls.aperto() and cls.chiede_rete(ip)
+        if consegna:
+            log("chiave del pannello inviata al tablet", ip)
+        return cls.risposta(cfg, con_chiave=consegna, ip_tablet=ip)
+
+    @classmethod
     def ascolta(cls, cfg):
         import socket
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -2340,11 +2427,7 @@ class Abbinamento:
                 dati, mittente = s.recvfrom(256)
                 if dati.strip() != b"PANNELLO-PC?" or not rete_locale(mittente[0]):
                     continue
-                aperto = cls.aperto()
-                s.sendto(json.dumps(cls.risposta(cfg, con_chiave=aperto, ip_tablet=mittente[0])).encode("utf-8"),
-                         mittente)
-                if aperto:
-                    log("chiave del pannello inviata al tablet", mittente[0])
+                s.sendto(json.dumps(cls.risposta_rete(cfg, mittente[0])).encode("utf-8"), mittente)
             except OSError:
                 time.sleep(1)
 

@@ -46,9 +46,11 @@
     s = String(s);
     var t = s.trim();
     if (!t || t.length > 2000) return s;
-    var r = cerca(t);
+    // le frasi lunghe nell'HTML vanno a capo: "trova\n      questo PC" si cerca come "trova questo PC"
+    var chiave = t.replace(/\s+/g, " ");
+    var r = cerca(chiave);
     if (r == null) {
-      var m = DAVANTI.exec(t);
+      var m = DAVANTI.exec(chiave);
       if (m && m[2]) {
         var dentro = m[2].replace(/[\s:]+$/, ""), coda = m[2].slice(dentro.length);
         var c = cerca(dentro);
