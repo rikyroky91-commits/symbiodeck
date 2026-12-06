@@ -1640,7 +1640,7 @@ class Gestore(BaseHTTPRequestHandler):
         if u.path == "/api/stato":
             return self.manda(200, self.server.campionatore.ultima or {})
         if u.path == "/api/flusso":
-            return self.flusso()
+            return self.flusso(self.headers.get("X-Token") or (q.get("t") or [""])[0], livello)
         if u.path == "/api/config":
             return self.manda(200, {"app": cfg["app"], "scorciatoie": cfg["scorciatoie"],
                                     "monitor": bool(cfg.get("monitor")),
@@ -1753,8 +1753,9 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(404, "non trovato", "text/plain")
         self.manda(200, f.read_bytes(), TIPI.get(f.suffix, "application/octet-stream"))
 
-    def flusso(self):
-        """Server-Sent Events: una lettura al secondo, finché il tablet resta collegato."""
+    def flusso(self, token="", livello="tablet"):
+        """Server-Sent Events: una lettura al secondo, finché il tablet resta collegato (e la sua chiave vale: dopo
+        "Nuova chiave" il flusso si chiude e il tablet, rifiutato al giro dopo, si riabbina)."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
@@ -1763,8 +1764,12 @@ class Gestore(BaseHTTPRequestHandler):
         c = self.server.campionatore
         ip = self.client_address[0]
         ultima_t = None
+        cfg = self.server.cfg
+        self.close_connection = True   # finito il flusso si chiude anche la connessione (il tablet se ne accorge subito)
         try:
             while True:
+                if livello == "tablet" and not secrets.compare_digest(token, cfg["token"]):
+                    break
                 with c.cond:
                     c.cond.wait_for(lambda: c.ultima is not None and c.ultima.get("t") != ultima_t, timeout=15)
                     dati = c.ultima
@@ -1863,6 +1868,9 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, {"lingua": scelta})
             if livello == "pc" and u.path == "/api/pc/abbina":
                 Abbinamento.apri()
+                return self.manda(200, {"abbinamento": Abbinamento.secondi_rimasti()})
+            if livello == "pc" and u.path == "/api/pc/chiave/nuova":
+                nuova_chiave(self.server.cfg)
                 return self.manda(200, {"abbinamento": Abbinamento.secondi_rimasti()})
             if livello == "pc" and u.path == "/api/pc/abbina/consenti":   # tablet in Wi-Fi: Consenti / Rifiuta
                 if not Abbinamento.decidi(str(dati.get("ip", "")), bool(dati.get("ok")), dati.get("codice")):
@@ -2535,6 +2543,19 @@ class Abbinamento:
                 s.sendto(json.dumps(cls.risposta_rete(cfg, mittente[0])).encode("utf-8"), mittente)
             except OSError:
                 time.sleep(1)
+
+
+def nuova_chiave(cfg):
+    """"Nuova chiave" nelle impostazioni (idea da PhoneBox): la chiave del pannello cambia, quella vecchia non apre più
+    niente (pannello, Jarvis, visore, app iPhone; i flussi aperti con quella si chiudono). Il tablet, rifiutato, si
+    riabbina da solo: l'abbinamento si apre per 10 minuti (col cavo entra da solo, in Wi-Fi col codice). Visore e app
+    iPhone vanno ricollegati a mano. Serve se la chiave potrebbe essere stata letta (prima dell'HTTPS in Wi-Fi
+    viaggiava in chiaro) o se si è perso un dispositivo. La chiave delle impostazioni (token_pc) non cambia."""
+    cfg["token"] = secrets.token_urlsafe(18)
+    cfg["abbinato"] = False
+    salva_config(cfg)
+    Abbinamento.apri()
+    log("chiave del pannello cambiata: tablet, visore e app iPhone vanno riabbinati")
 
 
 def crea_collegamenti(cfg):

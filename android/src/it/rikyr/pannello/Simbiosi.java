@@ -38,6 +38,8 @@ final class Simbiosi extends Thread {
         void riavviaAdb();
         /** La parte "sentinella" del flusso: impostazioni e comandi dal PC (Sentinella.dalPc). */
         void sentinella(JSONObject s);
+        /** Il PC (su un canale fidato: cavo USB o HTTPS fissato) rifiuta questa chiave: è stata cambiata. */
+        void chiaveRifiutata(String token);
     }
 
     private static final String TAG = "PannelloSimbiosi";
@@ -181,6 +183,16 @@ final class Simbiosi extends Thread {
             c = (HttpURLConnection) new URL(indirizzo).openConnection();
             c.setConnectTimeout(3000);
             c.setReadTimeout(20000); // il server manda un dato al secondo e comunque un ping ogni 15 s
+            if (c.getResponseCode() == 401) {
+                // "Nuova chiave" sul PC: il PC c'è, è la nostra chiave che non vale più. Non è "PC giù" (niente schermo
+                // spento): si riabbina. Solo se il 401 non può essere finto (cavo USB, o HTTPS col certificato fissato)
+                android.net.Uri u = android.net.Uri.parse(indirizzo);
+                if (viaUsb || "https".equals(u.getScheme())) {
+                    ultimoContatto = SystemClock.elapsedRealtime();
+                    azioni.chiaveRifiutata(u.getQueryParameter("t"));
+                }
+                return false;
+            }
             BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
             String riga;
             while (attivo && (riga = r.readLine()) != null) {

@@ -1496,6 +1496,15 @@ anche per usare un modello locale come facciamo noi".
   `Sicurezza.java` calcoli codice e firma come il PC e che rifiuti un certificato diverso). **Non provato** con il
   tablet vero: la prima volta in Wi-Fi guarda che il codice compaia uguale su tablet e PC e che il pannello parta.
   Resta in chiaro l'app iPhone a casa (`http://IP:47802`): da fare con lo stesso schema.
+- **🔑 Nuova chiave (2026-12-06).** Pulsante in alto nelle impostazioni (`POST /api/pc/chiave/nuova`, solo dal PC,
+  `nuova_chiave` in `pannello.py`): cambia `token` in `config.json`, rimette `"abbinato": false` e apre l'abbinamento
+  per 10 minuti. La chiave vecchia non apre più pannello né Jarvis (Jarvis rilegge `config.json` quando cambia), e i
+  collegamenti lunghi aperti con quella si chiudono: flusso del pannello, eventi, altoparlante e microfono di Jarvis
+  (`chiave_vale`, controllo ogni 5 s). Il tablet, quando il PC gli risponde 401 su un canale che non si può falsare
+  (cavo USB o HTTPS fissato), non lo prende per "PC giù": scarta la chiave e gli indirizzi che la contengono
+  (`chiave_rifiutata`, mai più usata, anche se scritta nell'APK personale), tiene l'impronta e si riabbina (col cavo
+  da solo, in Wi-Fi col codice). Visore e app iPhone vanno ricollegati a mano. La chiave delle impostazioni
+  (`token_pc`) non cambia. Prove: `test_nuova_chiave`, `test_jarvis_rilegge_la_chiave`.
 - `installa.ps1` (senza amministratore): dipendenze, attività pianificata `Pannello PC`, collegamenti alle
   impostazioni (`pannello.py --collegamenti`) e primo avvio.
 

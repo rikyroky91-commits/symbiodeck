@@ -273,5 +273,56 @@ def test_sicurezza_java_tls(p):
         srv.shutdown()
 
 
+def test_nuova_chiave(p):
+    """"Nuova chiave": quella vecchia non apre più niente, il flusso aperto con quella si chiude, l'abbinamento si apre."""
+    pannello, cartella = p
+    srv = _server_tls(pannello, cartella, xr=False)
+    salvate = []
+    pannello.salva_config = lambda cfg: salvate.append(dict(cfg))
+    try:
+        vecchia = srv.cfg["token"]
+        pannello.Abbinamento.chiudi()
+        c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=20)
+        c.request("GET", "/api/flusso?t=" + vecchia)
+        r = c.getresponse()
+        assert r.status == 200
+        pannello.nuova_chiave(srv.cfg)
+        assert srv.cfg["token"] != vecchia and len(srv.cfg["token"]) >= 20
+        assert salvate and salvate[-1]["token"] == srv.cfg["token"] and salvate[-1]["abbinato"] is False
+        assert pannello.Abbinamento.aperto(), "abbinamento aperto per far rientrare il tablet"
+        srv.campionatore.ultima = {"t": 1}
+        with srv.campionatore.cond:
+            srv.campionatore.cond.notify_all()
+        assert r.read() is not None   # il flusso finisce (al primo giro dopo il cambio) invece di restare aperto
+        c.close()
+        assert _chiama(srv, "GET", "/api/stato?t=" + vecchia, tls=False)[0] == 401
+        assert _chiama(srv, "GET", "/api/stato?t=" + srv.cfg["token"], tls=False)[0] == 200
+    finally:
+        srv.shutdown()
+
+
+def test_jarvis_rilegge_la_chiave():
+    """Jarvis (altro processo) rilegge config.json quando cambia: la chiave vecchia smette di valere."""
+    import importlib
+    import types
+    d = Path(tempfile.mkdtemp())
+    cfg = d / "config.json"
+    cfg.write_text(json.dumps({"token": "prima", "token_pc": "pc"}), encoding="utf-8")
+    sorgente = (Path(__file__).resolve().parent.parent / "server/jarvis/principale.py").read_text(encoding="utf-8")
+    inizio = sorgente.index("_CHIAVI = {")
+    fine = sorgente.index("class Gestore(")
+    m = types.ModuleType("chiavi_jarvis")
+    m.json, m.CONFIG_PANNELLO = json, cfg
+    exec(sorgente[inizio:fine], m.__dict__)
+    assert m.token_pannello() == ("prima", "pc")
+    import os
+    import time as _t
+    _t.sleep(0.01)
+    cfg.write_text(json.dumps({"token": "dopo", "token_pc": "pc"}), encoding="utf-8")
+    os.utime(cfg, ns=(cfg.stat().st_atime_ns, cfg.stat().st_mtime_ns + 1_000_000))
+    assert m.token_pannello() == ("dopo", "pc")
+    importlib.invalidate_caches()
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q", "-p", "no:warnings"]))

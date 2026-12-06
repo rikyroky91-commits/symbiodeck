@@ -31,9 +31,12 @@ public class Applicazione extends Application {
     static String[] indirizzi(Context c) {
         android.content.SharedPreferences p = c.getSharedPreferences("pannello", MODE_PRIVATE);
         java.util.LinkedHashSet<String> l = new java.util.LinkedHashSet<>();
+        String rifiutata = p.getString("chiave_rifiutata", "");   // dopo "Nuova chiave" sul PC: mai più quella
         for (String u : new String[] { p.getString("url", null), p.getString("url_usb", null),
                 p.getString("url_rete", null), Config.URL_USB, Config.URL_RETE })
-            if (u != null && !u.isEmpty()) l.add(u);
+            if (u != null && !u.isEmpty()
+                    && (rifiutata.isEmpty() || !rifiutata.equals(android.net.Uri.parse(u).getQueryParameter("t"))))
+                l.add(u);
         return l.toArray(new String[0]);
     }
 
@@ -59,6 +62,7 @@ public class Applicazione extends Application {
             @Override public void spegniTablet() { principale.post(new Runnable() { @Override public void run() { Applicazione.this.spegniTablet(); } }); }
             @Override public void riavviaAdb() { Applicazione.this.riavviaAdb(); }
             @Override public void sentinella(org.json.JSONObject s) { Sentinella.di(Applicazione.this).dalPc(s); }
+            @Override public void chiaveRifiutata(final String t) { principale.post(new Runnable() { @Override public void run() { Applicazione.this.chiaveRifiutata(t); } }); }
         });
         simbiosi.start();
         Log.i(TAG, "simbiosi avviata nel processo dell'app");
@@ -111,6 +115,26 @@ public class Applicazione extends Application {
             if (simbiosi != null) simbiosi.usb(i.getBooleanExtra("configured", false));
         }
     };
+
+    /**
+     * La chiave del tablet è stata cambiata sul PC ("Nuova chiave"): la si scarta (e con lei gli indirizzi che la
+     * contengono), la simbiosi si ferma e il pannello cerca il PC per riabbinarsi (col cavo da solo, in Wi-Fi col
+     * codice). L'impronta del certificato resta: è lo stesso PC.
+     */
+    private void chiaveRifiutata(String t) {
+        android.content.SharedPreferences p = getSharedPreferences("pannello", MODE_PRIVATE);
+        String nostra = p.getString("token", "");
+        if (t == null || t.isEmpty()) return;
+        if (!nostra.isEmpty() && !t.equals(nostra)) return;   // un indirizzo vecchio: la chiave di adesso è un'altra
+        if (t.equals(p.getString("chiave_rifiutata", "")) && nostra.isEmpty()) return;   // già fatto
+        Log.i(TAG, "il PC rifiuta la chiave del tablet (cambiata): si riabbina");
+        p.edit().remove("token").remove("url_usb").remove("url_rete").putString("chiave_rifiutata", t).commit();
+        if (simbiosi != null) simbiosi.ferma();
+        simbiosi = null;
+        avviaSimbiosi(false);
+        startActivity(new Intent(this, Pannello.class).putExtra("riabbina", true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    }
 
     /** PC giù: schermo spento (serve l'amministratore del dispositivo, attivato con dpm). Non con la sentinella
      *  accesa: lo schermo resta acceso, attenuato, con il suo indicatore (richiesta dell'utente, 2026-11-25). */

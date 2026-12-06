@@ -75,7 +75,8 @@ final class Sicurezza {
         if (Config.IMPRONTA.isEmpty() || !p.getString("impronta", "").isEmpty()) return;
         SharedPreferences.Editor e = p.edit().putString("impronta", Config.IMPRONTA);
         String t = Config.URL_USB.isEmpty() ? null : android.net.Uri.parse(Config.URL_USB).getQueryParameter("t");
-        if (p.getString("token", "").isEmpty() && t != null) e.putString("token", t);
+        if (p.getString("token", "").isEmpty() && t != null && !t.equals(p.getString("chiave_rifiutata", "")))
+            e.putString("token", t);
         e.commit();
     }
 

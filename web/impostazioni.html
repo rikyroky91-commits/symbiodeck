@@ -86,7 +86,8 @@
 })();
 </script>
   <div class="stato"><span class="punto" id="punto"></span><span id="stato">…</span>
-    <button id="abbina" title="Per 10 minuti un tablet con l'app Pannello PC trova questo PC: col cavo USB da solo, in Wi-Fi dopo il tuo Consenti">📲 Abbina un tablet</button></div>
+    <button id="abbina" title="Per 10 minuti un tablet con l'app Pannello PC trova questo PC: col cavo USB da solo, in Wi-Fi dopo il tuo Consenti">📲 Abbina un tablet</button>
+    <button id="chiave-nuova" title="Cambia la chiave che apre pannello e Jarvis: quella vecchia non vale più. Il tablet si riabbina da solo, visore e app iPhone vanno ricollegati">🔑 Nuova chiave</button></div>
 </header>
 
 <main>
@@ -529,6 +530,13 @@
     var aperto = $("abbina").classList.contains("primario");
     if (Date.now() - ultimoStato >= (aperto ? 3000 : 5000) - 200) { ultimoStato = Date.now(); stato(); }
   }, 1000);
+  $("chiave-nuova").onclick = function () {
+    if (!confirm("Cambiare la chiave del pannello? Quella di adesso smette subito di funzionare: il tablet si riabbina da solo (in Wi-Fi con il codice da confrontare), il visore e l'app iPhone vanno ricollegati.")) return;
+    api("/api/pc/chiave/nuova", {}).then(function () {
+      avviso("Chiave cambiata. Abbinamento aperto per 10 minuti: il tablet si ricollega da solo, in Wi-Fi conferma qui il suo codice");
+      stato();
+    }, function (e) { avviso(e.message, true); });
+  };
   $("abbina").onclick = function () {
     api("/api/pc/abbina", {}).then(function () {
       avviso("Apri l'app Pannello PC sul tablet: col cavo USB si collega da sola, in Wi-Fi qui comparirà una richiesta da consentire");

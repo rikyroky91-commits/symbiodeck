@@ -2417,10 +2417,18 @@ def rete_locale(ip):
 ATTESA_DOMANDA = 15   # secondi di ascolto, senza "Hey Jarvis", dopo una risposta che contiene una domanda
 
 
+_CHIAVI = {"mtime": None, "valori": ("", "")}
+
+
 def token_pannello():
+    """(chiave del tablet, chiave del PC) da config.json del pannello, riletto solo quando cambia (anche dopo "Nuova
+    chiave" nelle impostazioni)."""
     try:
-        cfg = json.loads(CONFIG_PANNELLO.read_text(encoding="utf-8"))
-        return cfg.get("token", ""), cfg.get("token_pc", "")
+        mtime = CONFIG_PANNELLO.stat().st_mtime_ns
+        if mtime != _CHIAVI["mtime"]:
+            cfg = json.loads(CONFIG_PANNELLO.read_text(encoding="utf-8"))
+            _CHIAVI.update(mtime=mtime, valori=(cfg.get("token", ""), cfg.get("token_pc", "")))
+        return _CHIAVI["valori"]
     except (OSError, ValueError):
         return "", ""
 
@@ -2498,9 +2506,25 @@ class Gestore(BaseHTTPRequestHandler):
         token = self.headers.get("X-Token") or (q.get("t") or [""])[0]
         tablet, pc = token_pannello()
         if token and tablet and secrets.compare_digest(token, tablet):
+            self._chiave_tablet = token
             return True
         return bool(token and pc and secrets.compare_digest(token, pc)
                     and ipaddress.ip_address(self.client_address[0]).is_loopback)
+
+    _chiave_tablet = None
+    _chiave_vista = 0.0
+
+    def chiave_vale(self):
+        """Per i collegamenti lunghi (eventi, altoparlante, microfono): False quando la chiave del tablet con cui sono
+        stati aperti è stata cambiata ("Nuova chiave"). Controlla al massimo ogni 5 s."""
+        if self._chiave_tablet is None:
+            return True
+        ora = time.monotonic()
+        if ora - self._chiave_vista < 5:
+            return True
+        self._chiave_vista = ora
+        tablet, _ = token_pannello()
+        return bool(tablet) and secrets.compare_digest(self._chiave_tablet, tablet)
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -2791,7 +2815,7 @@ class Gestore(BaseHTTPRequestHandler):
             self.wfile.write(b"data: " + json.dumps({"tutto": j.istantanea()}, ensure_ascii=False).encode() + b"\n\n")
             self.wfile.flush()
             ultimo = j.n_evento
-            while True:
+            while self.chiave_vale():
                 with j.cond:
                     j.cond.wait_for(lambda: j.n_evento != ultimo, timeout=15)
                     nuovi = [e for n, e in j.eventi if n > ultimo]
@@ -2818,6 +2842,8 @@ class Gestore(BaseHTTPRequestHandler):
         log(chi, "collegato (altoparlante):", self.client_address[0])
 
         def scrivi(dati):
+            if not self.chiave_vale():
+                raise ConnectionAbortedError("chiave cambiata")
             self.wfile.write(dati)
             self.wfile.flush()
         try:
@@ -2931,11 +2957,13 @@ class Gestore(BaseHTTPRequestHandler):
                         break
                     dati = self.rfile.read(n)
                     self.rfile.readline(4)
+                    if not self.chiave_vale():
+                        break
                     dest.dal_microfono(dati)
             else:
                 while True:
                     dati = self.rfile.read1(4096) if hasattr(self.rfile, "read1") else self.rfile.read(4096)
-                    if not dati:
+                    if not dati or not self.chiave_vale():
                         break
                     dest.dal_microfono(dati)
         except (ConnectionError, OSError, ValueError):

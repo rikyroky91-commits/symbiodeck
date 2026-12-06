@@ -230,6 +230,17 @@ public class Pannello extends Activity {
     /** Jarvis attivato a schermo spento con "accendi lo schermo": si apre il suo pannello. */
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (i.getBooleanExtra("riabbina", false) && web != null) {   // chiave cambiata sul PC (Applicazione)
+            if (cerca != null) { cerca.ferma(); cerca = null; }
+            indirizzi = Applicazione.indirizzi(this);
+            handler.removeCallbacks(carica);
+            caricato = false;
+            tentativo = 0;
+            web.loadUrl(ATTESA);
+            cercaPc();
+            if (indirizzi.length > 0) riprova(300);
+            return;
+        }
         if (i.getBooleanExtra("jarvis", false) && web != null)
             web.evaluateJavascript("window.dispatchEvent(new CustomEvent('apri-jarvis'))", null);
     }
