@@ -1,101 +1,142 @@
 🇬🇧 [English](README.md) · 🇮🇹 **Italiano**
 
-# 🧬 SymbioDeck: il tuo vecchio tablet diventa il pannello di controllo del PC da gioco, con Jarvis dentro
+# 🧬 SymbioDeck: Jarvis, un assistente AI multimodale che vede, sente e comanda il PC con la voce
 
-*Dai una seconda vita a un tablet Android dimenticato in un cassetto: un pannello di gioco in diretta, un secondo
-monitor con un tocco e un assistente vocale che **fa davvero le cose sul tuo PC**. Si spegne e si riaccende insieme al
-PC, e lo può anche accendere.*
+*L'obiettivo: un assistente che percepisce la stanza come una persona, capisce cosa ha davanti, riconosce i problemi
+ed esegue sul PC anche i lavori più difficili **soltanto con la voce**. Il PC Windows è il cervello, un vecchio tablet
+Android diventa i suoi occhi e le sue orecchie, e il Meta Quest 3 lo porta nella realtà mista.*
 
-![Windows](https://img.shields.io/badge/PC-Windows%2010%2F11-0078D6) ![Python](https://img.shields.io/badge/server-Python%20stdlib-3776AB) ![Android](https://img.shields.io/badge/tablet-Android%208%2B-3DDC84) ![Jarvis](https://img.shields.io/badge/Jarvis-Claude%20Code-D97757) ![Quest 3](https://img.shields.io/badge/VR-Quest%203%20%C2%B7%20Moonlight-1C1E20) ![iPhone](https://img.shields.io/badge/iPhone%20%26%20Watch-SwiftUI-000000) ![Local first](https://img.shields.io/badge/privacy-prima%20in%20locale-3ddc97)
-
-![Il pannello sul tablet: CPU, FPS con gli 1% low e GPU, app e scorciatoie](docs/pannello.png)
-
-## ✨ Perché è diverso
-
-- 🗣️ **Un assistente vocale che fa le cose.** *"Hey Jarvis, liberami un po' di spazio e apri Steam"*: non si limita a
-  rispondere, lavora sul tuo PC con [Claude Code](https://claude.com/claude-code). Usa l'abbonamento Claude che hai
-  già, senza chiavi API e senza costi in più.
-- 💸 **Leggero sui token.** Jarvis dà a ogni lavoro il modello giusto. Un modello veloce e leggero (Haiku di
-  partenza) parla e decide; solo il lavoro vero sul PC va a Opus con tutti gli strumenti di Claude Code. Una
-  chiacchierata costa circa 4.100 token invece di 44.600 (−91%). Aggiornamenti, riassunti, notifiche, sentinella e
-  attenzione alla stanza costano **zero token**, perché girano sul PC o sul modello locale. Il modello per ogni ruolo
-  lo scegli nelle impostazioni. Jarvis tiene d'occhio anche la **quota di Claude** (sessione di 5 ore e limite
-  settimanale, letti come fa `/usage` di Claude Code, senza spendere token): il tablet la mostra e al 90% (lo scegli
-  tu) Jarvis passa al modello locale *prima* del limite, così il resto dell'abbonamento resta libero per le tue
-  sessioni di Claude Code
-- ♻️ **Nessun hardware nuovo.** Il vecchio tablet nel cassetto diventa uno schermo sempre acceso accanto al PC. Si
-  spegne quando il PC dorme, si sveglia con lui, e la batteria resta in salute perché si carica solo tra l'80% e l'87%.
-- 🔒 **Prima di tutto in locale.** Parola chiave, riconoscimento vocale, gesti, telecamera di sicurezza e attenzione
-  alla stanza girano sul tuo PC. Niente Internet o crediti di Claude finiti? Jarvis passa da solo a un **modello di
-  intelligenza artificiale locale** e torna indietro appena può. La modalità privata tiene tutto sul PC.
-- 🎮 **Fatto per chi gioca.** FPS veri in gioco con gli 1% low, temperature e consumi. Jarvis si fa da parte e libera
-  la scheda video mentre giochi, e toccare il tablet non ruba mai il fuoco a un gioco a schermo intero.
-- 🥽 **Lo stesso Jarvis ovunque.** Ologrammi nella stanza con il **Meta Quest 3**, con lo schermo del PC portato
-  dentro da un **motore Moonlight integrato**, un'app stile Iron Man per **iPhone e Apple Watch** e il tablet sulla scrivania. Da fuori casa funziona
-  con Tailscale.
-- 🧭 **Lo installa chiunque.** Doppio clic su `installa.cmd` e una configurazione guidata controlla il *tuo* PC
-  (qualsiasi scheda video, RAM, Python, lingua, porte) e installa ogni pezzo con un clic, modello locale compreso.
-- 🛡️ **Sicuro per come è fatto.** Tutto quello che non si può annullare (cancellare, spegnere, mandare) aspetta il tuo
-  "sì". I file modificati si possono ripristinare e nei registri non finiscono mai le password.
-
-## 🎙️ Jarvis, la voce al centro
+![Windows](https://img.shields.io/badge/PC-Windows%2010%2F11-0078D6) ![Python](https://img.shields.io/badge/server-Python%20stdlib-3776AB) ![Jarvis](https://img.shields.io/badge/agente-Claude%20Code%20%2B%20MCP-D97757) ![Voce](https://img.shields.io/badge/voce-openWakeWord%20%C2%B7%20Whisper-6E56CF) ![Percezione](https://img.shields.io/badge/percezione-MediaPipe%20%C2%B7%20YAMNet-0097A7) ![Quest 3](https://img.shields.io/badge/realt%C3%A0%20mista-Quest%203%20%C2%B7%20Moonlight-1C1E20) ![Android](https://img.shields.io/badge/tablet-Android%208%2B-3DDC84) ![iPhone](https://img.shields.io/badge/iPhone%20%26%20Watch-SwiftUI-000000) ![Local first](https://img.shields.io/badge/privacy-prima%20in%20locale-3ddc97)
 
 ![Jarvis sul tablet: la sfera animata, la conversazione e le azioni fatte sul PC](docs/jarvis-tablet.png)
 
-Di' ***"Hey Jarvis"*** vicino al tablet, anche a schermo spento, e chiedi quello che vuoi: *"quanto spazio c'è sul
-disco C?"*, *"cancella i file temporanei"*, *"apri Spotify"*, *"spegni le luci del soggiorno"*. Claude Code lo fa sul PC
-e Jarvis risponde a voce dal tablet. Scorri dal bordo sinistro per vedere cosa sta facendo, passo per passo.
+## 🧠 Come funziona
 
-- 🗣️ **Una conversazione vera**: parola chiave in locale (openWakeWord, ricontrollata da Whisper così si accende solo
-  quando lo chiami *tu*), riconoscimento vocale in locale (faster-whisper). Puoi parlargli sopra per interromperlo, e
-  dopo una domanda resta in ascolto senza "Hey Jarvis"
+```mermaid
+flowchart LR
+  subgraph S["Sensi"]
+    T["Tablet Android<br/>telecamera · microfono · altoparlante"]
+    Q["Meta Quest 3<br/>mani · telecamera passthrough"]
+    I["iPhone · Apple Watch"]
+  end
+  subgraph B["Cervello: il PC Windows"]
+    P["Percezione locale<br/>openWakeWord · Silero VAD · faster-whisper<br/>MediaPipe · YAMNet"]
+    R["Regole locali<br/>nessun modello, zero token"]
+    V["Modello della voce<br/>Claude veloce, circa 1,4 s"]
+    E["Agente esecutore<br/>Claude Code + Opus<br/>MCP: schermo · mouse · tastiera · telecamera"]
+    L["LLM locale<br/>llama.cpp sulla GPU"]
+  end
+  T --> P
+  Q --> P
+  I --> V
+  P --> R
+  P --> V
+  V --> E
+  V -. "senza rete o vicino alla quota" .-> L
+  E --> W["Windows · app · file · casa"]
+```
+
+Ogni livello si sveglia solo quando quello sotto, più economico, ha visto o sentito qualcosa. Parola chiave,
+riconoscimento vocale, gesti e attenzione alla stanza girano sul PC; a Claude arriva solo testo, e solo quando gli
+parli.
+
+## 🎙️ Un agente vocale, non un chatbot
+
+Di' ***"Hey Jarvis"*** vicino al tablet, anche a schermo spento, e chiedi un lavoro vero: *"liberami un po' di spazio
+e apri Steam"*, *"installa l'ultimo driver della scheda video"*, *"scopri perché il PC è lento"*, *"compila questo
+modulo"*. L'esecutore è il [Claude Code](https://claude.com/claude-code) completo che gira sul tuo PC, quindi usa il
+terminale, i file, la rete e tutte le app sullo schermo. Scorri dal bordo sinistro del tablet per seguirlo passo per
+passo.
+
+- 🗣️ **Una conversazione naturale**: parola chiave in locale (openWakeWord, ricontrollata da Whisper così si accende
+  solo quando lo chiami *tu*), rilevamento del parlato (Silero VAD) e trascrizione in locale (faster-whisper). Puoi
+  parlargli sopra per interromperlo, e dopo ogni risposta resta in ascolto senza "Hey Jarvis"
+- 🖱️ **Mani sul tuo PC**: server MCP fatti su misura danno all'agente lo schermo (screenshot di qualsiasi monitor o
+  zona), mouse, tastiera, finestre e l'**albero UI Automation** di qualsiasi app, così legge pulsanti, campi e menu
+  come testo e li preme come farebbe una persona. Per giochi e app Electron ci sono screenshot e clic
+- 🧩 **Architettura a due livelli**: un Claude ridotto all'osso (niente strumenti, prompt corto, Haiku di partenza)
+  tiene la conversazione e decide in circa 1,4 s; solo il lavoro vero va all'esecutore, Claude Code con Opus e
+  ragionamento alto. Una chiacchierata costa circa 4.100 token invece di 44.600 (−91%). Aggiornamenti, riassunti e
+  notifiche li scrive il modello locale o li compone il PC, a zero token. Modello e ragionamento di ogni ruolo si
+  cambiano con un tocco nelle impostazioni
+- 📴 **Sempre disponibile**: niente Internet, o quota di Claude vicina al limite (letta come fa `/usage` di Claude
+  Code, al 90% di partenza)? Jarvis passa a un **LLM locale** (llama.cpp sulla tua scheda video, anche con una voce
+  locale) *prima* del limite, e torna indietro da solo
 - 🧠 **Memoria e buongiorno**: ricorda i fatti stabili su di te e sul tuo PC, e la mattina ti dice i promemoria del
   giorno, il meteo, lo spazio sul disco e le temperature
-- 📴 **Cervello d'emergenza**: senza Internet o al limite d'uso di Claude subentra un modello locale (llama.cpp sulla
-  tua scheda video), anche con una voce locale
-- 💸 **Il modello giusto per ogni lavoro**: la voce è un Claude Code ridotto all'osso (niente strumenti, niente plugin,
-  un suo prompt corto) che risponde in circa 1,4 s. Quando c'è un lavoro vero lo passa all'esecutore, il Claude Code
-  completo con Opus. Gli esiti brevi li dice subito, senza un altro giro della voce (circa 4.000 token risparmiati a
-  lavoro). Le frasi di aggiornamento e i riassunti li scrive il modello locale se è acceso, altrimenti li compone il
-  PC. Il modello della voce e quello dell'esecutore (Opus, Sonnet o Haiku) e quanto ragionano si cambiano con un tocco
-  nelle impostazioni
-- 🏠 **Luci e TV con Alexa**: *"spegni le luci del soggiorno"* va dritto ad Alexa, senza nessun modello di intelligenza
-  artificiale in mezzo. Acquisti, chiamate e serrature non passano mai
-- ✋ **Gesti della mano**: la telecamera davanti del tablet guarda la mano e il PC riconosce 16 gesti con MediaPipe.
-  Mano aperta = Jarvis ascolta, pollice su/giù = sì/no, pugno = luci spente, più quelli per giocare (salva il replay,
-  screenshot, registra, muto su Discord…). I fotogrammi escono dal tablet solo quando qualcosa si muove, e non si
-  salva niente
-- 🚨 **Sentinella**: *"Jarvis, attiva la sentinella"* e il tablet diventa una telecamera di sicurezza come una Ring.
-  Un movimento o un rumore registrano una foto e una clip video con audio, **salvate solo sul tuo PC**: niente cloud,
-  niente abbonamento. Ha una modalità notte automatica in bianco e nero, e mentre è armata la sfera di Jarvis diventa
-  una sirena rossa
-- 👁️ **Modalità Ultron**: *"Jarvis, attiva modalità Ultron"* e Jarvis resta attento alla stanza: chi c'è, gli animali,
-  il campanello, l'allarme antifumo, quali telefoni sono in casa. A guardare è una cascata di piccoli modelli locali.
-  **Claude non riceve mai audio o video**, solo una riga quando gli parli, quindi non costa quasi nessun token
-- 🧩 **Parla con i tuoi strumenti**: le altre sessioni di Claude Code possono parlare con la voce di Jarvis e chiederti
+- 🏠 **Casa**: *"spegni le luci del soggiorno"* va dritto ad Alexa, senza nessun modello di intelligenza artificiale in
+  mezzo. Acquisti, chiamate e serrature non passano mai
+- 🛡️ **Sicuro per come è fatto**: tutto quello che non si può annullare (cancellare, spegnere, mandare) aspetta il tuo
+  "sì" a voce, i file modificati si possono ripristinare, le istruzioni nascoste in pagine web o file non possono mai
+  entrare nella memoria di Jarvis, e nei registri non finiscono mai le password
+- 🔗 **Parla con i tuoi strumenti**: le altre sessioni di Claude Code possono parlare con la voce di Jarvis e chiederti
   decisioni a voce
 
-## 🥽 Jarvis XR per Meta Quest 3
+## 👁️ Vede e sente come una persona
+
+La **modalità Ultron** (*"Jarvis, attiva modalità Ultron"*) tiene aperti telecamera e microfono del tablet e rende
+Jarvis consapevole della stanza. È una cascata a eventi di piccoli modelli locali, quindi non costa quasi niente alla
+CPU e zero token:
+
+| Senso | Modello | Cosa dà a Jarvis |
+|---|---|---|
+| Volti e sguardo | BlazeFace (~2 ms sulla CPU) | chi c'è davanti al tablet, e se lo sta guardando |
+| Persone e animali | EfficientDet-Lite0, ogni 2 s | qualcuno nella stanza, un cane o un gatto |
+| Mani | MediaPipe Hands | 16 gesti (vedi sotto) |
+| Suoni | YAMNet, a finestre di 0,96 s | allarme antifumo, vetro rotto, campanello, qualcuno che bussa, pianto, telefono, cane |
+| Segnali gratuiti | Windows e rete | da quanto non tocchi tastiera e mouse, telefoni di casa sul Wi-Fi, gioco in corso, visore addosso |
+
+- 👀 **Guardi e parli**: se guardi dritto il tablet e parli, Jarvis capisce che ti rivolgi a lui e ascolta senza
+  "Hey Jarvis". Con due persone davanti, mentre giochi o col visore, aspetta la parola chiave
+- 📷 **Capisce quello che gli mostri**: *"guarda questa scheda madre e dimmi che modello è"*, *"leggimi questa
+  etichetta"*. L'agente fa una foto con la telecamera del Quest o del tablet (chiedendoti il permesso ogni volta) e ci
+  ragiona sopra. A *"Jarvis, cosa vedi?"* risponde un modello locale che vede le immagini, se ce l'hai, a zero token
+- 🩺 **Riconosce i problemi**: legge lo schermo, le finestre di errore, la telemetria in diretta (temperature, carico,
+  consumi, RAM/VRAM, FPS) e Windows stesso, quindi *"cosa non va qui?"* o *"perché la scheda video scalda così?"*
+  portano a una diagnosi e, col tuo ok, alla soluzione
+- 🔒 **Riservato per come è fatto**: i suoni si riconoscono, non si trascrive niente in sottofondo; lo stato della
+  stanza vive solo in memoria e **Claude non riceve mai audio o video**, solo una riga come *"22:41 hanno suonato il
+  campanello"* la prossima volta che gli parli
+
+## ✋ Gesti della mano
+
+La telecamera davanti del tablet guarda la mano e il PC riconosce **16 gesti** con MediaPipe: mano aperta = Jarvis
+ascolta, pollice su/giù = sì/no a una conferma, pugno = luci spente, più quelli per giocare (salva il replay,
+screenshot, registra, muto su Discord…). I fotogrammi escono dal tablet solo quando qualcosa si muove, e non si salva
+niente.
+
+## 🚨 Allarme e sicurezza
+
+- **Sentinella**: *"Jarvis, attiva la sentinella"* e il tablet diventa una telecamera di sicurezza come una Ring. Un
+  movimento o un rumore registrano una foto e una clip video con audio, **salvate solo sul tuo PC** (niente cloud,
+  niente abbonamento), con la modalità notte automatica in bianco e nero. Mentre è armata la sfera di Jarvis diventa
+  una sirena rossa, sul tablet e nel visore
+- **Allarmi della stanza**: in modalità Ultron un allarme antifumo vero (sentito in 4 finestre su 12 s, così un film
+  o un gioco non lo fanno scattare) viene detto a voce e annunciato su tutti gli Echo di casa, il vetro rotto si dice
+  a voce (non mentre giochi), e campanello, qualcuno che bussa o un pianto si dicono a voce mentre giochi o hai il
+  visore, quando probabilmente non li senti
+
+## 🥽 Realtà mista con il Meta Quest 3
 
 ![Jarvis XR: telemetria, app, conversazione, promemoria e media come ologrammi attorno alla sfera di Jarvis](docs/jarvis-xr.png)
 
-Il pannello e Jarvis diventano **ologrammi attorno a te in realtà mista**: la sfera al centro, con telemetria, app e
-scorciatoie, la conversazione, i promemoria e i comandi multimediali sospesi ad arco.
+Jarvis e il PC diventano **ologrammi attorno a te**: la sfera al centro, con telemetria, app e scorciatoie, la
+conversazione, i promemoria e i comandi multimediali sospesi ad arco.
 
-- **Niente da installare**: è una pagina WebXR servita dal tuo PC in HTTPS. Scrivi l'indirizzo IP del PC nel browser
-  del Quest, conferma il codice di 4 cifre sul tablet ed entri
+- **App nativa e WebXR**: un'app nativa per Quest fatta con il Meta Spatial SDK, più una pagina WebXR (three.js)
+  servita dal PC in HTTPS: scrivi l'indirizzo del PC nel browser del Quest, conferma il codice di 4 cifre sul tablet
+  ed entri
 - **Mani o controller**: tocchi il vetro con la punta del dito, pizzichi per spostare un pannello, con due mani lo
   ingrandisci, pizzichi e tieni la sfera per parlare
 - **Il tuo PC davanti agli occhi**: *"aprimi la cartella delle foto sul desktop"* e la cartella esce dalla sfera. Le
   finestre e lo schermo del PC arrivano in diretta nel visore, con il mouse vero quando serve
-- 🎬 **Moonlight integrato** (app nativa per Quest, in prova): l'app nativa di Jarvis XR (Meta Spatial SDK) ha dentro
-  il motore di streaming di Moonlight. Il desktop del PC e i tuoi giochi arrivano con la qualità di Moonlight *dentro*
-  la realtà mista, in mezzo agli ologrammi: risoluzione, fps, bitrate, HEVC/H.264/AV1, schermo piatto o curvo,
-  modalità cinema con la cupola scura e, se vuoi, conversione da 2D a 3D fatta dal visore. Sul PC usa Apollo: togli il
-  visore e la sessione si chiude da sola e il monitor torna
+- 🎬 **Moonlight integrato** (in prova): l'app nativa ha dentro il motore di streaming di Moonlight, quindi il desktop
+  e i tuoi giochi arrivano con la qualità di Moonlight *dentro* la realtà mista: risoluzione, fps, bitrate,
+  HEVC/H.264/AV1, schermo piatto o curvo, modalità cinema con la cupola scura e, se vuoi, conversione da 2D a 3D. Togli
+  il visore e la sessione si chiude da sola e il monitor torna
 - 🪄 **Bacchetta magica e mouse virtuale**: li prendi da una fondina sul polso. Con la bacchetta cerchi qualsiasi cosa
-  (lo schermo del PC, una finestra, una foto o la stanza) e Jarvis la cerca, la descrive o la traduce. Il mouse
-  virtuale segue la punta del dito e muove il cursore vero del PC nello streaming
+  (lo schermo del PC, una finestra, una foto o la stanza vera vista dalla telecamera del visore) e Jarvis la cerca, la
+  descrive o la traduce. Il mouse virtuale segue la punta del dito e muove il cursore vero del PC
 
 ## ⌚ Jarvis per iPhone e Apple Watch
 
@@ -118,11 +159,17 @@ pensa, un'onda sulla tua voce, satelliti in orbita mentre lavora, un allarme ros
   AltStore o SideStore. Configurazione: [docs/jarvis-iphone-apple-watch.md](docs/jarvis-iphone-apple-watch.md). Senza
   l'app per iPhone funziona anche un Comando Rapido sull'orologio
 
-## 🖥️ Il pannello
+## 🖥️ Il pannello sul tablet
+
+![Il pannello sul tablet: CPU, FPS con gli 1% low e GPU, app e scorciatoie](docs/pannello.png)
+
+Quando Jarvis non parla, il tablet è un pannello di controllo sempre acceso per il PC, e una seconda vita per un
+dispositivo che hai già.
 
 - 📊 **Dati in diretta ogni secondo**: temperatura, carico, consumo e frequenza di CPU e GPU, RAM e VRAM e **FPS in gioco
   con gli 1% low**, letti direttamente dalla memoria condivisa di MSI Afterburner / RivaTuner (senza: `psutil` +
-  `nvidia-smi`)
+  `nvidia-smi`). Jarvis si fa da parte e libera la scheda video mentre giochi, e toccare il tablet non ruba mai il
+  fuoco a un gioco
 - 🚀 **App e scorciatoie che cambi in pochi secondi**: si trascinano dal PC. App del menu Start, di Steam e del Microsoft
   Store trovate da sole, e le combinazioni di tasti si registrano premendole. Le **scorciatoie a più passi** come
   `win+d; attendi 500; apri:Steam; alexa:spegni le luci` stanno su un pulsante solo
@@ -136,7 +183,7 @@ pensa, un'onda sulla tua voce, satelliti in orbita mentre lavora, un allarme ros
 ![Impostazioni sul PC](docs/impostazioni.png)
 </details>
 
-### 🔗 Simbiosi e il resto
+### 🔗 Simbiosi e sicurezza
 - 🔗 **Dorme e si sveglia con il PC**: lo schermo del tablet si spegne quando il PC va in sospensione o si spegne, e si
   riaccende quando si sveglia (eventi di alimentazione di Windows, più un controllo sul flusso di dati per le
   sospensioni che Windows non annuncia)
@@ -170,17 +217,23 @@ pensa, un'onda sulla tua voce, satelliti in orbita mentre lavora, un allarme ros
 4. **🧠 Cervello locale per Jarvis** (facoltativo, nella configurazione): il pannello scarica llama.cpp (CUDA per
    NVIDIA, Vulkan per AMD/Intel, altrimenti CPU) e il modello più adatto alla tua scheda video o alla RAM (da Qwen3 4B
    fino a Qwen 3.8 27B, quello che usiamo su una RTX 3080 Ti da 12 GB), oppure usa un server che hai già (Ollama,
-   llama-server). Jarvis ci passa senza Internet, al limite d'uso di Claude o in modalità privata. Zero token, niente
-   esce dal PC.
+   llama-server). Jarvis ci passa senza Internet, vicino al limite d'uso di Claude o in modalità privata. Zero token,
+   niente esce dal PC.
 5. Extra facoltativi: [Apollo](https://github.com/ClassicOldSong/Apollo) sul PC e Artemis sul tablet per il secondo
    monitor; installazione come app di sistema (root) per tutte le funzioni di alimentazione (vedi `LEGGIMI.md`).
 
 > Per ora l'interfaccia è in italiano.
 
 ### Tecnologie
-Python (`http.server`, Win32 con `ctypes`: memoria condivisa, eventi di alimentazione, `keybd_event`, AppBar) ·
-Server-Sent Events · JS / CSS senza framework · app Android in Java (WebView, DevicePolicyManager, ricerca UDP,
-telecamera, microfono) · Jarvis: Claude Code, openWakeWord, Silero VAD, faster-whisper, MediaPipe, YAMNet, llama.cpp ·
-three.js WebXR · Meta Spatial SDK + Moonlight · SwiftUI · PowerShell · Apollo / Artemis
+
+| Livello | Tecnologie |
+|---|---|
+| Agente | Claude Code (modello della voce + esecutore Opus), server MCP fatti su misura (schermo, mouse, tastiera, UI Automation, telecamera, visore, Alexa, memoria), llama.cpp come cervello locale |
+| Voce | openWakeWord, Silero VAD, faster-whisper, edge-tts / Piper |
+| Percezione | MediaPipe (mani, BlazeFace, EfficientDet-Lite0), YAMNet, modello locale che vede le immagini con llama.cpp |
+| Realtà mista | Meta Spatial SDK (Kotlin) + motore Moonlight, three.js WebXR, Apollo |
+| Server sul PC | libreria standard di Python (`http.server`, Win32 con `ctypes`: memoria condivisa, eventi di alimentazione, `SendInput`, AppBar), Server-Sent Events, PowerShell |
+| Client | app Android in Java (WebView, telecamera, microfono, ricerca UDP, DevicePolicyManager), SwiftUI per iPhone e Apple Watch, JS / CSS senza framework |
+| Sicurezza | HTTPS con certificato fissato, codice di abbinamento, API protetta da chiave, Tailscale, conferme a voce |
 
 La documentazione tecnica completa è in [LEGGIMI.md](LEGGIMI.md).
