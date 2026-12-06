@@ -41,6 +41,7 @@
       '<span class="j-chip" id="j-chip-pc">PC</span>' +
       '<span class="j-chip" id="j-chip-mic">MIC</span>' +
       '<span class="j-chip" id="j-chip-modo">CLAUDE CODE</span>' +
+      '<span class="j-chip" id="j-chip-quota" style="display:none"></span>' +
       '<span class="j-spazio"></span>' +
       '<button class="j-btn j-chiudi" id="j-chiudi" aria-label="Chiudi">✕</button>' +
     '</div>' +
@@ -138,6 +139,7 @@
       imp = s.impostazioni || {};
       sottofondo = !!s.sottofondo;
       emergenza = !!(s.emergenza && s.emergenza.attiva);
+      mostraQuota(s.quota);
       promemoria = s.promemoria || [];
       impostaStato(s.stato);
       impostaAllarme(s.allarme);
@@ -173,6 +175,7 @@
     if (d.conferma !== undefined) mostraConferma(d.conferma);
     if (d.impostazioni) { imp = d.impostazioni; disegnaImpostazioni(); }
     if (d.nuova) { $("j-chat").innerHTML = ""; corrente = null; }
+    if (d.quota) mostraQuota(d.quota);
     if (d.emergenza !== undefined && d.emergenza !== null) {
       emergenza = !!d.emergenza.attiva;
       messaggio("azione", emergenza ? "Modalità emergenza: " + d.emergenza.motivo + " (cervello locale)" : "Torno a Claude");
@@ -210,6 +213,26 @@
     if (c.textContent !== testo) { c.classList.remove("lampo"); void c.offsetWidth; setTimeout(function () { c.classList.add("lampo"); }, 0); }
     c.textContent = testo;
     c.className = "j-chip " + (ok === undefined ? "" : ok ? "ok" : "no") + " lampo";
+  }
+  // quota dell'abbonamento Claude (jarvis/quota.py): sessione di 5 ore e settimana. Verde lontano dalla soglia,
+  // rosso alla soglia (lì Jarvis passa al cervello locale), neutro in mezzo
+  function mostraQuota(q) {
+    var c = $("j-chip-quota");
+    if (!c) return;
+    var parti = [], massimo = 0;
+    ((q && q.attiva && q.limiti) || []).forEach(function (l) {
+      if (l.nome !== "sessione" && l.nome !== "settimana") return;
+      parti.push((l.nome === "sessione" ? "5H " : "SETT ") + Math.round(l.percento) + "%");
+      massimo = Math.max(massimo, l.percento);
+    });
+    if (!parti.length) { c.style.display = "none"; return; }
+    c.style.display = "";
+    var soglia = Number(imp.soglia_quota) || 100;
+    chip("j-chip-quota", "CLAUDE " + parti.join(" · "), massimo >= soglia ? false : massimo < soglia - 15 ? true : undefined);
+    c.title = (q.limiti || []).map(function (l) {
+      return (l.nome === "sessione" ? "Sessione" : l.nome === "settimana" ? "Settimana" : "Settimana " + (l.modello || "")) +
+        " " + Math.round(l.percento) + "%" + (l.quando ? ", si azzera " + l.quando : "");
+    }).join(" · ");
   }
   var ultimoTablet = null;
   function aggiornaChip(tablet) {
@@ -581,6 +604,10 @@
     gruppo(c, "Emergenza");
     c.appendChild(riga("Modalità emergenza", "senza Internet o fuori dai limiti di Claude usa il modello locale sulla GPU",
       scelte("emergenza", [["auto", "Automatica"], ["sempre", "Sempre"], ["mai", "Mai"]])));
+    c.appendChild(riga("Quota di Claude", "legge quanto resta della sessione di 5 ore e della settimana (0 token, " +
+      "mai in modalità privata) e la mostra qui sopra", interruttore("quota_claude")));
+    c.appendChild(riga("Passa al locale alla quota", "prima del limite: così l'abbonamento resta libero anche per te",
+      scelte("soglia_quota", [[80, "80%"], [90, "90%"], [95, "95%"], [0, "Mai"]])));
     c.appendChild(riga("Modalità gioco", "quando giochi lascia libera la scheda video e non accende il modello locale",
       interruttore("modalita_gioco")));
     c.appendChild(riga("Modello locale", "27B: più memoria per i compiti · MTP: il doppio più veloce, meno memoria",

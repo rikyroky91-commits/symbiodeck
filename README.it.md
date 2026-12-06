@@ -19,7 +19,10 @@ PC, e lo può anche accendere.*
   partenza) parla e decide; solo il lavoro vero sul PC va a Opus con tutti gli strumenti di Claude Code. Una
   chiacchierata costa circa 4.100 token invece di 44.600 (−91%). Aggiornamenti, riassunti, notifiche, sentinella e
   attenzione alla stanza costano **zero token**, perché girano sul PC o sul modello locale. Il modello per ogni ruolo
-  lo scegli nelle impostazioni.
+  lo scegli nelle impostazioni. Jarvis tiene d'occhio anche la **quota di Claude** (sessione di 5 ore e limite
+  settimanale, letti come fa `/usage` di Claude Code, senza spendere token): il tablet la mostra e al 90% (lo scegli
+  tu) Jarvis passa al modello locale *prima* del limite, così il resto dell'abbonamento resta libero per le tue
+  sessioni di Claude Code
 - ♻️ **Nessun hardware nuovo.** Il vecchio tablet nel cassetto diventa uno schermo sempre acceso accanto al PC. Si
   spegne quando il PC dorme, si sveglia con lui, e la batteria resta in salute perché si carica solo tra l'80% e l'87%.
 - 🔒 **Prima di tutto in locale.** Parola chiave, riconoscimento vocale, gesti, telecamera di sicurezza e attenzione

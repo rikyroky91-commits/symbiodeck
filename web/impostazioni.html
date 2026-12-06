@@ -202,6 +202,7 @@
   <section class="largo" id="jarvis-sezione">
     <h2>🎙️ Jarvis <small>comandi vocali: "Ehi Jarvis" vicino al tablet · tutte le impostazioni anche sul tablet (scorri dal bordo sinistro)</small></h2>
     <p class="nota" id="j-stato">…</p>
+    <p class="nota" id="j-quota" style="display:none"></p>
     <div class="barra">
       <span style="min-width:150px">Voce (chi risponde):</span>
       <button data-chiave="modello_voce" data-valore="opus">Opus</button><button data-chiave="modello_voce" data-valore="sonnet">Sonnet</button><button data-chiave="modello_voce" data-valore="haiku">Haiku</button>
@@ -214,6 +215,13 @@
       <button data-chiave="modello_compiti" data-valore="opus">Opus</button><button data-chiave="modello_compiti" data-valore="sonnet">Sonnet</button><button data-chiave="modello_compiti" data-valore="haiku">Haiku</button>
       <span>ragionamento</span>
       <button data-chiave="effort_compiti" data-valore="medium">medio</button><button data-chiave="effort_compiti" data-valore="high">alto</button><button data-chiave="effort_compiti" data-valore="xhigh">molto</button><button data-chiave="effort_compiti" data-valore="max">max</button>
+    </div>
+    <div class="barra">
+      <span style="min-width:150px">Quota di Claude:</span>
+      <span>passa al cervello locale al</span>
+      <button data-chiave="soglia_quota" data-valore="80">80%</button><button data-chiave="soglia_quota" data-valore="90">90%</button><button data-chiave="soglia_quota" data-valore="95">95%</button><button data-chiave="soglia_quota" data-valore="0">mai</button>
+      <span>lettura</span>
+      <button data-chiave="quota_claude" data-valore="true">sì</button><button data-chiave="quota_claude" data-valore="false">no</button>
     </div>
     <h2 style="margin-top:14px">App Jarvis per iPhone e Apple Watch <small>inserisci questi dati nell'app sull'iPhone (l'orologio li riceve da lì)</small></h2>
     <p class="nota" id="j-app-dati">…</p>
@@ -703,13 +711,44 @@
     $("j-stato").textContent = "Stato: " + s.stato + " · microfono " + i.microfono + " · casse " + i.casse +
       " · Claude Code " + (s.claude ? "trovato" : "NON trovato");
     Array.prototype.forEach.call(document.querySelectorAll("[data-chiave]"), function (b) {
-      b.className = i[b.getAttribute("data-chiave")] === b.getAttribute("data-valore") ? "primario" : "";
+      b.className = String(i[b.getAttribute("data-chiave")]) === b.getAttribute("data-valore") ? "primario" : "";
     });
+    quota(s.quota, i);
+  }
+  // quota dell'abbonamento Claude (jarvis/quota.py): a che punto sono sessione di 5 ore e settimana. Un pezzo per
+  // <span>, così web/lingue.js traduce ognuno ("si azzera {0}", "alle {0}"…)
+  function quota(q, i) {
+    var p = $("j-quota");
+    if (!q || !q.attiva) { p.style.display = "none"; return; }
+    p.innerHTML = "";
+    function pezzo(t, forte) {
+      if (p.childNodes.length) p.appendChild(document.createTextNode(" · "));
+      var e = document.createElement(forte ? "b" : "span");
+      e.textContent = t;
+      p.appendChild(e);
+    }
+    var limiti = q.limiti || [];
+    pezzo(limiti.length ? "Quota Claude" + (q.piano ? " " + q.piano : "") : "Quota Claude: nessuna lettura ancora", true);
+    limiti.forEach(function (l) {
+      var pc = Math.round(l.percento);
+      pezzo(l.nome === "sessione" ? "sessione di 5 ore: " + pc + "%" :
+        l.modello ? "settimana " + l.modello + ": " + pc + "%" : "settimana: " + pc + "%");
+      if (l.quando) pezzo("si azzera " + l.quando);
+    });
+    if (limiti.length && q.eta !== null && q.eta !== undefined)
+      pezzo(q.eta < 90 ? "letta adesso" : "letta " + Math.round(q.eta / 60) + " min fa");
+    if (q.errore) pezzo(q.errore);
+    if (Number(i.soglia_quota)) pezzo("al " + i.soglia_quota + "% Jarvis passa al cervello locale");
+    p.style.display = "";
   }
   function errore() { $("j-stato").textContent = "Jarvis non è in esecuzione (installa requirements-jarvis.txt e riavvia il pannello)."; }
   function cambia(d) { api("/jarvis/impostazioni", d).then(mostra, function (e) { $("j-stato").textContent = e.message; }); }
   Array.prototype.forEach.call(document.querySelectorAll("[data-chiave]"), function (b) {
-    b.onclick = function () { var d = {}; d[b.getAttribute("data-chiave")] = b.getAttribute("data-valore"); cambia(d); };
+    b.onclick = function () {
+      var d = {}, v = b.getAttribute("data-valore");
+      d[b.getAttribute("data-chiave")] = v === "true" ? true : v === "false" ? false : v;
+      cambia(d);
+    };
   });
   $("j-prova").onclick = function () { api("/jarvis/prova-voce", {}).catch(errore); };
   function conversazioni() {
@@ -732,6 +771,9 @@
     }, function () {});
   }
   api("/jarvis/stato").then(function (s) { mostra(s); conversazioni(); }, errore);
+  setInterval(function () {   // la quota cambia mentre la pagina è aperta: una ripassata al minuto
+    if (document.visibilityState === "visible") api("/jarvis/stato").then(mostra, function () {});
+  }, 60000);
   fetch("/api/pc/stato", { headers: { "X-Token": token } }).then(function (r) { return r.json(); }).then(function (d) {
     var a = d.app_jarvis || {};
     $("j-app-dati").textContent = "Indirizzo: " + (a.indirizzi || []).join(" oppure ") +
