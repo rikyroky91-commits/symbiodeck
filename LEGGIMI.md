@@ -1470,7 +1470,7 @@ anche per usare un modello locale come facciamo noi".
   - l'app del tablet **non cambia** (già oggi senza chiave nella risposta riprova). Prove: `tests/test_abbinamento.py`.
   Idea dall'abbinamento con codice di Homedroid (GPL-3.0), riscritta da zero. **Non provato** con il tablet vero in
   Wi-Fi: la prima volta guarda che la richiesta compaia e che dopo Consenti il pannello parta.
-- **Wi-Fi in HTTPS con certificato fissato (2026-12-06, idea da PhoneBox).** Fino a qui in Wi-Fi il tablet usava
+- **Wi-Fi in HTTPS con certificato fissato (2026-12-06, app 1.16.0, idea da PhoneBox).** Fino a qui in Wi-Fi il tablet usava
   `http://IP:47800/?t=CHIAVE` e la chiave arrivava nella risposta UDP: chi ascoltava la rete di casa la leggeva, e
   con quella chiave apre anche Jarvis (che lavora sul PC con Claude Code). Ora, con l'HTTPS attivo (pacchetto
   `cryptography`, lo stesso certificato del visore, `xr_https.py`):
@@ -1546,4 +1546,4 @@ anche per usare un modello locale come facciamo noi".
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
 push. Se cambia l'app del tablet: nuova versione in `costruisci.py`, APK generico (`--generico`) e release
-`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.12.2 (2026-11-25, la sentinella non spegne mai lo schermo); app iPhone/Watch: `jarvis-ios-N`.
+`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.16.0 (2026-12-06, Wi-Fi in HTTPS con certificato fissato, codice di abbinamento e Nuova chiave); app iPhone/Watch: `jarvis-ios-N`.
