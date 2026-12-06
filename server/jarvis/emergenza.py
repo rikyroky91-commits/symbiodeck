@@ -202,6 +202,8 @@ class Emergenza:
         self.offline = 0           # controlli di fila senza Internet
         self.server_nostro = False
         self.rimandata = False     # serviva, ma si gioca: si aspetta la fine della partita
+        self.per_quota = False     # attiva perché la quota di Claude è quasi finita (quota.py)
+        self.uscita_quota = False  # si esce perché la quota si è liberata (cambia la frase)
         self.blocco = threading.Lock()
 
     def errore_claude(self, testo):
@@ -230,6 +232,7 @@ class Emergenza:
     def valuta(self):
         scelta = self.j.imp.get("emergenza", "auto")
         privata = bool(self.j.imp.get("privata"))
+        per_quota = False
         if privata:
             voluta, motivo = True, "modalità privata"
         elif scelta == "sempre":
@@ -240,6 +243,8 @@ class Emergenza:
             voluta, motivo = True, "Internet non c'è"
         elif time.time() < self.limite_fino:
             voluta, motivo = True, "Claude è fuori dai limiti d'uso"
+        elif (piena := self.quota_piena()) is not None:
+            voluta, motivo, per_quota = True, self.j.quota.motivo(piena), True
         else:
             voluta, motivo = False, ""
         if voluta and getattr(self.j, "in_gioco", False) and (scelta != "sempre" or privata):
@@ -255,12 +260,26 @@ class Emergenza:
             self.rimandata = False
         with self.blocco:
             if voluta == self.attiva:
+                if voluta:   # stesso stato, motivo forse diverso (Internet tornato ma quota ancora piena)
+                    self.motivo, self.per_quota = motivo, per_quota
                 return
-            self.attiva, self.motivo = voluta, motivo
+            self.uscita_quota = self.per_quota and not voluta
+            self.attiva, self.motivo, self.per_quota = voluta, motivo, per_quota
         if voluta:
             self._entra(motivo)
         else:
             self._esci()
+
+    def quota_piena(self):
+        """Il limite di Claude (sessione o settimana) oltre la soglia delle impostazioni, o None. Per uscire si scende
+        di 5 punti sotto la soglia, o si aspetta che il limite si azzeri: niente avanti e indietro a 89-90%."""
+        quota = getattr(self.j, "quota", None)
+        soglia = int(self.j.imp.get("soglia_quota") or 0)
+        if quota is None or soglia <= 0 or not self.j.imp.get("quota_claude", True):
+            return None
+        if self.attiva and self.per_quota:
+            soglia = max(1, soglia - 5)
+        return quota.oltre(soglia)
 
     def _entra(self, motivo):
         self.log("EMERGENZA:", motivo)
@@ -283,7 +302,9 @@ class Emergenza:
         self.j.cambia_cervello(locale=False)
         self.j.evento(emergenza={"attiva": False, "motivo": ""})
         if not self.rimandata and not self.j.imp.get("privata"):
-            self.j.di_subito("Ok, Claude è di nuovo raggiungibile: torno al cervello normale.")
+            self.j.di_subito("La quota di Claude è di nuovo libera: torno al cervello normale."
+                             if self.uscita_quota else
+                             "Ok, Claude è di nuovo raggiungibile: torno al cervello normale.")
         if self.server_nostro:
             self.ferma_server()
 

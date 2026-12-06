@@ -33,6 +33,7 @@ from .memoria import UTENTE, Memoria
 from .allena_parola import Registrazione
 from .permessi import Permessi
 from .promemoria import Promemoria, capisci as capisci_promemoria
+from .quota import QuotaClaude
 from .sicurezza import oscura
 from .trame import Frasi, Interruzione, risposta_conferma
 from .voce_claude import ALLUCINAZIONI, MODELLI_STT, VOCI, Sintesi, Trascrittore
@@ -86,6 +87,8 @@ PREDEFINITE = {
     "interrompibile": True,        # mentre parla continua ad ascoltare: se gli parli sopra si ferma
     "eco": True,                   # cancellazione dell'eco sul tablet (modalità "chiamata" di Android)
     "emergenza": "auto",           # auto (senza Internet o fuori dai limiti) | sempre | mai
+    "quota_claude": True,          # legge la quota dell'abbonamento (sessione di 5 ore e settimana), quota.py
+    "soglia_quota": 90,            # % di quota oltre cui Jarvis passa al cervello locale prima del limite (0 = mai)
     "modello_emergenza": "27b",    # 27b (32K di contesto) | 27b-mtp (più veloce, 16K)
     "modalita_gioco": True,        # quando giochi: scheda video libera, niente modello locale
     "consegna_app": True,          # ogni conversazione compare subito nell'app Claude (progetto pc-panel)
@@ -320,6 +323,10 @@ class Jarvis:
         self.foto_attese = {}      # id -> {"pronta": Event, "jpeg": bytes}: foto chieste a visore o tablet
         self.bacchetta = bacchetta.Bacchetta()   # quello che cerchi con la bacchetta magica nel visore
         self.emergenza = Emergenza(self, log)
+        # quota dell'abbonamento Claude: niente letture in modalità privata o con la lettura spenta
+        self.quota = QuotaClaude(DATI / "quota-claude.json", log,
+                                 permesso=lambda: bool(self.imp.get("quota_claude")) and self.online_permesso(),
+                                 cambiata=self._quota_cambiata)
         self.tts_locale = SintesiLocale(log)
         self.claude = None
         self.blocco_cervello = threading.Lock()
@@ -379,6 +386,7 @@ class Jarvis:
                 "claude": bool(trova_claude(self.imp.get("claude_exe", ""))),
                 "azione": self.ultima_azione, "sottofondo": self.claude.lavora_in_sottofondo(),
                 "emergenza": {"attiva": self.emergenza.attiva, "motivo": self.emergenza.motivo},
+                "quota": self.quota.stato(),
                 "privata": bool(self.imp.get("privata")), "promemoria": self.promemoria.elenco(),
                 "visore": self.visori > 0,
                 "gioco": self.in_gioco,
@@ -408,6 +416,8 @@ class Jarvis:
         self.imp["rinfresca_voce"] = max(0, min(240, int(self.imp["rinfresca_voce"])))
         self.imp["ultron_fronte"] = max(0.3, min(0.95, float(self.imp["ultron_fronte"])))
         self.imp["ultron_vuota_min"] = max(0, min(240, int(self.imp["ultron_vuota_min"])))
+        soglia = int(self.imp["soglia_quota"])
+        self.imp["soglia_quota"] = 0 if soglia <= 0 else max(50, min(100, soglia))
         if not all(isinstance(e, dict) and e.get("ip") for e in self.imp["ultron_telefoni"]):
             raise ValueError("ultron_telefoni: un elenco di {nome, ip, mac}")
         salva_impostazioni(self.imp)
@@ -417,6 +427,9 @@ class Jarvis:
             threading.Thread(target=self._prepara_stt, daemon=True).start()
         if "privata" in nuove:
             log("modalità privata:", self.imp["privata"])
+            threading.Thread(target=self.emergenza.valuta, daemon=True).start()
+        if "soglia_quota" in nuove or "quota_claude" in nuove:
+            self.evento(quota=self.quota.stato())
             threading.Thread(target=self.emergenza.valuta, daemon=True).start()
 
     def online_permesso(self):
@@ -1710,6 +1723,14 @@ class Jarvis:
     def ciclo_emergenza(self):
         self.emergenza.ciclo()
 
+    def ciclo_quota(self):
+        self.quota.ciclo()
+
+    def _quota_cambiata(self):
+        """Dopo ogni lettura della quota: il tablet la mostra, l'emergenza decide se passare al cervello locale."""
+        self.evento(quota=self.quota.stato())
+        threading.Thread(target=self.emergenza.valuta, daemon=True).start()
+
     def ciclo_gpu(self):
         """Ogni 5 secondi: modalità gioco (entra dopo 2 rilevamenti di fila, esce dopo un minuto senza gioco) e
         scheda video: Whisper la lascia al gioco o al modello locale (worker, emergenza)."""
@@ -2181,6 +2202,7 @@ class Jarvis:
         pc = stato_pannello()
         return {"stato": self.stato, "lavoro": self.claude.lavora_in_sottofondo(),
                 "emergenza": self.emergenza.attiva, "privata": bool(self.imp.get("privata")),
+                "quota": self.quota.stato(),
                 "gioco": self.in_gioco, "azione": self.ultima_azione,
                 "allarme": getattr(self, "allarme", None) or {"attiva": False, "armata": False},
                 "ultron": bool(getattr(self, "ultron_attiva", False)),
@@ -2202,7 +2224,7 @@ class Jarvis:
     def avvia(self):
         self._applica()
         for nome in ("ciclo_ascolto", "ciclo_richieste", "ciclo_voce", "ciclo_aggiornamenti", "ciclo_consegna",
-                     "ciclo_gpu", "ciclo_emergenza", "ciclo_temperature", "ciclo_ultron"):
+                     "ciclo_gpu", "ciclo_emergenza", "ciclo_quota", "ciclo_temperature", "ciclo_ultron"):
             threading.Thread(target=self._protetto, args=(getattr(self, nome),), daemon=True, name=nome).start()
         threading.Thread(target=self._protetto, args=(self.promemoria.ciclo,), daemon=True, name="promemoria").start()
         threading.Thread(target=self.prepara_frasi, daemon=True, name="frasi-pronte").start()

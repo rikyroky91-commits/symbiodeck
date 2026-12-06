@@ -1518,6 +1518,30 @@ anche per usare un modello locale come facciamo noi".
   nuova nell'HTML va tradotta nello stesso cambiamento, in tutte e sei le lingue. Le frasi scritte dal JavaScript
   non sono controllate. Idea dai controlli delle traduzioni di Homedroid.
 
+## Quota di Claude e passaggio anticipato al cervello locale (2026-12-06, idea da PhoneBox)
+- `server/jarvis/quota.py` legge la quota dell'abbonamento come `/usage` di Claude Code: `GET
+  https://api.anthropic.com/api/oauth/usage` (intestazione `anthropic-beta: oauth-2025-04-20`) con il token che Claude
+  Code ha salvato in `%USERPROFILE%\.claude\.credentials.json` (o in `CLAUDE_CONFIG_DIR`). Non consuma token del
+  modello e non manda nient'altro. Il token si legge soltanto: scaduto o rifiutato (401) non si manda, si aspetta che
+  Claude Code lo rinnovi (il file cambia). L'endpoint non è documentato: se la risposta non si capisce resta l'ultima
+  lettura e il passaggio di sempre sull'errore di Claude (`emergenza.LIMITE`).
+- Una lettura ogni 3 minuti, poi 2, 4, 8 fino a 15 minuti dopo gli errori, e tutto il `Retry-After` di un 429. Il
+  momento della lettura dopo e l'ultima lettura stanno in `jarvis-dati/quota-claude.json`: un riavvio non anticipa.
+  Due formati di risposta: `limits` (`session`, `weekly_all`, `weekly_scoped` con `percent`) e quello vecchio
+  (`five_hour`, `seven_day` con `utilization`). Mai letture in modalità privata o con `quota_claude` spento.
+- `emergenza.py`: con `emergenza` su auto, se la sessione di 5 ore o il limite settimanale arrivano a `soglia_quota`
+  (90% di partenza; 80, 95 o "mai" nelle impostazioni) Jarvis passa al cervello locale e lo dice ("La sessione di 5
+  ore di Claude è al 91%, si azzera alle 18:40: passo al cervello locale…"). Torna a Claude quando la quota scende 5
+  punti sotto la soglia o si azzera. Il limite settimanale del solo Opus non conta (Jarvis può usare Sonnet e Haiku).
+  Mentre giochi si rimanda, come le altre emergenze. Una lettura più vecchia di 20 minuti non decide nulla.
+- Si vede: sul tablet, nel pannello di Jarvis, un chip `CLAUDE 5H 42% · SETT 61%` (verde lontano dalla soglia, rosso
+  alla soglia; il dettaglio col dito sopra), con interruttore e soglia nel gruppo Emergenza; nelle impostazioni sul
+  PC, sotto lo stato di Jarvis, la riga con percentuali, orari di azzeramento ed età della lettura, più i pulsanti
+  della soglia. La quota c'è anche in `/jarvis/stato` e `/jarvis/sistemi` (app iPhone).
+- Prove: `tests/test_jarvis_quota.py` (finto api.anthropic.com in locale: due formati, attese, 429, token scaduto o
+  rifiutato, privata, soglia, isteresi, partita in corso). **Non provato** col servizio vero: guarda in
+  `jarvis.log` la prima lettura ("quota Claude: …" compare solo se c'è un errore) e la riga nelle impostazioni.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

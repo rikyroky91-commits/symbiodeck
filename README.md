@@ -18,6 +18,9 @@ assistant that **actually does things on your PC**. It sleeps and wakes together
   decides; only real work on the PC goes to Opus with the full Claude Code toolset. A chat costs about 4,100 tokens
   instead of 44,600 (−91%). Progress updates, summaries, notifications, the sentinel and the room watch cost **zero
   tokens**, because they run on the PC or on the local model. You pick the model for each role in the settings.
+  Jarvis also watches your **Claude quota** (5-hour session and weekly limit, read like Claude Code's `/usage`, at no
+  token cost): the tablet shows it, and at 90% (your choice) Jarvis moves to the local model *before* hitting the
+  limit, so the rest of your subscription stays free for your own Claude Code sessions
 - ♻️ **Zero new hardware.** That old tablet in the drawer becomes an always-on companion screen. It turns off when the
   PC sleeps, wakes with it, and keeps its battery healthy by charging only between 80% and 87%.
 - 🔒 **Local first.** Wake word, speech recognition, gestures, security camera and room awareness all run on your PC.
