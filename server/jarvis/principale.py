@@ -78,7 +78,7 @@ PREDEFINITE = {
     "pausa_sospesa": 1.2,
     "telefono_parla": False,       # True: l'opzione "Parla anche dal tablet a casa" dell'app per iPhone vale
     # Muse di Meta (muse.py; serve la chiave in jarvis-dati/muse.json): riserva, lavori leggeri, seconda opinione
-    "muse": True,
+    "muse": False,                 # sospeso il 2026-12-08: la chiave di Meta si paga a parte (vedi LEGGIMI)
     "muse_riserva": True,          # quota o limiti di Claude: Muse invece del modello locale (se c'è Internet)
     "muse_leggeri": True,          # fatti da ricordare, lezioni, aggiornamenti, riassunti: Muse Ember invece di Haiku
     "muse_vista": True,            # "cosa vedi?" senza modello locale che vede: la foto va a Muse (mai in privata)

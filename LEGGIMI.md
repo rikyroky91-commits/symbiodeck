@@ -1588,6 +1588,11 @@ il tablet non deve parlare".
 ## Muse di Meta e Jarvis che impara dai suoi errori (2026-12-07, notte)
 Richiesta dell'utente: "integra tutti e tre i punti" (Muse come riserva, lavori leggeri, seconda opinione) e "fai sì
 che Jarvis si auto migliori ogni volta che interagisce e cresca dai suoi errori e dalle mie domande".
+- **Muse sospeso** (2026-12-08, l'utente: "l'API key di Meta comporta pagamenti aggiuntivi"): `"muse": false`
+  predefinito e in `jarvis.json`, quindi nessuna chiamata a Meta anche con una chiave. Il codice resta, si riaccende
+  dall'interruttore "Usa Muse". Le lezioni restano attive e usano Haiku. Idea dell'utente da valutare: usare le
+  funzioni dell'app Muse/Meta AI con il suo account invece dell'API a pagamento (non c'è un'API pubblica per gli
+  account personali).
 - **Muse** (`server/jarvis/muse.py`, Meta Model API, https://dev.meta.ai): compatibile con OpenAI
   (`POST https://api.meta.ai/v1/chat/completions`, `Authorization: Bearer`) e con il formato Anthropic. Chiave:
   impostazioni di Jarvis > **Muse di Meta** (campo nascosto; va in `server/jarvis-dati/muse.json`, fuori da git) o
