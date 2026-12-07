@@ -25,9 +25,9 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, bacchetta, casa_voce, llm_locale, memoria, tastiera, ultron, visore
+from . import annulla, audio, bacchetta, casa_voce, lezioni, llm_locale, memoria, muse, tastiera, ultron, visore
 from .cervello import Cervello
-from .emergenza import CervelloLocale, Emergenza, SintesiLocale
+from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale
 from .esecutore import trova_claude
 from .memoria import UTENTE, Memoria
 from .allena_parola import Registrazione
@@ -77,6 +77,15 @@ PREDEFINITE = {
     # stai pensando (2026-12-07: "mentre parlo smette di ascoltare e perde dei pezzi")
     "pausa_sospesa": 1.2,
     "telefono_parla": False,       # True: l'opzione "Parla anche dal tablet a casa" dell'app per iPhone vale
+    # Muse di Meta (muse.py; serve la chiave in jarvis-dati/muse.json): riserva, lavori leggeri, seconda opinione
+    "muse": True,
+    "muse_riserva": True,          # quota o limiti di Claude: Muse invece del modello locale (se c'è Internet)
+    "muse_leggeri": True,          # fatti da ricordare, lezioni, aggiornamenti, riassunti: Muse Ember invece di Haiku
+    "muse_vista": True,            # "cosa vedi?" senza modello locale che vede: la foto va a Muse (mai in privata)
+    "muse_modello": "muse-spark-1.3",
+    "muse_leggero": "muse-ember-1.0",
+    "muse_contributor": False,     # prezzi bassi in cambio del permesso a Meta di allenarsi sui testi (mai immagini)
+    "lezioni": True,               # Jarvis impara dai suoi errori e dalle tue domande (lezioni.py)
     # velocità a costo zero (nessun token in più, solo un po' di calcolo sul PC):
     "anticipa_trascrizione": True, # Whisper comincia a trascrivere al primo mezzo secondo di silenzio
     "pausa_rapida": 0.8,           # una domanda già completa ("…?") si chiude dopo questo silenzio invece di "pausa"
@@ -196,6 +205,10 @@ def log(*parti):
 _SOSPESE = {"e", "o", "ma", "che", "di", "a", "da", "in", "con", "su", "per", "tra", "fra", "il", "lo", "la", "i",
             "gli", "le", "un", "uno", "una", "del", "della", "dei", "al", "alla", "nel", "nella", "se", "quando",
             "perché", "poi", "anche", "come", "cioè", "tipo", "ehm", "allora", "quindi", "oppure", "mio", "mia"}
+
+
+_IMPARATO = re.compile(r"^(?:cosa|che cosa|che) (?:hai imparato|stai imparando|impari)\b.*"
+                       r"|^(?:dimmi|elenca|leggi) (?:le )?(?:cose che hai imparato|lezioni)\b.*")
 
 
 def frase_sospesa(testo):
@@ -325,6 +338,10 @@ class Jarvis:
         self.memoria = Memoria(DATI / "fatti.json", estrai=self._estrai, log=log,
                                attiva=lambda: bool(self.imp.get("memoria", True)))
         memoria.ATTUALE = self.memoria      # i prompt di voce, esecutore e cervello locale la includono
+        # lezioni dai suoi errori e dalle domande (lezioni.py): anche loro in fondo ai prompt
+        self.lezioni = lezioni.Lezioni(DATI / "lezioni.json", estrai=self._estrai, log=log,
+                                       attiva=lambda: bool(self.imp.get("lezioni", True)))
+        memoria.ALTRI_BLOCCHI[:] = [self.lezioni.blocco_prompt]
         self.permessi = Permessi(DATI / "permessi.json", log)
         self.promemoria = Promemoria(DATI / "promemoria.json", di=lambda t: self.di_quando_ci_sei(t), log=log,
                                      evento=lambda **d: self.evento(**d))
@@ -674,9 +691,33 @@ class Jarvis:
             jpeg = fotogramma_ultron()
             if jpeg:
                 descrizione = llm_locale.descrivi(jpeg)
+        elif self.imp.get("muse_vista", True) and muse.pronto(self.imp):
+            # nessun modello che vede sul PC (o si gioca): la foto a Muse Spark, solo perché l'hai chiesto
+            jpeg = fotogramma_ultron()
+            if jpeg:
+                descrizione = muse.guarda("Descrivi in due frasi brevi, in italiano, chi e cosa vedi in questa "
+                                          "stanza.", self.imp, [jpeg], max_token=150, attesa=30)
         resto = self.stanza.riassunto(telefoni=self.telefoni.frase(), gioco=self.in_gioco, vista=not descrizione)
         self.di(((descrizione + " ") if descrizione else "") + resto)
         self._torna_libero()
+
+    def seconda_opinione(self, domanda, schermo=False):
+        """Lo strumento seconda_opinione della voce: Muse Spark risponde a una domanda, guardando lo schermo se
+        serve. {"ok", "risposta"}."""
+        if not muse.pronto(self.imp):
+            return {"ok": False, "risposta": "Muse non è configurato: serve la chiave della Meta Model API "
+                                             "(impostazioni di Jarvis sul PC) e la modalità privata spenta."}
+        immagini = []
+        if schermo:
+            jpeg = muse.schermata()
+            if jpeg:
+                immagini.append(jpeg)
+        self.evento(azione="Chiedo a Muse di Meta" + (" guardando lo schermo" if immagini else ""))
+        r = muse.guarda(domanda, self.imp, immagini,
+                        sistema="Sei Muse, consultato da Jarvis (assistente vocale italiano) per una seconda "
+                                "opinione. Rispondi in italiano, breve e concreto, dicendo quanto sei sicuro.")
+        log("muse:", (domanda[:80] + (" [schermo]" if immagini else "")), "->", (r or muse.ULTIMO_ERRORE[0])[:120])
+        return {"ok": bool(r), "risposta": r or f"Muse non ha risposto: {muse.ULTIMO_ERRORE[0][:120]}"}
 
     def ambiente(self):
         """Lo strumento `ambiente` di Claude (visore_mcp.py): quello che Ultron sa adesso, in poche righe."""
@@ -747,6 +788,10 @@ class Jarvis:
         self.evento(azione="Alexa: " + comando[:80])
         ok, esito = casa_voce.manda_esito(comando, token_pannello()[0])
         dettaglio = casa_voce.racconta_casa(esito) if ok else f"Alexa non l'ha fatto: {esito}."
+        if not ok or (isinstance(esito, dict) and esito.get("non_cambiati")):
+            self.lezioni.segnale(f"comando di casa '{comando}' non riuscito del tutto: {dettaglio}")
+        if dire:     # comando capito da Jarvis senza Claude: il turno finisce qui (se no lo chiude la voce)
+            self.lezioni.dopo_il_turno(comando, dettaglio)
         if dire:
             self.di(dettaglio)
             self._torna_libero()
@@ -1031,6 +1076,7 @@ class Jarvis:
                     k = interruzione.eco
                 if scatta:
                     log("interrotto mentre parlava", f"(voce {rms:.3f}, eco {k:.3f})")
+                    self.lezioni.segnale("l'utente lo ha interrotto mentre parlava (risposta lunga o sbagliata?)")
                     self._interrompi_voce()
                     frase, parlato, silenzio, inizio_ascolto = list(sopra_voce), True, 0, ora
                     sopra_voce = []
@@ -1274,6 +1320,8 @@ class Jarvis:
                 else:
                     testo = dato
                 self.evento(utente=testo)
+                if tipo != "bacchetta":
+                    self.lezioni.domanda(testo)     # le domande e le correzioni insegnano qualcosa
                 if tipo != "bacchetta" and self._comando_locale(testo):
                     continue
                 if _BRIEFING.match(re.sub(r"^(?:ehi |hey )?jarvis\W*", "",
@@ -1294,6 +1342,7 @@ class Jarvis:
                 non_detta = self.stato in ("penso", "lavoro") and not (self.pronte.empty() and self.da_dire.empty())
                 if (self.claude.occupato or non_detta) and time.time() - self.inizio_turno < 10:
                     log("continua a parlare: riparto con la frase intera")
+                    self.lezioni.segnale("ha cominciato a rispondere mentre l'utente non aveva finito di parlare")
                     self.gen_voce += 1
                     self.uscita.taci()
                     self._svuota(self.da_dire)
@@ -1373,6 +1422,10 @@ class Jarvis:
             self.evento(dettatura=True)
             self.di("Detta pure: scrivo nella finestra davanti. Per finire di' fine dettatura.")
             self.imposta_stato("ascolto")
+            return True
+        if _IMPARATO.match(t):
+            self.di(self.lezioni.racconta())
+            self._torna_libero()
             return True
         if _ANNULLA.match(t):
             threading.Thread(target=self.annulla_modifiche, daemon=True).start()
@@ -1656,6 +1709,10 @@ class Jarvis:
             self.da_dire.put(errore if len(errore) < 200 else "Claude Code ha dato un errore.")
         # memoria: lo scambio va all'estrattore (in sottofondo). Se l'esecutore sta ancora lavorando si aspetta il
         # turno con l'esito, che contiene le cose vere
+        if errore:
+            self.lezioni.segnale(f"errore di Claude: {errore[:120]}")
+        if not self.claude.lavora_in_sottofondo():
+            self.lezioni.dopo_il_turno(self.richiesta, self.risposta or risultato or errore or "")
         if not errore and not self.claude.lavora_in_sottofondo():
             self.memoria.dopo_il_turno(self.richiesta, self.risposta or risultato or "")
         # il testo è già arrivato a pezzi (jarvis_pezzo): si manda solo la fine del turno
@@ -1705,7 +1762,10 @@ class Jarvis:
 
     def _frase_aggiornamento(self, nuove=()):
         nuove = list(nuove)
-        if llm_locale.attivo(attesa=0.5):    # il worker, se è già acceso: frase più naturale, zero token
+        worker = llm_locale.attivo(attesa=0.5)   # il worker, se è già acceso: frase più naturale, zero token
+        # se no Muse Ember (pochi centesimi al mese), se c'è la chiave
+        con_muse = not worker and self.imp.get("muse_leggeri", True) and muse.pronto(self.imp)
+        if worker or con_muse:
             lavoro = getattr(self.claude, "richiesta_lavoro", "") or self.richiesta
             minuti = (time.time() - self.inizio_turno) / 60
             sotto = self.claude.ultime_azioni_esecutore(self.inizio_turno)[-3:]
@@ -1716,7 +1776,10 @@ class Jarvis:
                        "in prima persona (\"sto...\"), massimo 14 parole, dando del tu all'utente, tono naturale, su "
                        "cosa stai facendo adesso. Non ripetere gli aggiornamenti già detti, non dire che hai quasi "
                        "finito, niente nomi di comandi o percorsi. Solo la frase.")
-            frase = llm_locale.frase(sistema, richiesta, max_token=50, attesa=4)
+            if worker:
+                frase = llm_locale.frase(sistema, richiesta, max_token=50, attesa=4)
+            else:
+                frase = muse.frase(sistema, richiesta, self.imp, max_token=50, attesa=5)
             if frase and 3 < len(frase) < 160:
                 return frase
         return frase_dall_azione(nuove[-1] if nuove else "", self.detti)
@@ -1741,10 +1804,12 @@ class Jarvis:
         """Per la memoria: il modello locale in emergenza (se acceso), altrimenti Haiku. Niente durante il gioco."""
         if self.in_gioco:
             return None
-        if self.emergenza.attiva:
+        if self.emergenza.attiva and not self.emergenza.muse:
             return llm_locale.frase(sistema, testo, max_token=400, attesa=60, una_riga=False) \
                 if llm_locale.attivo() else None
-        return self._haiku(sistema, testo, 40)
+        if self.imp.get("privata"):
+            return None
+        return self._leggero(sistema, testo, 40)
 
     def ricorda(self, fatto):
         return self.memoria.aggiungi(fatto, UTENTE)
@@ -1815,24 +1880,41 @@ class Jarvis:
                 time.sleep(60)
 
     def cambia_cervello(self, locale):
-        """Claude (voce leggera + esecutore) oppure il cervello locale della modalità emergenza."""
+        """Claude (voce leggera + esecutore), il cervello locale della modalità emergenza (locale=True) o Muse di
+        Meta come riserva (locale="muse")."""
         with self.blocco_cervello:
             vecchio = self.claude
             if vecchio is not None:
                 if getattr(vecchio, "locale", False) == locale:
                     return
                 vecchio.ferma()
-            classe = CervelloLocale if locale else Cervello
+            classe = CervelloMuse if locale == "muse" else CervelloLocale if locale else Cervello
             nuovo = classe(DATI, self.imp, PORTA, self.chiave_interna, CONFIG, log)
             nuovo.ascoltatori(self._claude_testo, self._claude_azione, self._claude_fine)
-            nuovo.contesto = lambda: " [l'utente indossa il visore Quest: per mostrare cartelle, foto, video e " \
-                                     "finestre usa gli strumenti visore_*]" if self.visori else ""
+            nuovo.contesto = self._contesto_richiesta
             if not locale:
                 nuovo.su_errore = self.emergenza.errore_claude
                 nuovo.di_esito = self._di_esito
             self.claude = nuovo
-        self.evento(cervello="locale" if locale else "claude")
+        self.evento(cervello="muse" if locale == "muse" else "locale" if locale else "claude")
         self._preavvia()
+
+    def _contesto_richiesta(self):
+        """Note brevi aggiunte a ogni richiesta: il visore e le lezioni imparate da quando la voce è partita (quelle
+        di prima sono già nel suo prompt)."""
+        nota = (" [l'utente indossa il visore Quest: per mostrare cartelle, foto, video e finestre usa gli strumenti "
+                "visore_*]") if self.visori else ""
+        nuove = self.lezioni.nuove_per_contesto() if self.imp.get("lezioni", True) else ""
+        return nota + (f" [lezioni appena imparate: {nuove}]" if nuove else "")
+
+    def _leggero(self, sistema, testo, attesa=40):
+        """Un lavoro leggero (fatti, lezioni, riassunti): Muse Ember se c'è la chiave, se no Haiku. None se non va."""
+        if self.imp.get("muse_leggeri", True) and muse.pronto(self.imp):
+            r = muse.frase(sistema, testo, self.imp, attesa=attesa)
+            if r:
+                return r
+            log("muse non ha risposto, uso Haiku:", muse.ULTIMO_ERRORE[0][:120])
+        return self._haiku(sistema, testo, attesa)
 
     def _preavvia(self, esecutore=True):
         """Voce ed esecutore avviati in sottofondo prima della domanda: nessun messaggio, quindi zero token."""
@@ -1856,12 +1938,17 @@ class Jarvis:
         self.da_dire.put(None)
         if not self.claude.lavora_in_sottofondo():
             self.memoria.dopo_il_turno(self.richiesta, esito)
+            self.lezioni.dopo_il_turno(self.richiesta, esito)
         return True
 
     def _riassumi_per_voce(self, testo):
         """Riassunto della conversazione per la voce che riparte: il modello locale se è già acceso (zero token),
         se no niente (Cervello usa gli ultimi scambi accorciati)."""
         if self.in_gioco or not llm_locale.attivo():
+            if self.imp.get("muse_leggeri", True) and muse.pronto(self.imp):
+                return muse.frase("Riassumi in italiano, in massimo 4 frasi brevi, di cosa parlavano l'utente e "
+                                  "Jarvis e cosa è rimasto in sospeso. Solo il riassunto.", testo, self.imp,
+                                  max_token=200, attesa=30)
             return None
         return llm_locale.frase("Riassumi in italiano, in massimo 4 frasi brevi, di cosa parlavano l'utente e "
                                 "Jarvis e cosa è rimasto in sospeso. Solo il riassunto.", testo, max_token=200,
@@ -1933,7 +2020,7 @@ class Jarvis:
     def _sintetizza(self, frase):
         """PCM della frase: edge-tts (online) o Piper (sul PC: emergenza, modalità privata, edge-tts giù). Le frasi
         brevi si tengono pronte (idea da DesktopJarvis): "Procedo." parte senza aspettare la sintesi."""
-        online = not self.emergenza.attiva and self.online_permesso()
+        online = (not self.emergenza.attiva or self.emergenza.muse) and self.online_permesso()
         chiave = (frase, self.imp.get("voce"), self.imp.get("velocita"), self.imp.get("tono"), online)
         if len(frase) <= 60 and chiave in self.voce_pronta:
             return self.voce_pronta[chiave]
@@ -2739,6 +2826,28 @@ class Gestore(BaseHTTPRequestHandler):
             if u.path == "/jarvis/interno/ricorda":
                 fiducia = j.ricorda(str(d.get("fatto", ""))[:400])
                 return self.manda(200, {"fiducia": fiducia})
+            if u.path == "/jarvis/interno/impara":       # strumento impara() della voce
+                return self.manda(200, {"fiducia": j.lezioni.aggiungi(str(d.get("lezione", ""))[:400],
+                                                                      str(d.get("tipo", "preferenza")),
+                                                                      lezioni.UTENTE)})
+            if u.path == "/jarvis/interno/dimentica-lezione":
+                return self.manda(200, {"tolta": j.lezioni.togli_id(int(d.get("numero", 0)))})
+            if u.path == "/jarvis/interno/muse":         # strumento seconda_opinione() della voce
+                return self.manda(200, j.seconda_opinione(str(d.get("domanda", ""))[:2000],
+                                                          bool(d.get("schermo"))))
+            if u.path == "/jarvis/lezioni":
+                if "togli" in d:
+                    j.lezioni.togli_id(int(d["togli"]))
+                if d.get("azzera"):
+                    j.lezioni.azzera()
+                return self.manda(200, {"attive": bool(j.imp.get("lezioni", True)), "lezioni": j.lezioni.elenco()})
+            if u.path == "/jarvis/muse":                 # dalle impostazioni: chiave e prova
+                if "chiave" in d:
+                    muse.salva_chiave(str(d.get("chiave") or "")[:300])
+                prova = muse.frase("Rispondi solo: ok", "Prova", j.imp, max_token=10, attesa=30) \
+                    if d.get("prova") and muse.chiave() else None
+                return self.manda(200, {"chiave": bool(muse.chiave()), "pronto": muse.pronto(j.imp),
+                                        "prova": prova, "errore": muse.ULTIMO_ERRORE[0] if d.get("prova") else ""})
             if u.path == "/jarvis/interno/dimentica":
                 return self.manda(200, {"tolto": j.memoria.togli_id(int(d.get("numero", 0)))})
             if u.path == "/jarvis/memoria":

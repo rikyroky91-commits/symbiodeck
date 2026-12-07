@@ -6,6 +6,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 from jarvis import emergenza  # noqa: E402
 
+emergenza.muse.chiave = lambda: ""   # queste prove sono del modello locale: Muse mai, anche se sul PC c'è la chiave
+
 
 class JarvisFinto:
     def __init__(self, scelta="auto"):

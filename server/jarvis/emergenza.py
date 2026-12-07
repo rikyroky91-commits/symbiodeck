@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import muse
 from .esecutore import QUI, Esecutore
 from .llm_locale import attivo, contesto, indirizzo, modello_locale, nome
 from .memoria import componi
@@ -188,6 +189,40 @@ class CervelloLocale:
         self._azione(descrizione)
 
 
+# ---------------------------------------------------------------- Muse di Meta come riserva (2026-12-07)
+
+class EsecutoreMuse(EsecutoreLocale):
+    """Lo stesso Claude Code del cervello locale, puntato a Muse Spark (api.meta.ai parla anche il formato
+    Anthropic). Internet sì, scheda video no: va anche mentre giochi."""
+
+    def _comando(self, exe):
+        cmd = super()._comando(exe)
+        cmd[cmd.index("--model") + 1] = muse.modello(self.imp)
+        return cmd
+
+    def _ambiente(self):
+        env = dict(os.environ, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1",
+                   CLAUDE_CODE_MAX_OUTPUT_TOKENS="8192",
+                   # contesto di 1M token, ma ogni token si paga: si riassume prima
+                   CLAUDE_CODE_AUTO_COMPACT_WINDOW="120000", **muse.ambiente_claude_code(self.imp))
+        env.pop("ANTHROPIC_API_KEY", None)   # con Meta la chiave va come Bearer (ANTHROPIC_AUTH_TOKEN)
+        return env
+
+    def _firma(self):
+        return ("muse", muse.modello(self.imp))
+
+
+class CervelloMuse(CervelloLocale):
+    def __init__(self, dati: Path, imp, porta, chiave_interna, file_config, log=print):
+        super().__init__(dati, imp, porta, chiave_interna, file_config, log)
+        self.esec = EsecutoreMuse(dati / "muse", imp, porta, chiave_interna, file_config)
+        self.esec.ascoltatori(lambda p: self._testo(p), self._e_azione, lambda r, e: self._fine(r, e))
+        self.locale = "muse"
+
+    def apri_nell_app(self, sessione=None):
+        raise ValueError("con Muse le conversazioni restano sul PC")
+
+
 # ---------------------------------------------------------------- sorveglianza
 
 class Emergenza:
@@ -204,6 +239,7 @@ class Emergenza:
         self.rimandata = False     # serviva, ma si gioca: si aspetta la fine della partita
         self.per_quota = False     # attiva perché la quota di Claude è quasi finita (quota.py)
         self.uscita_quota = False  # si esce perché la quota si è liberata (cambia la frase)
+        self.muse = False          # attiva con Muse di Meta invece del modello locale
         self.blocco = threading.Lock()
 
     def errore_claude(self, testo):
@@ -247,7 +283,10 @@ class Emergenza:
             voluta, motivo, per_quota = True, self.j.quota.motivo(piena), True
         else:
             voluta, motivo = False, ""
-        if voluta and getattr(self.j, "in_gioco", False) and (scelta != "sempre" or privata):
+        # con Internet e la chiave di Meta, per limiti e quota di Claude si passa a Muse invece che al modello locale
+        usa_muse = bool(voluta and not privata and scelta != "sempre" and self.offline < 2
+                        and self.j.imp.get("muse_riserva", True) and muse.pronto(self.j.imp))
+        if voluta and not usa_muse and getattr(self.j, "in_gioco", False) and (scelta != "sempre" or privata):
             # stai giocando: il modello locale (12 GB di scheda video) non si accende, e se c'è si spegne. In
             # modalità privata intanto Jarvis non risponde alle domande (principale._comando_locale): mai Claude
             if not self.rimandata:
@@ -259,13 +298,17 @@ class Emergenza:
         else:
             self.rimandata = False
         with self.blocco:
-            if voluta == self.attiva:
+            if voluta == self.attiva and (not voluta or usa_muse == self.muse):
                 if voluta:   # stesso stato, motivo forse diverso (Internet tornato ma quota ancora piena)
                     self.motivo, self.per_quota = motivo, per_quota
                 return
+            cambio = voluta and self.attiva          # da Muse al locale o viceversa (Internet andato o tornato)
+            self.muse = usa_muse
             self.uscita_quota = self.per_quota and not voluta
             self.attiva, self.motivo, self.per_quota = voluta, motivo, per_quota
         if voluta:
+            if cambio and not usa_muse:
+                self.log("da Muse al cervello locale:", motivo)
             self._entra(motivo)
         else:
             self._esci()
@@ -282,8 +325,14 @@ class Emergenza:
         return quota.oltre(soglia)
 
     def _entra(self, motivo):
-        self.log("EMERGENZA:", motivo)
-        self.j.evento(emergenza={"attiva": True, "motivo": motivo})
+        self.log("EMERGENZA:", motivo, "(Muse)" if self.muse else "(locale)")
+        self.j.evento(emergenza={"attiva": True, "motivo": motivo, "muse": self.muse})
+        if self.muse:
+            self.j.di_subito(f"{motivo.capitalize()}: passo a Muse di Meta finché Claude non torna libero.")
+            if self.server_nostro:
+                self.ferma_server()
+            self.j.cambia_cervello(locale="muse")
+            return
         if motivo == "modalità privata":
             self.j.di_subito("Accendo il cervello locale: un minuto e ci sono.")
         else:

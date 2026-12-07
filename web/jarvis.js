@@ -539,6 +539,45 @@
     });
   }
 
+  // Muse di Meta: la chiave non torna mai indietro, si vede solo se c'è
+  function disegnaMuse(d) {
+    var box = $("j-muse");
+    if (!box) return;
+    if (!d) return api("/jarvis/muse", {}).then(disegnaMuse, function () {});
+    box.innerHTML = "";
+    var chiave = document.createElement("input");
+    chiave.type = "password"; chiave.autocomplete = "off";
+    chiave.placeholder = d.chiave ? "chiave salvata · scrivine una nuova per cambiarla" : "chiave da dev.meta.ai → API keys";
+    chiave.onchange = function () {
+      api("/jarvis/muse", { chiave: chiave.value.trim(), prova: true }).then(disegnaMuse, function (e) { avviso(e.message); });
+    };
+    box.appendChild(riga("Chiave della Meta Model API", d.chiave ? (d.pronto ? "pronta" : "salvata, ma Muse è spento o sei in privata")
+      : "senza chiave Muse non si usa", chiave));
+    var esito = d.prova ? "risponde ✓" : d.errore ? "non risponde: " + d.errore : "";
+    box.appendChild(riga("Prova", esito, pulsante("▶ Prova Muse", function () {
+      api("/jarvis/muse", { prova: true }).then(disegnaMuse, function (e) { avviso(e.message); });
+    })));
+  }
+
+  function caricaLezioni(d) {
+    if (!d) return api("/jarvis/lezioni", {}).then(caricaLezioni, function () {});
+    var box = $("j-lezioni");
+    if (!box) return;
+    box.innerHTML = "";
+    var togli = function (corpo) { return function () { api("/jarvis/lezioni", corpo).then(caricaLezioni); }; };
+    if (!d.lezioni.length) box.appendChild(riga("Nessuna lezione per ora", "si riempie da sola: correggilo quando sbaglia",
+      document.createElement("span")));
+    d.lezioni.forEach(function (l) {
+      var nota = l.fiducia === "quarantena" ? "in quarantena, non usata (" + (l.motivo || "sospetta") + ")"
+        : (l.fiducia === "utente" ? "detta da te" : "imparata da Jarvis") + (l.volte > 1 ? " · confermata " + l.volte + " volte" : "");
+      var t = document.createElement("span"); t.textContent = "L" + l.id + " · " + l.testo;   // mai come HTML
+      var r = riga("", nota, pulsante("✕", togli({ togli: l.id })));
+      r.firstChild.insertBefore(t, r.firstChild.firstChild);
+      box.appendChild(r);
+    });
+    if (d.lezioni.length) box.appendChild(riga("Dimentica le lezioni", "", pulsante("Svuota", togli({ azzera: true }))));
+  }
+
   function disegnaImpostazioni() {
     var c = $("j-imp");
     if (!c || imp.attivo === undefined) return;
@@ -614,6 +653,29 @@
       interruttore("modalita_gioco")));
     c.appendChild(riga("Modello locale", "27B: più memoria per i compiti · MTP: il doppio più veloce, meno memoria",
       scelte("modello_emergenza", [["27b", "27B"], ["27b-mtp", "27B MTP"]])));
+    gruppo(c, "Muse di Meta");
+    var mu = document.createElement("div");
+    mu.id = "j-muse";
+    c.appendChild(mu);
+    disegnaMuse();
+    c.appendChild(riga("Usa Muse", "spento: Jarvis non manda niente a Meta (mai in modalità privata)", interruttore("muse")));
+    if (imp.muse) {
+      c.appendChild(riga("Riserva di Claude", "quota o limiti di Claude: passa a Muse Spark invece del modello locale " +
+        "(con Internet; va anche mentre giochi)", interruttore("muse_riserva")));
+      c.appendChild(riga("Lavori leggeri", "memoria, lezioni, aggiornamenti e riassunti con Muse Ember invece di Haiku",
+        interruttore("muse_leggeri")));
+      c.appendChild(riga("«Cosa vedi?» con Muse", "senza un modello locale che vede, la foto della stanza va a Muse",
+        interruttore("muse_vista")));
+      c.appendChild(riga("Modo contributor", "prezzi più bassi, ma Meta può allenarsi sui testi (mai sulle immagini)",
+        interruttore("muse_contributor")));
+    }
+    gruppo(c, "Imparare dagli errori");
+    c.appendChild(riga("Lezioni", "dopo un errore o una tua correzione Jarvis rilegge la conversazione e si segna " +
+      "cosa fare meglio · \"cosa hai imparato?\"", interruttore("lezioni")));
+    var lz = document.createElement("div");
+    lz.id = "j-lezioni";
+    c.appendChild(lz);
+    caricaLezioni();
     gruppo(c, "Privacy e sicurezza");
     c.appendChild(riga("Modalità privata", "tutto resta su questo PC: cervello locale, voce Piper, niente Claude " +
       "né Internet · anche a voce: \"modalità privata\" / \"esci dalla modalità privata\"", interruttore("privata")));

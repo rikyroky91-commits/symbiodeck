@@ -173,6 +173,7 @@ def _emergenza():
     inizio = sorgente.index("class Emergenza:")
     m = types.ModuleType("emergenza_finta")
     m.threading, m.time = threading, time
+    m.muse = types.SimpleNamespace(pronto=lambda imp: False)   # qui solo il cervello locale
     exec(sorgente[inizio:], m.__dict__)
     return m.Emergenza
 
@@ -182,7 +183,7 @@ def test_emergenza_per_quota():
     q, _, _ = _quota()
     q.letta = time.time()
     detti, cervelli = [], []
-    j = types.SimpleNamespace(imp={"emergenza": "auto", "soglia_quota": 90, "quota_claude": True}, quota=q,
+    j = types.SimpleNamespace(imp={"emergenza": "auto", "soglia_quota": 90, "quota_claude": True, "muse": False}, quota=q,
                               in_gioco=False, di_subito=detti.append, evento=lambda **k: None,
                               cambia_cervello=lambda locale: cervelli.append(locale))
     e = Emergenza(j, log=lambda *a: None)

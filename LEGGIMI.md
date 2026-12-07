@@ -1582,8 +1582,50 @@ il tablet non deve parlare".
   "Perimetro", che era già spento (di notte non si accendono luci per prova). **Non provato**: una luce che cambia
   davvero stato, l'ascolto nuovo con la voce vera, una richiesta dal telefono dopo il riavvio (il tablet si era
   scollegato da Jarvis alle 23:05, prima del riavvio).
-- **"Le API Meta di oggi pomeriggio"**: nel progetto, nei rami, su GitHub e nei registri non c'è traccia di un lavoro
-  su Meta (il PC era spento fino alle 19:10); da chiarire con l'utente (Meta Model API / Muse Spark?).
+- **"Le API Meta di oggi pomeriggio"**: nel progetto, nei rami, su GitHub e nei registri non c'era traccia di un
+  lavoro su Meta (il PC era spento fino alle 19:10). Era Muse: integrato nella sezione qui sotto.
+
+## Muse di Meta e Jarvis che impara dai suoi errori (2026-12-07, notte)
+Richiesta dell'utente: "integra tutti e tre i punti" (Muse come riserva, lavori leggeri, seconda opinione) e "fai sì
+che Jarvis si auto migliori ogni volta che interagisce e cresca dai suoi errori e dalle mie domande".
+- **Muse** (`server/jarvis/muse.py`, Meta Model API, https://dev.meta.ai): compatibile con OpenAI
+  (`POST https://api.meta.ai/v1/chat/completions`, `Authorization: Bearer`) e con il formato Anthropic. Chiave:
+  impostazioni di Jarvis > **Muse di Meta** (campo nascosto; va in `server/jarvis-dati/muse.json`, fuori da git) o
+  la variabile `MODEL_API_KEY`. Senza chiave, o in modalità privata, tutto resta come prima. Modelli in `jarvis.json`:
+  `muse_modello` (`muse-spark-1.3`) e `muse_leggero` (`muse-ember-1.0`, il più economico). `muse_contributor`
+  (spento): prezzi più bassi in cambio del permesso a Meta di allenarsi sui testi; le immagini vanno sempre al
+  modello Standard. Prezzi a fine 2026 (per milione di token): Spark 1,25 $ in entrata / 4,25 $ in uscita,
+  Ember 0,10 / 0,50.
+  1. **Riserva** (`muse_riserva`): quota di Claude oltre la soglia o Claude fuori dai limiti, con Internet → Muse
+     Spark invece del modello locale (`emergenza.EsecutoreMuse` / `CervelloMuse`: lo stesso Claude Code del cervello
+     locale con `ANTHROPIC_BASE_URL=https://api.meta.ai`, strumenti, guardia e schermo uguali). Non usa la scheda
+     video: va anche mentre giochi, senza aspettare la fine della partita. Voce edge-tts (Internet c'è). Senza
+     Internet si passa al modello locale come prima, e si torna a Muse quando torna; in modalità privata o con
+     "Emergenza: sempre" mai Muse.
+  2. **Lavori leggeri** (`muse_leggeri`): estrazione dei fatti della memoria, lezioni, riassunto per la voce che
+     riparte, frasi di aggiornamento quando il worker locale è spento → Muse Ember invece di Haiku (meno quota di
+     Claude). Se Muse non risponde, Haiku come prima.
+  3. **Seconda opinione**: strumento `seconda_opinione(domanda, guarda_schermo)` della voce (Muse Spark, con uno
+     screenshot dello schermo principale se serve; la voce dice che la risposta è di Muse). "Cosa vedi?" di Ultron
+     senza un modello locale che vede (o mentre giochi) manda la foto a Muse (`muse_vista`).
+- **Lezioni** (`server/jarvis/lezioni.py`, `server/jarvis-dati/lezioni.json`): la memoria ricorda chi è l'utente,
+  le lezioni come Jarvis deve comportarsi. Segnali raccolti senza modelli: correzioni dell'utente ("no", "non hai
+  capito", "ti ho detto", "non mi hai spento le luci"…), interruzioni mentre parla, risposta cominciata mentre
+  l'utente non aveva finito, comandi di casa non riusciti, errori di Claude. Con un segnale (e ogni 12 scambi, per
+  le domande frequenti) un modello leggero (Muse Ember, Haiku o il locale in emergenza; niente durante il gioco né
+  in privata) rilegge gli ultimi 6 scambi e le ultime 20 domande e scrive fino a 3 lezioni, rafforza quelle
+  confermate e toglie quelle smentite (non quelle dette dall'utente). Ogni lezione passa dallo scanner
+  (`sicurezza.py`): gli ordini pericolosi vanno in quarantena e non entrano mai nei prompt. Le 25 più confermate
+  entrano nei prompt di voce, esecutore e cervello locale (`memoria.ALTRI_BLOCCHI`), quelle nuove già dalla
+  richiesta dopo (`_contesto_richiesta`). La voce ha `impara(lezione)` e `dimentica_lezione(numero)` (persona.md,
+  "Imparare dagli errori"); "cosa hai imparato?" lo dice Jarvis da solo; nelle impostazioni: elenco con ✕ e
+  "Svuota" (`POST /jarvis/lezioni`).
+- Provato: `tests/test_jarvis_muse_lezioni.py` (Muse con un finto api.meta.ai: chiave, modelli, contributor mai
+  con le immagini, ripiego senza i campi del ragionamento, chiave sbagliata; riserva Muse/locale/Muse/Claude e mai
+  in privata; lezioni da una correzione, rafforzate, superate, quarantena, domande frequenti, rilette dal file);
+  suite intera come prima; Jarvis riavviato, `/jarvis/lezioni` e `/jarvis/muse` rispondono attraverso il pannello.
+  **Non provato**: l'API vera di Meta (manca la chiave), Claude Code puntato a Muse, una riflessione con il modello
+  vero.
 
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,

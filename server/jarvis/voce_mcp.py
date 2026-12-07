@@ -9,6 +9,9 @@ fa l'esecutore, un Claude Code completo in un processo a parte. Questi strumenti
   chiedi_ad_alexa, alexa_lista, alexa_info, alexa_annuncio, alexa_routine, alexa_musica - il resto di Alexa
                        (domande ad Alexa+, liste, sveglie, sensori, annunci, routine, musica; dal 2026-11-29)
   ricorda(fatto)     - salva un fatto nella memoria a lungo termine (memoria.py)
+  impara(lezione)    - segna una lezione dai suoi errori o dalle correzioni dell'utente (lezioni.py)
+  dimentica_lezione  - toglie una lezione per numero
+  seconda_opinione   - una domanda a Muse Spark di Meta, anche guardando lo schermo (muse.py)
   dimentica(numero)  - toglie dalla memoria il fatto con quel numero
   promemoria(...)    - un promemoria a un'ora precisa (quelli semplici li capisce Jarvis da solo, senza Claude)
 Lo avvia la voce (vedi cervello.py, --mcp-config):  python voce_mcp.py
@@ -165,6 +168,45 @@ def dimentica(numero: int) -> str:
     except OSError as e:
         return f"Memoria non disponibile: {e}"
     return f"Dimenticato: {tolto}" if tolto else f"Nessun fatto con il numero {numero}."
+
+
+@server.tool()
+def impara(lezione: str, tipo: str = "errore") -> str:
+    """Segna una lezione per fare meglio la prossima volta: quando l'utente ti corregge ("no, non così", "ti ho
+    detto…"), quando sbagli tu o quando ti spiega come vuole una cosa. Scrivila come osservazione concreta, massimo
+    30 parole, es. "Quando l'utente detta un messaggio fa lunghe pause: aspetta che dica 'fine'". tipo: errore,
+    preferenza o domanda. Non per i fatti sull'utente (per quelli c'è ricorda)."""
+    try:
+        fiducia = _jarvis("impara", {"lezione": lezione, "tipo": tipo}).get("fiducia")
+    except OSError as e:
+        return f"Lezioni non disponibili: {e}"
+    if fiducia == "quarantena":
+        return "Non l'ho salvata: sembra un ordine pericoloso (comandi, siti, conferme saltate)."
+    return "Lezione segnata: la seguirai da subito." if fiducia else "Troppo corta: non segnata."
+
+
+@server.tool()
+def dimentica_lezione(numero: int) -> str:
+    """Toglie la lezione con quel numero (L e il numero tra parentesi quadre in "Lezioni imparate") quando l'utente
+    dice che è sbagliata o non serve più."""
+    try:
+        tolta = _jarvis("dimentica-lezione", {"numero": numero}).get("tolta")
+    except OSError as e:
+        return f"Lezioni non disponibili: {e}"
+    return f"Tolta: {tolta}" if tolta else f"Nessuna lezione con il numero {numero}."
+
+
+@server.tool()
+def seconda_opinione(domanda: str, guarda_schermo: bool = False) -> str:
+    """Chiede una seconda opinione a Muse Spark di Meta, un altro modello: quando non sei sicuro, quando l'utente la
+    chiede ("chiedi anche a Muse", "senti Meta") o per controllare qualcosa sullo schermo del PC (guarda_schermo=True:
+    gli manda uno screenshot dello schermo principale). Scrivi la domanda completa, con il contesto che serve.
+    Riferisci la risposta dicendo che è di Muse. Costa poco ma non è gratis: non per ogni domanda."""
+    try:
+        d = _jarvis("muse", {"domanda": domanda, "schermo": guarda_schermo}, attesa=90)
+    except OSError as e:
+        return f"Muse non raggiungibile: {e}"
+    return d.get("risposta") or "Muse non ha risposto."
 
 
 @server.tool()

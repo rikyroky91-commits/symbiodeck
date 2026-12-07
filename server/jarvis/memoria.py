@@ -231,6 +231,7 @@ class Memoria:
 
 # ------------------------------------------------------------ prompt con la memoria
 ATTUALE = None   # la Memoria di Jarvis (la imposta principale.py); None = nessuna memoria
+ALTRI_BLOCCHI = []   # altre parti da mettere in fondo ai prompt (le lezioni di lezioni.py): funzioni -> testo
 
 
 def componi(base: Path, destinazione: Path):
@@ -238,6 +239,11 @@ def componi(base: Path, destinazione: Path):
     testo = Path(base).read_text(encoding="utf-8")
     if ATTUALE is not None and ATTUALE.attiva():
         testo += ATTUALE.blocco_prompt()
+    for blocco in ALTRI_BLOCCHI:
+        try:
+            testo += blocco() or ""
+        except Exception:   # noqa: BLE001  (un blocco rotto non deve impedire a Jarvis di partire)
+            pass
     destinazione = Path(destinazione)
     destinazione.parent.mkdir(parents=True, exist_ok=True)
     destinazione.write_text(testo, encoding="utf-8")
