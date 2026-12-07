@@ -107,6 +107,31 @@ def test_frasi_delle_conferme_per_il_telefono():
     assert "tocca Sì" in p.frase_conferma({"descrizione": "spegnere il PC: x", "alto": True})
 
 
+def test_dal_telefono_il_tablet_non_parla():
+    """2026-12-07: "quando scrivo dal telefono il tablet non deve parlare". Parla solo per il PC, il tablet e il
+    visore (gli indirizzi che hanno aperto altoparlante o microfono di Jarvis), anche se passano dal pannello."""
+    def richiesta(ip, inoltrato=None):
+        g = types.SimpleNamespace(client_address=(ip, 5000), headers={"X-Jarvis-Da": inoltrato} if inoltrato else {},
+                                  j=types.SimpleNamespace(di_casa={"192.168.1.192"}))
+        g.origine = lambda: p.Gestore.origine(g)
+        return p.Gestore.da_casa(g)
+    assert richiesta("192.168.1.192")                        # tablet diretto
+    assert richiesta("127.0.0.1")                            # PC (o tablet via USB)
+    assert richiesta("127.0.0.1", "192.168.1.192")           # tablet attraverso il pannello
+    assert not richiesta("192.168.1.50")                     # telefono
+    assert not richiesta("127.0.0.1", "192.168.1.50")        # telefono attraverso il pannello
+    assert not richiesta("192.168.1.50", "127.0.0.1")        # l'intestazione vale solo se arriva dal PC
+    assert not richiesta("127.0.0.1", "nonsense")
+
+
+def test_frase_sospesa():
+    assert p.frase_sospesa("Devo vedere se l'iPad e")
+    assert p.frase_sospesa("Il problema è che,") and p.frase_sospesa("allora...")
+    assert p.frase_sospesa("Non mi va in 4K perché")
+    assert not p.frase_sospesa("Spegni le luci del salone.") and not p.frase_sospesa("")
+    assert not p.frase_sospesa("Che ore sono?")
+
+
 if __name__ == "__main__":
     for nome, fn in list(globals().items()):
         if nome.startswith("test_"):

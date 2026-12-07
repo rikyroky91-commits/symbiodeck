@@ -1542,6 +1542,49 @@ anche per usare un modello locale come facciamo noi".
   rifiutato, privata, soglia, isteresi, partita in corso). **Non provato** col servizio vero: guarda in
   `jarvis.log` la prima lettura ("quota Claude: …" compare solo se c'è un errore) e la riga nelle impostazioni.
 
+## Jarvis: ascolto, luci di Alexa e telefono (2026-12-07)
+Richiesta dell'utente (dettata a Jarvis): "mentre parlo lui smette di ascoltare per cominciare ad elaborare e perde
+dei pezzi", "l'integrazione con Alexa non funziona al meglio, non mi ha spento le luci", "quando scrivo dal telefono
+il tablet non deve parlare".
+- **Luci comandate direttamente.** Nel registro: "spegni tutte le luci" -> Jarvis "Fatto." e le luci accese. Il comando
+  scritto all'Echo (`Alexa.TextCommand`) arriva senza errori ma con le luci di casa non fa niente (come le frasi delle
+  routine, 2026-11-30). Ora `Casa.esegui` prova, dopo le routine con lo stesso nome e prima del testo, il comando
+  diretto agli apparecchi, come fa l'app Alexa: GraphQL di alexa.amazon.it, `listEndpoints` (nomi, tipo, acceso/spento,
+  raggiungibile) e `setEndpointFeatures` (`power` turnOn/turnOff, `brightness` setBrightness), in `_Alexa.m_apparecchi`
+  e `m_imposta` (anche nel processo a parte del Python 3.12). Le luci dell'utente sono interruttori meross per zona
+  (Salone, Cucina, Isola, Pensili, Centrale, Ingresso, Perimetro), più Luci Led, TV Backlight e due prese "luce di
+  Natale". `piano_diretto` capisce "spegni tutte le luci" / "spegni le luci" (luci, interruttori e prese con
+  "luce/lamp/led" nel nome, solo quelle raggiungibili), "spegni le luci del salone", "accendi salone e cucina",
+  "soggiorno" = salone, "luce di natale" (= 1 e 2) / "luce di natale 2", "X al 40 per cento" (solo se ha la
+  luminosità). Nomi doppi (cinque "TV") e lavatrici, asciugatrici, aspirapolvere restano ad Alexa come testo.
+  Dopo il comando si aspettano 2 s e si **rilegge lo stato**: Jarvis dice cosa è cambiato davvero ("Spento: Salone.",
+  "Spente tutte: 7 luci.", "Non ha risposto: Isola."); se non cambia niente è un errore, non "Fatto". Con il testo
+  all'Echo dice "L'ho chiesto ad Alexa, ma da qui non vedo se l'ha fatto". Lo strumento `casa()` della voce riporta
+  lo stesso esito (persona.md). Elenco degli apparecchi tenuto 5 minuti.
+- **Tablet in Wi-Fi senza Alexa né sentinella.** Il server HTTPS (dal 2026-12-06 il tablet passa da lì) non riceveva
+  `sentinella`, `gesti` e `casa` dal server principale: `'ServerUnico' object has no attribute 'sentinella'` ogni
+  20 s nel registro, e i pulsanti di casa dal tablet in Wi-Fi fallivano. Ora `avvia_https_xr` li copia tutti.
+- **Ascolto più paziente.** `pausa` 1,4 -> 1,8 s (anche per chi l'aveva salvata: ritocco "2026-12-07"). Se la
+  trascrizione anticipata finisce a metà (ultima parola "e", "che", "perché", "quindi"… o una virgola, `frase_sospesa`)
+  si aspetta altri `pausa_sospesa` (1,2 s). Prima di mandare la frase si aspetta mezzo secondo per vedere se riprendi
+  a parlare (non per le domande già complete). La risposta non comincia mentre stai parlando (al massimo 8 s di
+  attesa) e, se riprendi a parlare entro 10 s, la risposta non ancora detta si butta e Claude riceve la frase intera
+  ("continua a parlare: riparto con la frase intera"), anche quando Claude aveva già finito di scriverla.
+- **Dal telefono il tablet tace.** `/jarvis/scrivi`, `/jarvis/tocca`, `/jarvis/risposta`… parlano solo se la
+  richiesta viene dal PC, dal tablet o dal visore (gli indirizzi che hanno aperto altoparlante o microfono di Jarvis,
+  `Gestore.da_casa`); il pannello inoltra l'indirizzo vero in `X-Jarvis-Da` (creduto solo se arriva dal PC stesso).
+  Da qualunque altro dispositivo la risposta si legge solo sul telefono. L'opzione "Parla anche dal tablet a casa"
+  dell'app per iPhone vale solo con `"telefono_parla": true` in `jarvis.json`.
+- Provato: `tests/test_casa.py` (comando diretto con apparecchi finti: tutte, per nome, con numero, nomi doppi,
+  apparecchio che non risponde), `tests/test_jarvis_remoto.py` (origine delle richieste, frase sospesa), suite intera
+  (falliscono solo `test_abbinamento_https`, stack overflow, e `test_jarvis_quota` vicino a mezzanotte, come prima).
+  **Dal vero**: lettura degli apparecchi e dello stato dall'account Amazon; un `turnOff` accettato da Amazon su
+  "Perimetro", che era già spento (di notte non si accendono luci per prova). **Non provato**: una luce che cambia
+  davvero stato, l'ascolto nuovo con la voce vera, una richiesta dal telefono dopo il riavvio (il tablet si era
+  scollegato da Jarvis alle 23:05, prima del riavvio).
+- **"Le API Meta di oggi pomeriggio"**: nel progetto, nei rami, su GitHub e nei registri non c'è traccia di un lavoro
+  su Meta (il PC era spento fino alle 19:10); da chiarire con l'utente (Meta Model API / Muse Spark?).
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

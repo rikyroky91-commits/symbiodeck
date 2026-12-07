@@ -61,6 +61,71 @@ def pulisci_comando(testo):
     return t
 
 
+VERIFICA_S = 2.0        # dopo un comando diretto, quanto si aspetta prima di rileggere lo stato
+# apparecchi che si comandano per nome; lavatrici, aspirapolvere e simili restano all'app Alexa
+TIPI_DIRETTI = {"LIGHT", "SWITCH", "SMARTPLUG", "FAN", "TV"}
+_LUCE = re.compile(r"\b(?:luc[ei]|lampad\w*|lamp|led|faretti|abat-?jour|lumin\w*)\b")
+_TUTTE = re.compile(r"\b(?:tutt[ei]|ovunque|in tutta (?:la )?casa|dappertutto)\b")
+_ALTRE_STANZE = {"soggiorno": "salone", "sala": "salone", "salotto": "salone", "entrata": "ingresso"}
+
+
+def _semplice(testo):
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(testo or "").lower().replace("’", "'"))
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^\w%' ]+", " ", t).split())
+
+
+def _e_luce(a):
+    return a["tipo"] in ("LIGHT", "SWITCH") or (a["tipo"] == "SMARTPLUG" and _LUCE.search(_semplice(a["nome"])))
+
+
+def piano_diretto(comando, apparecchi):
+    """(operazione, [apparecchi], valore) per un comando da fare direttamente, o None (allora va ad Alexa come
+    testo). operazione: accendi | spegni | luminosita. Esempi: "spegni tutte le luci" -> tutte le luci e gli
+    interruttori raggiungibili; "spegni le luci del salone e della cucina" -> Salone e Cucina; "luci led al 30%"."""
+    t = _semplice(comando)
+    verbo = re.match(r"^(accendi|accendere|riaccendi|spegni|spengi|spegnere|spegnimi|imposta|metti|regola|porta)\b", t)
+    op = None if not verbo else "accendi" if verbo[1].startswith(("acc", "riacc")) else \
+        "spegni" if verbo[1].startswith("spe") else None
+    percento = re.search(r"\b(?:al|a) (\d{1,3})\s*(?:%|per ?cento)", t)
+    if percento and (op is None or op == "accendi"):
+        op, valore = "luminosita", int(percento[1])
+    else:
+        valore = None
+    if op is None:
+        return None
+    resto = t[verbo.end():].strip() if verbo else t
+    for parola, stanza in _ALTRE_STANZE.items():
+        resto = re.sub(rf"\b{parola}\b", stanza, resto)
+    candidati = [a for a in apparecchi if a.get("tipo") in TIPI_DIRETTI and a.get("nome")
+                 and (op != "luminosita" or "setBrightness" in a.get("operazioni", ()))]
+    # per nome: "salone", "luci led", "luce di natale" (= 1 e 2); i nomi uguali (cinque "TV") restano ad Alexa
+    esatti, simili = [], []
+    for a in candidati:
+        nome = _semplice(a["nome"])
+        radice = re.sub(r"\s+\d+$", "", nome)
+        if re.search(rf"\b{re.escape(nome)}\b", resto):
+            esatti.append(a)
+        elif radice != nome and re.search(rf"\b{re.escape(radice)}\b", resto):
+            simili.append(a)
+    # "luce di natale 2" è solo quella; "luce di natale" sono la 1 e la 2
+    gia = {re.sub(r"\s+\d+$", "", _semplice(a["nome"])) for a in esatti}
+    per_nome = esatti + [a for a in simili if re.sub(r"\s+\d+$", "", _semplice(a["nome"])) not in gia]
+    if per_nome:
+        conta = {}
+        for a in candidati:
+            conta[_semplice(a["nome"])] = conta.get(_semplice(a["nome"]), 0) + 1
+        if any(conta[_semplice(a["nome"])] > 1 and not re.search(r"\d$", _semplice(a["nome"])) for a in per_nome):
+            return None
+        return op, per_nome, valore
+    # "spegni tutte le luci", "spegni le luci": tutte le luci raggiungibili (anche gli interruttori a muro)
+    if _LUCE.search(resto) and (_TUTTE.search(resto) or re.fullmatch(r"(?:le |la )?luc[ei]", resto)):
+        luci = [a for a in candidati if _e_luce(a) and a.get("raggiungibile") is not False]
+        return (op, luci, valore) if luci else None
+    return None
+
+
 def pulsanti_validi(elenco):
     """I pulsanti della finestra Casa (dalle impostazioni o dal tablet), controllati."""
     nuovi = []
@@ -350,6 +415,70 @@ class _Alexa:
         from aioamazondevices.structures import AmazonMediaControls
         await self._invia(self.api.send_media_command(echo, AmazonMediaControls[comando]))
 
+    # luci, interruttori e prese comandati direttamente (dal 2026-12-07): il comando scritto all'Echo arrivava ma le
+    # luci restavano accese ("spegni tutte le luci" -> "Fatto." e niente). Qui si parla con gli apparecchi come
+    # l'app Alexa (GraphQL di alexa.amazon.it: listEndpoints e setEndpointFeatures, le stesse della libreria).
+    async def _graphql(self, corpo):
+        from http import HTTPMethod
+        from yarl import URL
+        from aioamazondevices.const.http import REQUEST_AGENT
+        api = self.api
+        _, risposta = await api._http_wrapper.session_request(
+            method=HTTPMethod.POST, url=URL.joinpath(api._session_state_data.alexa_website_url, "nexus/v1/graphql"),
+            input_data=corpo, json_data=True, extended_headers={"User-Agent": REQUEST_AGENT["Amazon"]})
+        d = await risposta.json(content_type=None)
+        if isinstance(d, dict) and d.get("generatedArrayWrapper"):
+            d = d["generatedArrayWrapper"][0]
+        if d.get("errors") and not d.get("data"):
+            raise RuntimeError(f"Amazon: {d['errors'][0].get('message', 'errore')}"[:160])
+        return d.get("data") or {}
+
+    async def m_apparecchi(self, _echo):
+        """Gli apparecchi di casa che si accendono e spengono: [{id, nome, tipo, acceso, raggiungibile, luminosita,
+        operazioni}] (acceso/raggiungibile None = Amazon non lo sa)."""
+        dati = await self._graphql({"operationName": "apparecchi", "query": QUERY_APPARECCHI})
+        fuori = []
+        for e in ((dati.get("listEndpoints") or {}).get("endpoints") or []):
+            caratteristiche = {f.get("name"): f for f in (e.get("features") or [])}
+            if "power" not in caratteristiche:
+                continue
+            valori = {p.get("__typename"): p for f in caratteristiche.values() for p in (f.get("properties") or [])}
+            acceso = (valori.get("Power") or {}).get("powerStateValue")
+            raggiungibile = (valori.get("Reachability") or {}).get("reachabilityStatusValue")
+            fuori.append({
+                "id": e.get("id"),
+                "nome": str((((e.get("friendlyNameObject") or {}).get("value") or {}).get("text")) or "").strip(),
+                "tipo": str((((e.get("displayCategories") or {}).get("primary") or {}).get("value")) or ""),
+                "acceso": None if acceso is None else acceso == "ON",
+                "raggiungibile": None if raggiungibile is None else raggiungibile == "OK",
+                "luminosita": (valori.get("Brightness") or {}).get("brightnessStateValue"),
+                "operazioni": sorted({o.get("name") for f in caratteristiche.values()
+                                      for o in (f.get("operations") or []) if o.get("name")}),
+            })
+        return fuori
+
+    async def m_imposta(self, _echo, richieste):
+        """richieste: [{"id", "op": "accendi"|"spegni"|"luminosita", "valore"}] in una richiesta sola ad Amazon.
+        {"fatti": [id], "errori": {id: motivo}}."""
+        controlli = []
+        for r in richieste:
+            if r["op"] == "luminosita":
+                controlli.append({"endpointId": r["id"], "featureName": "brightness",
+                                  "featureOperationName": "setBrightness",
+                                  "payload": {"brightness": max(0, min(100, int(r["valore"])))}})
+            else:
+                controlli.append({"endpointId": r["id"], "featureName": "power",
+                                  "featureOperationName": "turnOn" if r["op"] == "accendi" else "turnOff"})
+        from aioamazondevices.const.queries import MUTATION_SET_ENDPOINT_FEATURES
+        dati = await self._graphql({"operationName": "setEndpointFeatures", "query": MUTATION_SET_ENDPOINT_FEATURES,
+                                    "variables": {"setEndpointFeaturesInput": {"featureControlRequests": controlli}}})
+        esito = dati.get("setEndpointFeatures") or {}
+        errori = {x.get("endpointId"): f"{x.get('code', '')} {x.get('message') or ''}".strip()
+                  for x in (esito.get("errors") or [])}
+        fatti = [x.get("endpointId") for x in (esito.get("featureControlResponses") or [])
+                 if x.get("endpointId") not in errori]
+        return {"fatti": fatti, "errori": errori}
+
     async def chiama(self, metodo, echo, args):
         if metodo not in METODI:
             raise ValueError(f"azione di Alexa sconosciuta: {metodo}")
@@ -362,7 +491,12 @@ class _Alexa:
 
 
 METODI = {"liste", "elementi", "aggiungi", "spunta", "programmi", "sensori", "storico", "annuncio",
-          "routine_elenco", "routine", "musica_stato", "media"}
+          "routine_elenco", "routine", "musica_stato", "media", "apparecchi", "imposta"}
+QUERY_APPARECCHI = """query apparecchi { listEndpoints(listEndpointsInput: {includeHouseholdDevices: true}) {
+  endpoints { id friendlyNameObject { value { text } } displayCategories { primary { value } }
+    features { name operations { name } properties { __typename
+      ... on Power { powerStateValue } ... on Brightness { brightnessStateValue }
+      ... on Reachability { reachabilityStatusValue } } } } } }"""
 
 
 def _libreria_qui():
@@ -723,6 +857,9 @@ class Casa:
         routine = self._routine_uguale(comando)
         if routine:
             return dict(self.routine(routine, da=da), comando=comando)
+        diretto = self._diretto(comando, da)
+        if diretto is not None:
+            return diretto
         with self._blocco:
             try:
                 dati = self._assicura()
@@ -748,6 +885,59 @@ class Casa:
             self.ultimo = {"comando": comando, "ora": time.time(), "ok": True}
         self.log(f"casa ({da}): '{comando}' su {echo[1]}")
         return {"ok": True, "comando": comando, "echo": echo[1]}
+
+    # ------------------------------------------------------------ apparecchi comandati direttamente (2026-12-07)
+    def apparecchi(self, aggiorna=False):
+        """Luci, interruttori e prese dell'account (riletti al massimo ogni 5 minuti, o con aggiorna)."""
+        cache = getattr(self, "_apparecchi", None)
+        if cache and not aggiorna and time.time() - cache[0] < 300:
+            return cache[1]
+        elenco = self._chiama("apparecchi") or []
+        self._apparecchi = (time.time(), elenco)
+        return elenco
+
+    def _diretto(self, comando, da):
+        """"spegni tutte le luci", "accendi salone e cucina", "luce del salone al 30%": gli apparecchi giusti si
+        comandano direttamente e poi si rilegge lo stato. None se la frase non è per loro (va ad Alexa come testo)."""
+        try:
+            elenco = self.apparecchi()
+        except ValueError as e:
+            self.log("casa: apparecchi non letti, mando il testo:", e)
+            return None
+        piano = piano_diretto(comando, elenco)
+        if piano is None:
+            return None
+        op, scelti, valore = piano
+        nomi = {a["id"]: a["nome"] for a in scelti}
+        esito = self._chiama("imposta", richieste=[{"id": a["id"], "op": op, "valore": valore} for a in scelti])
+        fatti = [i for i in esito.get("fatti") or [] if i in nomi]
+        errori = {nomi.get(i, i): m for i, m in (esito.get("errori") or {}).items()}
+        # lo stato vero dopo il comando: gli interruttori rispondono in 1-2 s
+        rimasti, ignoti = [], []
+        if op != "luminosita" and fatti:
+            time.sleep(VERIFICA_S)
+            try:
+                dopo = {a["id"]: a for a in self.apparecchi(aggiorna=True)}
+                voluto = op == "accendi"
+                for i in fatti:
+                    stato = (dopo.get(i) or {}).get("acceso")
+                    if stato is None:
+                        ignoti.append(nomi[i])
+                    elif stato != voluto:
+                        rimasti.append(nomi[i])
+            except ValueError as e:
+                self.log("casa: stato dopo il comando non letto:", e)
+                ignoti = [nomi[i] for i in fatti]
+        riusciti = [nomi[i] for i in fatti if nomi[i] not in rimasti]
+        self.ultimo = {"comando": comando, "ora": time.time(), "ok": bool(riusciti)}
+        self.log(f"casa ({da}): '{comando}' diretto -> {op} {', '.join(riusciti) or 'nessuno'}"
+                 + (f"; non cambiati: {', '.join(rimasti)}" if rimasti else "")
+                 + (f"; errori: {errori}" if errori else ""))
+        if not riusciti:
+            motivo = ", ".join(rimasti) or "; ".join(f"{n}: {m}" for n, m in errori.items()) or "nessuna risposta"
+            raise ValueError(f"Alexa non ha cambiato {motivo}")
+        return {"ok": True, "comando": comando, "diretto": True, "operazione": op, "fatti": riusciti,
+                "non_cambiati": rimasti + list(errori), "non_verificati": ignoti}
 
     # ------------------------------------------------------------ il resto di Alexa (dal 2026-11-29, per Jarvis)
     def _scegli_echo(self, nome, dati):

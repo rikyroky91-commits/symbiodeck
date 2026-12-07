@@ -72,7 +72,11 @@ PREDEFINITE = {
     # vuoto mentre si parlava d'altro erano tutte tra 0,40 e 0,51
     "parola_quasi_sicura": 0.75,
     "seguito": 10,                 # secondi in cui ascolta ancora dopo aver finito di rispondere
-    "pausa": 1.4,                  # secondi di silenzio che chiudono una frase (più lunga: puoi pensare)
+    "pausa": 1.8,                  # secondi di silenzio che chiudono una frase (più lunga: puoi pensare)
+    # frase lasciata a metà ("…e", "…perché", "…,"): si aspetta ancora questo, così non parte a elaborare mentre
+    # stai pensando (2026-12-07: "mentre parlo smette di ascoltare e perde dei pezzi")
+    "pausa_sospesa": 1.2,
+    "telefono_parla": False,       # True: l'opzione "Parla anche dal tablet a casa" dell'app per iPhone vale
     # velocità a costo zero (nessun token in più, solo un po' di calcolo sul PC):
     "anticipa_trascrizione": True, # Whisper comincia a trascrivere al primo mezzo secondo di silenzio
     "pausa_rapida": 0.8,           # una domanda già completa ("…?") si chiude dopo questo silenzio invece di "pausa"
@@ -194,6 +198,18 @@ _SOSPESE = {"e", "o", "ma", "che", "di", "a", "da", "in", "con", "su", "per", "t
             "perché", "poi", "anche", "come", "cioè", "tipo", "ehm", "allora", "quindi", "oppure", "mio", "mia"}
 
 
+def frase_sospesa(testo):
+    """True se la trascrizione finisce a metà ("Devo vedere se l'iPad e", "perché...", "allora,"): chi parla sta
+    pensando e continuerà, quindi la frase non si chiude con la pausa normale."""
+    t = (testo or "").strip()
+    if not t:
+        return False
+    if t.endswith((",", "...", "…", "-", ":")):
+        return True
+    parole = re.findall(r"[\wàèéìòù']+", t.lower())
+    return bool(parole) and parole[-1] in _SOSPESE
+
+
 def domanda_completa(testo):
     """True se la trascrizione è una domanda finita ("Che ore sono?"): allora basta una pausa breve per chiuderla.
     Un'esitazione dopo una domanda completa è rara; dopo "e", "di", "che" la frase continua quasi sempre."""
@@ -206,7 +222,8 @@ def domanda_completa(testo):
 
 # ritocchi da applicare una volta anche a un jarvis.json già salvato (che ha i valori di prima), in ordine
 RITOCCHI = [("2026-11-29", {"modello_voce": "haiku", "effort_compiti": "medium"}),
-            ("2026-11-29b", {"aggiornamenti_ogni": 20})]
+            ("2026-11-29b", {"aggiornamenti_ogni": 20}),
+            ("2026-12-07", {"pausa": 1.8})]
 
 
 def aggiorna_modelli(imp):
@@ -353,6 +370,7 @@ class Jarvis:
         self.in_gioco = False               # modalità gioco (ciclo_gpu)
         self.inizio_turno = 0.0             # quando è partita l'ultima richiesta a Claude
         self.solo_remoto = False            # richiesta da telefono/orologio: a casa non si parla
+        self.di_casa = set()                # indirizzi di tablet e visore (hanno aperto l'altoparlante o il microfono)
         self.utente_parla = False           # il microfono sta raccogliendo una frase (per unire le esitazioni)
         # modalità Ultron (jarvis/ultron.py): tutti i sensi accesi, stato in memoria, regole locali
         self.ultron_attiva = False
@@ -727,9 +745,10 @@ class Jarvis:
         """"Jarvis, spegni le luci del soggiorno": il comando va ad Alexa attraverso il pannello (server/casa.py)."""
         log("casa (locale):", comando)
         self.evento(azione="Alexa: " + comando[:80])
-        ok, dettaglio = casa_voce.manda(comando, token_pannello()[0])
+        ok, esito = casa_voce.manda_esito(comando, token_pannello()[0])
+        dettaglio = casa_voce.racconta_casa(esito) if ok else f"Alexa non l'ha fatto: {esito}."
         if dire:
-            self.di("Fatto." if ok else f"Alexa non l'ha fatto: {dettaglio}.")
+            self.di(dettaglio)
             self._torna_libero()
         return ok, dettaglio
 
@@ -1085,7 +1104,10 @@ class Jarvis:
             durata = len(frase) * audio.BLOCCO_IN / audio.FREQ_IN
             rapida = anticipo is not None and anticipo["fatto"].is_set() and silenzio >= round(
                 self.imp.get("pausa_rapida", 0.8) / 0.08) and domanda_completa(anticipo["testo"])
-            if rapida or silenzio >= round(self.imp["pausa"] / 0.08) or durata > 40:  # la frase è finita
+            pausa = self.imp["pausa"]
+            if anticipo is not None and anticipo["fatto"].is_set() and frase_sospesa(anticipo["testo"]):
+                pausa += self.imp.get("pausa_sospesa", 1.2)
+            if rapida or silenzio >= round(pausa / 0.08) or durata > 40:  # la frase è finita
                 if rapida:
                     log("frase chiusa prima: domanda completa", f"({silenzio * 0.08:.1f}s di silenzio)")
                 pcm = np.concatenate(frase)
@@ -1268,7 +1290,9 @@ class Jarvis:
                 # hai continuato a parlare dopo una pausa mentre la voce aveva appena cominciato a rispondere:
                 # quella risposta si butta e Claude riceve anche il pezzo nuovo (la richiesta di prima resta nella
                 # conversazione, interrotta). Se lavora da più tempo, il pezzo nuovo si accoda e basta.
-                if self.claude.occupato and time.time() - self.inizio_turno < 10:
+                # anche a risposta già scritta ma non ancora detta (aspettava che finissi di parlare)
+                non_detta = self.stato in ("penso", "lavoro") and not (self.pronte.empty() and self.da_dire.empty())
+                if (self.claude.occupato or non_detta) and time.time() - self.inizio_turno < 10:
                     log("continua a parlare: riparto con la frase intera")
                     self.gen_voce += 1
                     self.uscita.taci()
@@ -1276,7 +1300,8 @@ class Jarvis:
                     self._svuota(self.pronte)
                     self.uscita.riprendi()
                     self.scarta = True
-                    self.claude.interrompi()
+                    if self.claude.occupato:
+                        self.claude.interrompi()
                     limite = time.time() + 6
                     while self.claude.occupato and time.time() < limite:
                         time.sleep(0.1)
@@ -1574,11 +1599,15 @@ class Jarvis:
         """Esitazione a metà frase: se finita la trascrizione l'utente sta già parlando di nuovo, si aspetta il
         pezzo che sta dicendo e lo si unisce, così Claude riceve una richiesta sola (non mezza frase)."""
         fine = time.time() + attesa
+        # con la trascrizione anticipata il testo è pronto subito: mezzo secondo per vedere se riprendi a parlare
+        # (prima la richiesta partiva e il pezzo dopo la pausa arrivava a risposta già cominciata). Non per le
+        # domande già complete.
+        ripresa = time.time() + (0 if domanda_completa(testo) else 0.5)
         while time.time() < fine:
             try:
                 tipo, dato = self.richieste.get_nowait()
             except queue.Empty:
-                if not self.utente_parla:
+                if not self.utente_parla and time.time() >= ripresa:
                     return testo
                 time.sleep(0.1)
                 continue
@@ -1882,6 +1911,13 @@ class Jarvis:
             if self.solo_remoto:
                 log("detto (solo al telefono/orologio):", voce[0])
                 continue   # la risposta l'ha già letta il telefono o l'orologio
+            # stai ancora parlando (hai ripreso dopo una pausa): la risposta aspetta, così non ti parla sopra e il
+            # pezzo nuovo arriva a Claude intero (vedi "continua a parlare" in ciclo_richieste). Al massimo 8 s.
+            limite = time.time() + 8
+            while getattr(self, "utente_parla", False) and time.time() < limite and voce[2] == self.gen_voce:
+                time.sleep(0.05)
+            if voce[2] != self.gen_voce:
+                continue
             if self.stato in ("lavoro", "penso", "riposo", "seguito"):
                 self.imposta_stato("parlo")
             # una domanda in qualunque frase della risposta, non solo nell'ultima ("Come glielo mando? ... Se hai
@@ -2533,6 +2569,23 @@ class Gestore(BaseHTTPRequestHandler):
         return bool(token and pc and secrets.compare_digest(token, pc)
                     and ipaddress.ip_address(self.client_address[0]).is_loopback)
 
+    def origine(self):
+        """L'indirizzo di chi scrive: quello vero anche quando la richiesta passa dal pannello (X-Jarvis-Da, creduto
+        solo se arriva dal PC stesso)."""
+        ip = self.client_address[0]
+        inoltrato = self.headers.get("X-Jarvis-Da")
+        if inoltrato and ipaddress.ip_address(ip).is_loopback:
+            return inoltrato.strip()
+        return ip
+
+    def da_casa(self):
+        """True se la richiesta viene dal PC, dal tablet o dal visore (allora la risposta si dice a voce)."""
+        ip = self.origine()
+        try:
+            return ipaddress.ip_address(ip).is_loopback or ip in self.j.di_casa
+        except ValueError:
+            return False
+
     _chiave_tablet = None
     _chiave_vista = 0.0
 
@@ -2705,7 +2758,11 @@ class Gestore(BaseHTTPRequestHandler):
                 j.cambia(d)
                 return self.manda(200, j.istantanea())
             if u.path in ("/jarvis/scrivi", "/jarvis/tocca", "/jarvis/prova-voce", "/jarvis/risposta", "/jarvis/rapporto"):
-                j.solo_remoto = False
+                # scritto dal telefono (o da qualunque cosa che non sia il PC, il tablet o il visore): risposta solo
+                # scritta, il tablet non parla ("quando scrivo dal telefono il tablet non deve parlare", 2026-12-07)
+                j.solo_remoto = not self.da_casa()
+                if j.solo_remoto:
+                    log("richiesta scritta da", self.origine(), "- il tablet non parla")
             if u.path == "/jarvis/scrivi":
                 testo = str(d.get("testo", "")).strip()[:2000]
                 if not testo:
@@ -2717,7 +2774,9 @@ class Gestore(BaseHTTPRequestHandler):
                 if not testo:
                     raise ValueError("testo vuoto")
                 attesa = max(3, min(60, int(d.get("attesa", 30))))
-                return self.manda(200, j.chiedi_e_aspetta(testo, attesa, bool(d.get("parla_a_casa", False))))
+                # "Parla anche dal tablet a casa" dell'app per iPhone vale solo con "telefono_parla" in jarvis.json
+                parla = bool(d.get("parla_a_casa", False)) and bool(j.imp.get("telefono_parla", False))
+                return self.manda(200, j.chiedi_e_aspetta(testo, attesa, parla or self.da_casa()))
             if u.path == "/jarvis/interno/visore":
                 return self.manda(200, j.mostra_nel_visore(d))
             if u.path == "/jarvis/interno/guarda":
@@ -2862,6 +2921,7 @@ class Gestore(BaseHTTPRequestHandler):
         self.close_connection = True
         chi = "visore" if visore else "tablet"
         log(chi, "collegato (altoparlante):", self.client_address[0])
+        self.j.di_casa.add(self.client_address[0])
 
         def scrivi(dati):
             if not self.chiave_vale():
@@ -2966,6 +3026,7 @@ class Gestore(BaseHTTPRequestHandler):
         if not visore:
             self.j.tablet.aec = (q.get("aec") or ["0"])[0] == "1"
         chi = "del visore" if visore else "del tablet"
+        self.j.di_casa.add(self.client_address[0])
         log(f"microfono {chi} collegato:", self.client_address[0], "- cancellazione eco:",
             "sul Quest" if visore else "sì" if self.j.tablet.aec else "no")
         try:

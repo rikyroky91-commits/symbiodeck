@@ -68,14 +68,15 @@ def ferma_lavoro() -> str:
 def casa(comando: str) -> str:
     """Comanda luci, TV, tapparelle e gli altri dispositivi di casa collegati ad Alexa. `comando` è la frase che
     diresti ad Alexa, in italiano, con i nomi dei dispositivi come li chiama l'utente: "spegni le luci del
-    soggiorno", "accendi la tv della camera", "luce della cucina al 40 per cento". Una frase per chiamata. Alexa
-    risponde dal suo Echo: tu non senti la risposta e non conosci lo stato delle luci. Acquisti, chiamate,
+    soggiorno", "accendi la tv della camera", "luce della cucina al 40 per cento". Una frase per chiamata. Luci,
+    interruttori e prese si comandano direttamente e il risultato dice cosa è cambiato davvero (riferiscilo così
+    com'è, senza dire "fatto" se qualcosa non ha risposto); il resto passa all'Echo come testo. Acquisti, chiamate,
     messaggi e serrature non passano."""
     try:
         d = _jarvis("casa", {"comando": comando[:200]}, attesa=60)
     except OSError as e:
         return f"Casa non raggiungibile: {e}"
-    return "Fatto: Alexa ha ricevuto il comando." if d.get("ok") else f"Non fatto: {d.get('dettaglio', '')}"
+    return d.get("dettaglio") or ("Fatto." if d.get("ok") else "Non fatto.")
 
 
 def _alexa(azione, **args):

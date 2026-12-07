@@ -1483,6 +1483,7 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(413, {"errore": "richiesta troppo grande"})
         corpo = self.rfile.read(n) if n else None
         intestazioni = {k: self.headers[k] for k in ("X-Token", "Content-Type", "Range", "Accept") if self.headers.get(k)}
+        intestazioni["X-Jarvis-Da"] = self.client_address[0]   # chi scrive: il telefono non fa parlare il tablet
         try:
             c = http.client.HTTPConnection("127.0.0.1", PORTA_JARVIS, timeout=900)
             c.request(metodo, self.path, body=corpo, headers=intestazioni)
@@ -2718,8 +2719,10 @@ def avvia_https_xr(principale):
         if srv is None:
             raise OSError("porte 443 e 47443 occupate")
         srv.daemon_threads = True
-        for k in ("tablet", "cfg", "campionatore", "jarvis"):
-            setattr(srv, k, getattr(principale, k))
+        # tutto quello che il Gestore usa: dal 2026-12-06 il tablet in Wi-Fi passa da qui, e senza sentinella, gesti e
+        # casa le loro richieste fallivano ("'ServerUnico' object has no attribute 'sentinella'" ogni 20 s)
+        for k in ("tablet", "cfg", "campionatore", "jarvis", "sentinella", "gesti", "casa"):
+            setattr(srv, k, getattr(principale, k, None))
         srv.xr = True    # su questo server "/" è la pagina del visore
         xr_https.avvolgi(srv, ctx)
         XR.update(attivo=True, porta=srv.server_address[1], breve=srv.server_address[1] == 443,

@@ -581,6 +581,85 @@ def test_comando_uguale_a_una_routine_fa_partire_la_routine():
     assert c2.esegui("accendi tutte le luci")["echo"] and a2.comandi[-1][1] == "accendi tutte le luci"
 
 
+class AlexaConLuci(AlexaFinto):
+    """Interruttori e luci come quelli veri dell'utente (2026-12-07): spegnerli cambia lo stato, "Rotta" no."""
+    def __init__(self):
+        super().__init__()
+        self.stato = {"Salone": True, "Cucina": True, "Perimetro": False, "Luci Led": True, "Rotta": True,
+                      "luce di Natale 1": True, "luce di Natale 2": False}
+        self.tipi = {"Luci Led": "LIGHT", "luce di Natale 1": "SMARTPLUG", "luce di Natale 2": "SMARTPLUG"}
+        self.impostati = []
+
+    async def chiama(self, metodo, echo, args):
+        if metodo == "apparecchi":
+            fuori = [{"id": "id-" + n, "nome": n, "tipo": self.tipi.get(n, "SWITCH"), "acceso": a,
+                      "raggiungibile": True, "luminosita": None, "operazioni": ["turnOff", "turnOn"]}
+                     for n, a in self.stato.items()]
+            fuori += [{"id": f"tv{i}", "nome": "TV", "tipo": "TV", "acceso": None, "raggiungibile": None,
+                       "luminosita": None, "operazioni": ["turnOff", "turnOn"]} for i in range(2)]
+            fuori.append({"id": "lav", "nome": "Lavatrice", "tipo": "WASHER", "acceso": False, "raggiungibile": True,
+                          "luminosita": None, "operazioni": ["turnOff", "turnOn"]})
+            return fuori
+        if metodo == "imposta":
+            self.impostati.append(args["richieste"])
+            for r in args["richieste"]:
+                nome = r["id"][3:]
+                if nome != "Rotta":
+                    self.stato[nome] = r["op"] == "accendi"
+            return {"fatti": [r["id"] for r in args["richieste"]], "errori": {}}
+        return await super().chiama(metodo, echo, args)
+
+
+def test_luci_comandate_direttamente():
+    """2026-12-07: "spegni tutte le luci" mandato come testo all'Echo -> "Fatto." e le luci restavano accese. Ora
+    luci, interruttori e prese si comandano direttamente e si rilegge lo stato."""
+    casa.VERIFICA_S = 0
+    a = AlexaConLuci()
+    c = nuova(a)
+    c.accedi("a@b.it", "pw", "123456")
+    r = c.esegui("spegni le luci del salone", da="jarvis")
+    assert r["diretto"] and r["fatti"] == ["Salone"] and not a.comandi, r
+    assert a.stato["Salone"] is False and a.stato["Cucina"] is True
+    assert casa_voce.racconta_casa(r) == "Spento: Salone."
+    # tutte: interruttori, luci e prese "luce di..." (non la lavatrice, non le TV); "Rotta" non cambia e lo si dice
+    r = c.esegui("spegni tutte le luci", da="jarvis")
+    ids = {x["id"] for x in a.impostati[-1]}
+    assert "lav" not in ids and "tv0" not in ids and "id-luce di Natale 1" in ids, ids
+    assert r["non_cambiati"] == ["Rotta"] and "Cucina" in r["fatti"], r
+    assert "Non ha risposto: Rotta." in casa_voce.racconta_casa(r)
+    # per nome, con il numero: solo quella
+    c.esegui("accendi la luce di natale 2")
+    assert a.impostati[-1] == [{"id": "id-luce di Natale 2", "op": "accendi", "valore": None}]
+    # due apparecchi con lo stesso nome ("TV") o una frase che non è per loro: testo ad Alexa come prima
+    c.esegui("spegni la tv")
+    assert a.comandi[-1][1] == "spegni la tv"
+    # nessun apparecchio cambiato: errore, non "fatto"
+    try:
+        c.esegui("spegni rotta")
+        assert False, "doveva fallire"
+    except ValueError as e:
+        assert "Rotta" in str(e)
+
+
+def test_piano_diretto():
+    app = [{"id": n, "nome": n, "tipo": t, "raggiungibile": r, "operazioni": o} for n, t, r, o in [
+        ("Salone", "SWITCH", True, []), ("Cucina", "SWITCH", True, []), ("Lamp", "LIGHT", False, []),
+        ("TV Backlight 3 Lite", "LIGHT", True, ["setBrightness"]), ("NSP11", "SMARTPLUG", True, []),
+        ("Tivù saggiorno", "TV", None, [])]]
+
+    def p(f):
+        r = casa.piano_diretto(f, app)
+        return r and (r[0], [a["nome"] for a in r[1]], r[2])
+    assert p("spegni tutte le luci") == ("spegni", ["Salone", "Cucina", "TV Backlight 3 Lite"], None)
+    assert p("spegni le luci") == p("spegni tutte le luci")
+    assert p("accendi salone e cucina") == ("accendi", ["Salone", "Cucina"], None)
+    assert p("spegni le luci del soggiorno") == ("spegni", ["Salone"], None)
+    assert p("TV backlight 3 lite al 40 per cento") == ("luminosita", ["TV Backlight 3 Lite"], 40)
+    assert p("salone al 40%") is None            # l'interruttore non ha la luminosità
+    assert p("accendi la tivù saggiorno") == ("accendi", ["Tivù saggiorno"], None)
+    assert p("spegni le luci della camera") is None and p("alza il volume") is None
+
+
 if __name__ == "__main__":
     for nome, f in list(globals().items()):
         if nome.startswith("test_"):

@@ -57,13 +57,50 @@ def capisci(testo):
 
 def manda(comando, token, porta=47800, attesa=50):
     """POST /api/casa al pannello. (True, nome dell'Echo) oppure (False, motivo da dire)."""
+    ok, d = manda_esito(comando, token, porta, attesa)
+    return (True, d.get("echo", "")) if ok else (False, d)
+
+
+def _nomi(n):
+    if not n:
+        return "nessuno"
+    return n[0] if len(n) == 1 else ", ".join(n[:-1]) + " e " + n[-1]
+
+
+def racconta_casa(d):
+    """Cosa dire dopo un comando di casa, dall'esito del pannello. Con gli apparecchi comandati direttamente lo
+    stato si rilegge dopo il comando: si dice cosa è cambiato davvero (prima diceva "Fatto." anche se le luci
+    restavano accese, 2026-12-07)."""
+    if d.get("diretto"):
+        acceso = d.get("operazione") == "accendi"
+        fatti, rimasti, ignoti = d.get("fatti") or [], d.get("non_cambiati") or [], d.get("non_verificati") or []
+        verbo = {"accendi": "Acces", "spegni": "Spent"}.get(d.get("operazione"))
+        if verbo is None:
+            frase = f"Luminosità impostata: {_nomi(fatti)}."
+        elif len(fatti) > 3 and not rimasti:
+            frase = f"{verbo}e tutte: {len(fatti)} luci."
+        else:
+            frase = f"{verbo}{'i' if len(fatti) > 1 else 'o'}: {_nomi(fatti)}."
+        if rimasti:
+            frase += f" Non ha risposto: {_nomi(rimasti)}."
+        certi = [n for n in fatti if n not in ignoti]
+        if ignoti and not certi:
+            frase += " Alexa non mi dice lo stato, quindi non posso verificarlo."
+        return frase
+    if d.get("routine"):
+        return f"Fatto, ho avviato la routine {d['routine']}."
+    # comando scritto all'Echo: arriva, ma lo stato non torna indietro
+    return "L'ho chiesto ad Alexa, ma da qui non vedo se l'ha fatto."
+
+
+def manda_esito(comando, token, porta=47800, attesa=50):
+    """POST /api/casa al pannello. (True, esito del pannello) oppure (False, motivo da dire)."""
     r = urllib.request.Request(f"http://127.0.0.1:{porta}/api/casa", method="POST",
                                data=json.dumps({"comando": comando, "da": "jarvis"}).encode("utf-8"),
                                headers={"X-Token": token, "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(r, timeout=attesa) as risposta:
-            d = json.loads(risposta.read())
-            return True, d.get("echo", "")
+            return True, json.loads(risposta.read())
     except urllib.error.HTTPError as e:
         try:
             return False, json.loads(e.read()).get("errore") or f"errore {e.code}"
