@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 from jarvis import annulla, principale, tastiera  # noqa: E402
 from jarvis.guardia import copia_per_annullare  # noqa: E402
 from jarvis.principale import Jarvis  # noqa: E402
+from jarvis.diario import Diario  # noqa: E402
 from jarvis.promemoria import Promemoria  # noqa: E402
 
 # i test non scrivono nel registro vero di Jarvis (server/jarvis.log)
@@ -39,6 +40,7 @@ def _jarvis(**imp):
     j.imposta_stato = lambda s: setattr(j, "stato", s)
     j.claude = types.SimpleNamespace(occupato=False, lavora_in_sottofondo=lambda: False, locale=False)
     j.promemoria = Promemoria(_tmp() / "p.json", log=lambda *a: None)
+    j.diario = Diario(_tmp() / "d.json", log=lambda *a: None)
     j.cambia = lambda d: j.imp.update(d)
     j._torna_libero = lambda: None
     j.online_permesso = lambda: Jarvis.online_permesso(j)
@@ -142,6 +144,12 @@ def test_briefing_con_i_dati_del_pc():
     assert testo.startswith("[Briefing del mattino") and "chiamare il dentista" in testo
     assert "processore 55 °C" in testo and "calendario e posta" in testo
     assert "Meteo" not in testo                       # nessuna città nelle impostazioni
+    assert "Dal diario" not in testo                  # diario vuoto
+    j.diario.aggiungi("abbiamo installato il driver nuovo della scheda video", quando=time.time() - 86400)
+    with mock.patch.object(principale, "stato_pannello", return_value={}):
+        assert "Dal diario, ieri: abbiamo installato il driver nuovo" in Jarvis.briefing(j)
+        j.imp["diario"] = False
+        assert "Dal diario" not in Jarvis.briefing(j)
     assert principale._BRIEFING.match("buongiorno") and not principale._BRIEFING.match("buongiorno a tutti voi")
 
 

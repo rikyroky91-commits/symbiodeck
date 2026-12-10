@@ -24,6 +24,7 @@ from . import muse
 from .esecutore import QUI, Esecutore
 from .llm_locale import attivo, contesto, indirizzo, modello_locale, nome
 from .memoria import componi
+from .pronuncia import per_piper
 
 LIMITE = re.compile(r"usage limit|limit reached|rate.?limit|exceeded.*(quota|limit)|out of (extra )?usage|"
                     r"overloaded|credit balance|429|529", re.I)
@@ -61,7 +62,7 @@ class SintesiLocale:
             if self.voce is None:
                 from piper import PiperVoice
                 self.voce = PiperVoice.load(str(VOCE_PIPER))
-            campioni = [c.audio_int16_array for c in self.voce.synthesize(testo)]
+            campioni = [c.audio_int16_array for c in self.voce.synthesize(per_piper(testo))]
         if not campioni:
             return b""
         audio = np.concatenate(campioni).astype(np.float32)

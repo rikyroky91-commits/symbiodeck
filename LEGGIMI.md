@@ -1632,6 +1632,43 @@ che Jarvis si auto migliori ogni volta che interagisce e cresca dai suoi errori 
   **Non provato**: l'API vera di Meta (manca la chiave), Claude Code puntato a Muse, una riflessione con il modello
   vero.
 
+## Diario, identità, memoria da un'altra AI e pronuncia di Piper (2026-12-10, idee da rayban-claude)
+Richiesta dell'utente: analizzare https://github.com/martucc/rayban-claude (Claude negli occhiali Ray-Ban Meta, MIT)
+e portare in Jarvis le idee utili; scelte le prime tre. Codice riscritto, non copiato; la fonte è citata in testa ai
+moduli.
+- **Diario e identità** (`server/jarvis/diario.py`, `server/jarvis-dati/diario.json`, interruttore `diario`, da
+  `Mind.kt`). La memoria ricorda chi è l'utente, le lezioni come comportarsi; il diario cosa avete fatto insieme e
+  l'identità il rapporto. Una conversazione finisce dopo 10 minuti senza scambi (o a 20 scambi): un modello
+  leggero (`_estrai`: Muse Ember, Haiku o il locale in emergenza; niente durante il gioco né in privata) scrive una
+  riga di diario e una parola sull'umore. Appena ci sono 3 righe, e poi ogni 3 giorni con almeno 3 righe nuove,
+  Jarvis riscrive in prima persona chi è diventato con l'utente (massimo 150 parole) partendo dalla versione di
+  prima, dai fatti, dalle lezioni e dalle ultime 30 righe; si tengono 20 versioni. Righe e identità passano dallo
+  scanner (`sicurezza.sospetto`, rigido): se sembrano ordini o contengono credenziali si buttano (in rayban-claude
+  questo controllo non c'è). Identità e ultime 5 righe entrano solo nei prompt di voce e cervello locale
+  (`memoria.SOLO_VOCE`; `componi(..., voce=False)` per l'esecutore, che lavora e non chiacchiera), alla partenza del
+  processo. Il buongiorno aggiunge le righe di ieri. Nella scheda Memoria: identità con "↶ Versione prima", diario
+  con ✕ e "Svuota il diario" (`POST /jarvis/memoria` con `identita_indietro`, `togli_diario`, `azzera_diario`).
+  La conversazione in corso vive solo in memoria: se Jarvis si riavvia prima della pausa, quella riga si perde.
+- **Memoria da un'altra AI** (`memoria.importa`, da `Mind.importFrom`). Nella scheda Memoria, "Importa da un'altra
+  AI": si copia la domanda (`memoria.DOMANDA_ALTRA_AI`, pensata per il PC: dispositivi, programmi, giochi) in
+  ChatGPT, Gemini o Copilot e si incolla la risposta. Il PC la legge in sottofondo (`importa_memoria`, stato in
+  `GET /jarvis/memoria` → `importazione`, la pagina ricontrolla ogni 3 s): a pezzi di 8.000 caratteri a righe
+  intere, al massimo 30.000 caratteri (le richieste al server stanno sotto i 64 KB) e 40 fatti, così un import
+  lungo non spinge fuori la memoria (massimo 80). Le credenziali si oscurano prima di mandare il testo al modello;
+  ogni fatto passa dallo scanner rigido come quelli automatici (ordini e indirizzi web in quarantena) e si vede come
+  "importato da un'altra AI". Usa `_estrai_lungo` (fino a 1.500 token di risposta; va anche durante il gioco se il
+  modello non è quello locale).
+- **Pronuncia per Piper** (`server/jarvis/pronuncia.py`, da `Pronuncia.kt`). Piper legge le parole inglesi
+  all'italiana ("ste-am"): prima della sintesi (`emergenza.SintesiLocale`) le parole del PC e dei giochi si
+  riscrivono come si dicono (Steam → stìm, driver → dràiver, Windows → uìndous) e le sigle solo se scritte in
+  maiuscolo (GPU → gi pi ù, PC → pi cì). edge-tts non cambia. Per aggiungere parole: `PAROLE` e `SIGLE`.
+- Provato: `tests/test_jarvis_diario.py` (riga di diario da una conversazione e dopo la pausa, righe sospette o
+  vuote buttate, identità che nasce dopo 3 righe e cresce dalla precedente, identità sospetta scartata, identità e
+  diario solo nel prompt della voce, import con quarantena, credenziali oscurate e tetto di 40, pezzi a righe
+  intere, pronuncia); `test_jarvis_extra` controlla il diario di ieri nel buongiorno; suite intera 42 ok.
+  **Non provato**: Jarvis vero riavviato, la scheda Memoria nel browser, una riflessione e un import con il modello
+  vero, l'ascolto di Piper con le parole nuove.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

@@ -522,7 +522,8 @@
     if (!d.fatti.length) box.appendChild(riga("Nessun fatto ricordato", "si riempie da sola parlando, o di' \"ricordati che…\"",
       document.createElement("span")));
     d.fatti.forEach(function (f) {
-      var nota = f.fiducia === "utente" ? "detto da te" : f.fiducia === "auto" ? "annotato da Jarvis"
+      var nota = f.fiducia === "utente" ? "detto da te"
+        : f.fiducia === "auto" ? (f.origine === "import" ? "importato da un'altra AI" : "annotato da Jarvis")
         : "in quarantena, non usato (" + (f.motivo || "sospetto") + ")";
       var t = document.createElement("span"); t.textContent = f.testo;   // testo: mai come HTML
       var r = riga("", nota, pulsante("✕", togli({ togli: f.id })));
@@ -537,6 +538,73 @@
       r.firstChild.insertBefore(t, r.firstChild.firstChild);
       box.appendChild(r);
     });
+    disegnaImporta(d);
+    disegnaDiario(d);
+  }
+
+  // importare quello che un'altra AI (ChatGPT, Gemini…) sa di te: la domanda da copiare e la risposta da incollare
+  var attesaImport = null;
+  function disegnaImporta(d) {
+    var box = $("j-importa");
+    if (!box) return;
+    var imp_ = d.importazione || {};
+    clearTimeout(attesaImport);
+    if (imp_.stato === "in corso") attesaImport = setTimeout(function () { caricaMemoria(); }, 3000);
+    if (box.dataset.pronto && imp_.stato !== "in corso" && box.dataset.stato === imp_.stato) return;  // non perdere il testo
+    box.dataset.pronto = "1"; box.dataset.stato = imp_.stato || "";
+    box.innerHTML = "";
+    var domanda = document.createElement("textarea");
+    domanda.className = "j-testo"; domanda.readOnly = true; domanda.rows = 4; domanda.value = d.domanda_altra_ai || "";
+    var risposta = document.createElement("textarea");
+    risposta.className = "j-testo"; risposta.rows = 6;
+    risposta.placeholder = "Incolla qui la risposta dell'altra AI";
+    box.appendChild(riga("1. Copia questa domanda", "e falla a ChatGPT, Gemini o Copilot (dove ti conoscono già)",
+      pulsante("⧉ Copia", function () {
+        domanda.select();
+        var fatto = function () { avviso("Domanda copiata"); };
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(domanda.value).then(fatto, function () { document.execCommand("copy"); fatto(); });
+        else { document.execCommand("copy"); fatto(); }
+      })));
+    box.appendChild(domanda);
+    var stato = imp_.stato === "in corso" ? "sto leggendo la risposta, può volerci qualche minuto…"
+      : imp_.stato === "fatto" ? "ultimo import: " + imp_.aggiunti + " fatti aggiunti" +
+        (imp_.quarantena ? ", " + imp_.quarantena + " in quarantena" : "") + (imp_.scartati ? ", " + imp_.scartati + " scartati" : "")
+      : imp_.stato === "errore" ? "l'ultimo import non è riuscito" : "massimo 40 fatti, controllati come quelli che annota Jarvis";
+    var b = pulsante("⇩ Importa", function () {
+      if (risposta.value.trim().length < 20) return avviso("Incolla prima la risposta dell'altra AI");
+      api("/jarvis/memoria", { importa: risposta.value.slice(0, 30000) }).then(caricaMemoria);
+    });
+    b.disabled = imp_.stato === "in corso";
+    box.appendChild(riga("2. Incolla la risposta", stato, b));
+    box.appendChild(risposta);
+  }
+
+  // diario delle conversazioni e identità che Jarvis riscrive ogni qualche giorno (server/jarvis/diario.py)
+  function disegnaDiario(d) {
+    var box = $("j-diario");
+    if (!box || !d.diario) return;
+    box.innerHTML = "";
+    var g = d.diario;
+    var cosa = function (corpo) { return function () { api("/jarvis/memoria", corpo).then(caricaMemoria); }; };
+    if (g.identita) {
+      var t = document.createElement("span"); t.textContent = g.identita;   // scritta dal modello: mai come HTML
+      var r = riga("", "riscritta da Jarvis " + g.aggiornata + (g.versioni > 1 ? " · versione " + g.versioni : ""),
+        pulsante("↶ Versione prima", cosa({ identita_indietro: true })));
+      if (g.cambiato) r.firstChild.lastChild.appendChild(document.createTextNode(" · " + g.cambiato));
+      r.firstChild.insertBefore(t, r.firstChild.firstChild);
+      box.appendChild(r);
+    } else {
+      box.appendChild(riga("Nessuna identità ancora", "Jarvis la scrive da solo dopo qualche conversazione",
+        document.createElement("span")));
+    }
+    g.diario.forEach(function (v) {
+      var t = document.createElement("span"); t.textContent = v.testo;
+      var r = riga("", v.quando, pulsante("✕", cosa({ togli_diario: v.id })));
+      if (v.umore) r.firstChild.lastChild.appendChild(document.createTextNode(" · " + v.umore));
+      r.firstChild.insertBefore(t, r.firstChild.firstChild);
+      box.appendChild(r);
+    });
+    if (g.diario.length) box.appendChild(riga("Svuota il diario", "", pulsante("Svuota il diario", cosa({ azzera_diario: true }))));
   }
 
   // Muse di Meta: la chiave non torna mai indietro, si vede solo se c'è
@@ -713,6 +781,16 @@
     var mem = document.createElement("div");
     mem.id = "j-memoria";
     c.appendChild(mem);
+    gruppo(c, "Importa da un'altra AI");
+    var importa = document.createElement("div");
+    importa.id = "j-importa";
+    c.appendChild(importa);
+    gruppo(c, "Diario e identità");
+    c.appendChild(riga("Diario e identità", "una riga per ogni conversazione; ogni qualche giorno Jarvis riscrive chi è diventato con te",
+      interruttore("diario")));
+    var dia = document.createElement("div");
+    dia.id = "j-diario";
+    c.appendChild(dia);
     caricaMemoria();
     gruppo(c, "Conversazioni");
     c.appendChild(riga("Ricomincia da capo", "Jarvis dimentica la conversazione in corso",

@@ -186,6 +186,8 @@
 .j-riga select, .j-riga input[type=password], .j-riga input[type=text] { background: #061019; color: #dff6ff;
   border: 1px solid rgba(57, 213, 255, .3); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; max-width: 220px; }
 .j-riga input[type=range] { width: 170px; accent-color: var(--j-ciano); }
+.j-testo { width: 100%; box-sizing: border-box; background: #061019; color: #dff6ff; border: 1px solid rgba(57, 213, 255, .3);
+  border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 12px; resize: vertical; margin: 4px 0 8px; }
 .j-valore { font: 12px "Consolas", monospace; color: var(--j-ciano); min-width: 44px; text-align: right; }
 .j-interruttore { position: relative; width: 48px; height: 26px; border-radius: 13px; background: #1b2733; border: 0;
   flex-shrink: 0; transition: background .2s; }
