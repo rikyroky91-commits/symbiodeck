@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, bacchetta, casa_voce, lezioni, llm_locale, memoria, muse, tastiera, ultron, visore
+from . import annulla, audio, bacchetta, casa_voce, diario, lezioni, llm_locale, memoria, muse, tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale
 from .esecutore import trova_claude
@@ -116,6 +116,7 @@ PREDEFINITE = {
     "soglia_gpu": 85,
     "citta": "",                   # per il meteo del briefing del mattino (vuoto: niente meteo)
     "memoria": True,               # ricorda fatti stabili tra una conversazione e l'altra (memoria.py)
+    "diario": True,                # una riga di diario per conversazione e un'identità che cresce (diario.py)
     "ragionamento_locale": False,  # il modello locale ragiona prima di rispondere (più lento, vedi LEGGIMI)
     "claude_exe": "",
     # Alexa collegata al pannello (server/casa.py, dal 2026-11-29)
@@ -342,6 +343,13 @@ class Jarvis:
         self.lezioni = lezioni.Lezioni(DATI / "lezioni.json", estrai=self._estrai, log=log,
                                        attiva=lambda: bool(self.imp.get("lezioni", True)))
         memoria.ALTRI_BLOCCHI[:] = [self.lezioni.blocco_prompt]
+        # diario delle conversazioni e identità che Jarvis riscrive ogni qualche giorno (diario.py): solo nei prompt
+        # di chi parla, non dell'esecutore
+        self.diario = diario.Diario(DATI / "diario.json", estrai=self._estrai, fatti=self.memoria.richiamabili,
+                                    lezioni=lambda: [l["testo"] for l in self.lezioni.buone()], log=log,
+                                    attiva=lambda: bool(self.imp.get("diario", True)))
+        memoria.SOLO_VOCE[:] = [self.diario.blocco_prompt]
+        self.importazione = {}              # import della memoria da un'altra AI (importa_memoria)
         self.permessi = Permessi(DATI / "permessi.json", log)
         self.promemoria = Promemoria(DATI / "promemoria.json", di=lambda t: self.di_quando_ci_sei(t), log=log,
                                      evento=lambda **d: self.evento(**d))
@@ -1536,6 +1544,9 @@ class Jarvis:
         di_oggi = [f"{ora_parlata(datetime.fromtimestamp(v['quando']))}: {v['testo']}"
                    for v in self.promemoria.voci if datetime.fromtimestamp(v["quando"]).date() == oggi]
         righe = [f"Promemoria di oggi: {'; '.join(di_oggi) if di_oggi else 'nessuno'}."]
+        ieri = self.diario.del_giorno(1) if self.imp.get("diario", True) else []
+        if ieri:
+            righe.append("Dal diario, ieri: " + "; ".join(ieri[-3:]) + " (citalo solo se serve, in poche parole).")
         meteo = self.leggi_meteo()
         if meteo:
             righe.append(f"Meteo: {meteo}.")
@@ -1715,6 +1726,7 @@ class Jarvis:
             self.lezioni.dopo_il_turno(self.richiesta, self.risposta or risultato or errore or "")
         if not errore and not self.claude.lavora_in_sottofondo():
             self.memoria.dopo_il_turno(self.richiesta, self.risposta or risultato or "")
+            self.diario.dopo_il_turno(self.richiesta, self.risposta or risultato or "")
         # il testo è già arrivato a pezzi (jarvis_pezzo): si manda solo la fine del turno
         self.evento(fine=True) if self.risposta.strip() else self.evento(jarvis=risultato or "Fatto.", fine=True)
         self.da_dire.put(None)  # segnale di fine turno
@@ -1814,6 +1826,39 @@ class Jarvis:
     def ricorda(self, fatto):
         return self.memoria.aggiungi(fatto, UTENTE)
 
+    def _estrai_lungo(self, sistema, testo):
+        """Per l'import della memoria (lo chiede l'utente dal tablet): come _estrai, ma con più spazio per la
+        risposta e anche durante il gioco."""
+        if self.emergenza.attiva and not self.emergenza.muse:
+            return llm_locale.frase(sistema, testo, max_token=1500, attesa=240, una_riga=False) \
+                if llm_locale.attivo() else None
+        if self.imp.get("privata"):
+            return None
+        return self._leggero(sistema, testo, 120, max_token=1500)
+
+    def importa_memoria(self, testo):
+        """L'import da un'altra AI, in sottofondo: lo stato si legge da /jarvis/memoria (importazione)."""
+        if self.importazione.get("stato") == "in corso":
+            return False
+
+        def lavora():
+            try:
+                conti = self.memoria.importa(testo, self._estrai_lungo)
+                self.importazione = {"stato": "fatto", **conti}
+            except Exception as e:   # noqa: BLE001
+                log("import della memoria non riuscito:", repr(e)[:160])
+                self.importazione = {"stato": "errore"}
+        self.importazione = {"stato": "in corso"}
+        threading.Thread(target=lavora, daemon=True, name="importa-memoria").start()
+        return True
+
+    def stato_memoria(self):
+        """Quello che la scheda Memoria del tablet mostra."""
+        return {"attiva": bool(self.imp.get("memoria", True)), "fatti": self.memoria.elenco(),
+                "permessi": self.permessi.elenco(), "diario_attivo": bool(self.imp.get("diario", True)),
+                "diario": self.diario.elenco(), "importazione": self.importazione,
+                "domanda_altra_ai": memoria.DOMANDA_ALTRA_AI}
+
     def ciclo_emergenza(self):
         self.emergenza.ciclo()
 
@@ -1907,10 +1952,10 @@ class Jarvis:
         nuove = self.lezioni.nuove_per_contesto() if self.imp.get("lezioni", True) else ""
         return nota + (f" [lezioni appena imparate: {nuove}]" if nuove else "")
 
-    def _leggero(self, sistema, testo, attesa=40):
+    def _leggero(self, sistema, testo, attesa=40, max_token=400):
         """Un lavoro leggero (fatti, lezioni, riassunti): Muse Ember se c'è la chiave, se no Haiku. None se non va."""
         if self.imp.get("muse_leggeri", True) and muse.pronto(self.imp):
-            r = muse.frase(sistema, testo, self.imp, attesa=attesa)
+            r = muse.frase(sistema, testo, self.imp, max_token=max_token, attesa=attesa)
             if r:
                 return r
             log("muse non ha risposto, uso Haiku:", muse.ULTIMO_ERRORE[0][:120])
@@ -1939,6 +1984,7 @@ class Jarvis:
         if not self.claude.lavora_in_sottofondo():
             self.memoria.dopo_il_turno(self.richiesta, esito)
             self.lezioni.dopo_il_turno(self.richiesta, esito)
+            self.diario.dopo_il_turno(self.richiesta, esito)
         return True
 
     def _riassumi_per_voce(self, testo):
@@ -2735,8 +2781,7 @@ class Gestore(BaseHTTPRequestHandler):
             dopo = int((q.get("dopo") or ["0"])[0] or 0)
             return self.manda(200, self.j.novita(dopo))
         if u.path == "/jarvis/memoria":
-            return self.manda(200, {"attiva": bool(self.j.imp.get("memoria", True)), "fatti": self.j.memoria.elenco(),
-                                    "permessi": self.j.permessi.elenco()})
+            return self.manda(200, self.j.stato_memoria())
         if u.path == "/jarvis/schermo/diretta":
             return self.diretta(q)
         if u.path.startswith("/jarvis/file/") or u.path.startswith("/jarvis/finestre") or u.path.startswith("/jarvis/schermo/"):
@@ -2861,8 +2906,15 @@ class Gestore(BaseHTTPRequestHandler):
                     j.permessi.togli(str(d["togli_permesso"]))
                 if d.get("azzera_permessi"):
                     j.permessi.azzera()
-                return self.manda(200, {"attiva": bool(j.imp.get("memoria", True)), "fatti": j.memoria.elenco(),
-                                        "permessi": j.permessi.elenco()})
+                if "importa" in d:
+                    j.importa_memoria(str(d["importa"])[:memoria.TESTO_IMPORT])
+                if "togli_diario" in d:
+                    j.diario.togli_voce(int(d["togli_diario"]))
+                if d.get("azzera_diario"):
+                    j.diario.azzera_diario()
+                if d.get("identita_indietro"):
+                    j.diario.torna_indietro()
+                return self.manda(200, j.stato_memoria())
             if u.path == "/jarvis/impostazioni":
                 j.cambia(d)
                 return self.manda(200, j.istantanea())
