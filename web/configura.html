@@ -190,6 +190,7 @@
         <button id="link-scarica">⬇ Scarica</button>
         <button id="importa">📂 Ho già un file .gguf…</button>
       </div>
+      <div class="tenue" id="link-misura"></div>
       <div class="lavoro" id="l-llama"></div>
       <div class="lavoro" id="l-modello-scarica"></div>
       <h3>3 · Quale usare</h3>
@@ -509,6 +510,23 @@
   $("link-scarica").onclick = function () {
     api("/api/pc/configura/modello/scarica", { link: $("link").value }).then(function () { avviso("Scaricamento partito"); segui(); },
                                                                           function (e) { avviso(e.message, true); });
+  };
+  var tMisura, ultimoLink = "";
+  $("link").oninput = function () {
+    clearTimeout(tMisura);
+    var v = this.value.trim(), m = $("link-misura");
+    if (!/\.gguf(\?.*)?$/i.test(v)) { ultimoLink = ""; m.textContent = ""; return; }
+    tMisura = setTimeout(function () {
+      if (v === ultimoLink) return;
+      ultimoLink = v; m.style.color = ""; m.textContent = "Leggo quanto pesa…";
+      api("/api/pc/configura/modello/misura", { link: v }).then(function (r) {
+        if ($("link").value.trim() !== v) return;
+        m.textContent = (r.ci_sta && !r.al_limite ? "✓ " : "⚠ ") + r.testo;
+        m.style.color = r.ci_sta ? "" : "#ff8f9b";
+      }, function (e) {
+        if ($("link").value.trim() === v) m.textContent = "Non riesco a misurarlo (" + e.message + "): si può scaricare lo stesso.";
+      });
+    }, 600);
   };
   $("importa").onclick = function () {
     avviso("Scegli il file nella finestra che si apre…");

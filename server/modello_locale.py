@@ -340,6 +340,13 @@ def da_link(testo):
     return repo, file
 
 
+def misura(repo, file, contesto=None):
+    """Quanta memoria vuole un GGUF di Hugging Face prima di scaricarlo e se ci sta in questo PC (misura_gguf.py):
+    legge solo l'inizio del file. Contesto: quello delle impostazioni se non è dato."""
+    import misura_gguf
+    return misura_gguf.verdetto(misura_gguf.leggi(repo, file), contesto or carica()["contesto"], scheda(), ram())
+
+
 def scarica_modello(repo, file, avanzamento=lambda testo, fatto=0, totale=0: None, nome_locale=None):
     """Scarica un GGUF da Hugging Face in server/llm/modelli e lo sceglie. Ritorna il nome del file."""
     nome_locale = nome_locale or file.rsplit("/", 1)[-1]

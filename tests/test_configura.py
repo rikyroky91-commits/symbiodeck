@@ -459,6 +459,10 @@ def test_indirizzi_del_pannello():
             assert chiama("/api/pc/configura/modello", {"modo": "boh"})[0] == 400
             assert chiama("/api/pc/configura/installa", {"cosa": "virus"})[0] == 400
             assert chiama("/api/pc/configura/modello/scarica", {"id": "nessuno"})[0] == 400
+            assert chiama("/api/pc/configura/modello/misura", {"link": "non è un link"})[0] == 400
+            with mock.patch.object(ml, "misura", lambda repo, file: {"repo": repo, "file": file}):
+                assert chiama("/api/pc/configura/modello/misura", {"link": "org/m-GGUF:m-Q4.gguf"}) == \
+                    (200, {"repo": "org/m-GGUF", "file": "m-Q4.gguf"})
             codice, d = chiama("/api/pc/configura/modello/prova", {})
             assert codice == 200
             s = _aspetta("modello", 30)
