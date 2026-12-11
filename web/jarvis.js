@@ -149,6 +149,7 @@
       mostraConferma(s.conferma);
       $("j-azione").textContent = s.azione || "";
       chip("j-chip-pc", s.claude ? "PC ✓" : "CLAUDE ✕", !!s.claude);
+      (s.schede || []).forEach(mostraScheda);
       aggiornaChip(s.tablet);
       disegnaImpostazioni();
       return;
@@ -190,6 +191,93 @@
     if (d.avviso) { chiudiCorrente(); messaggio("azione", "⚠ " + d.avviso); mostraAvviso(d.avviso); }
     if (d.dettatura !== undefined) $("j-dettatura").classList.toggle("vista", !!d.dettatura);
     if (d.nell_app) { messaggio("azione", "Conversazione visibile nell'app Claude sul PC (progetto pc-panel)"); corrente = null; }
+    if (d.scheda) { attivita(); chiudiCorrente(); mostraScheda(d.scheda); if (!aperto) apri(); }
+    if (d.scheda_chiusa) togliScheda(d.scheda_chiusa.id);
+  }
+
+  // ------------------------------------------------------------ schede di dati (schede.py)
+  // Solo testo (textContent): una scheda non può contenere HTML, link o immagini prese da fuori.
+  var schedeViste = {};
+  function el(tag, classe, testo) {
+    var e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (testo !== undefined) e.textContent = testo;
+    return e;
+  }
+  function mostraScheda(s) {
+    if (!s || schedeViste[s.id] || s.dove === "visore") return;
+    var v = $("j-vuoto");
+    if (v) v.parentNode.removeChild(v);
+    var box = el("div", "j-msg scheda");
+    box.setAttribute("data-scheda", s.id);
+    var testa = el("div", "j-scheda-testa");
+    testa.appendChild(el("span", "j-scheda-titolo", s.titolo || "Jarvis"));
+    var x = el("button", "j-scheda-x", "✕");
+    x.onclick = function () { api("/jarvis/scheda/chiudi", { id: s.id }).catch(function () {}); togliScheda(s.id); };
+    testa.appendChild(x);
+    box.appendChild(testa);
+    (s.blocchi || []).forEach(function (b) { box.appendChild(bloccoScheda(b)); });
+    schedeViste[s.id] = box;
+    $("j-chat").appendChild(box);
+    scorri();
+  }
+  function togliScheda(id) {
+    Object.keys(schedeViste).forEach(function (k) {
+      if (id === null || id === undefined || String(id) === k) {
+        var b = schedeViste[k];
+        if (b.parentNode) b.parentNode.removeChild(b);
+        delete schedeViste[k];
+      }
+    });
+  }
+  function bloccoScheda(b) {
+    var d = el("div", "j-scheda-blocco " + b.tipo);
+    if (b.tipo === "testo") d.textContent = b.testo;
+    else if (b.tipo === "valori") b.voci.forEach(function (v) {
+      var t = el("div", "j-scheda-valore");
+      t.appendChild(el("b", "", v.valore));
+      t.appendChild(el("span", "", v.nome));
+      d.appendChild(t);
+    });
+    else if (b.tipo === "elenco") {
+      var ul = el("ul");
+      b.voci.forEach(function (v) { ul.appendChild(el("li", "", v)); });
+      d.appendChild(ul);
+    } else if (b.tipo === "tabella") {
+      var tab = el("table"), tr = el("tr");
+      b.colonne.forEach(function (c) { tr.appendChild(el("th", "", c)); });
+      tab.appendChild(tr);
+      b.righe.forEach(function (r) {
+        var riga = el("tr");
+        r.forEach(function (c) { riga.appendChild(el("td", "", c)); });
+        tab.appendChild(riga);
+      });
+      d.appendChild(tab);
+    } else if (b.tipo === "barre") {
+      var max = Math.max.apply(null, b.voci.map(function (v) { return Math.abs(v.valore); }).concat([1e-9]));
+      b.voci.forEach(function (v) {
+        var r = el("div", "j-scheda-barra");
+        r.appendChild(el("span", "nome", v.nome));
+        var fondo = el("span", "fondo"), pieno = el("span", "pieno");
+        pieno.style.width = Math.round(Math.abs(v.valore) / max * 100) + "%";
+        fondo.appendChild(pieno);
+        r.appendChild(fondo);
+        var n = Math.round(v.valore * 100) / 100;
+        r.appendChild(el("span", "num", n + (b.unita ? " " + b.unita : "")));
+        d.appendChild(r);
+      });
+    } else if (b.tipo === "immagine") {
+      var img = el("img");
+      img.alt = b.didascalia || "";
+      fetch(BASE + "/jarvis/file/anteprima?lato=720&percorso=" + encodeURIComponent(b.percorso),
+        { headers: { "X-Token": token } })
+        .then(function (r) { if (!r.ok) throw new Error(); return r.blob(); })
+        .then(function (bl) { img.src = URL.createObjectURL(bl); scorri(); })
+        .catch(function () { img.replaceWith(el("div", "", "Immagine non disponibile")); });
+      d.appendChild(img);
+      if (b.didascalia) d.appendChild(el("div", "didascalia", b.didascalia));
+    }
+    return d;
   }
 
   var cambioStato = 0;

@@ -83,6 +83,10 @@ sealed class Dinamico(val titolo: String) {
   class Finestra(val hwnd: Long, val nome: String, val numero: Int = 0) : Dinamico("FINESTRA") {
     val nota = androidx.compose.runtime.mutableStateOf("")
   }
+  /** Una scheda di dati disegnata da Jarvis (server/jarvis/schede.py): tabelle, elenchi, numeri, barre. */
+  class Scheda(val dati: JSONObject) : Dinamico(dati.optString("titolo", "JARVIS").uppercase()) {
+    val id get() = dati.optInt("id")
+  }
 }
 
 private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -139,6 +143,88 @@ fun PannelloDinamico(jarvis: Jarvis, d: Dinamico, apri: (Dinamico) -> Unit, chiu
     is Dinamico.Guida -> Guida(chiudi)
     is Dinamico.Impostazioni -> PannelloImpostazioni(d, chiudi)
     is Dinamico.Finestra -> FinestraPc(jarvis, d, chiudi, inCinema, cinema)
+    is Dinamico.Scheda -> SchedaDati(jarvis, d, chiudi)
+  }
+}
+
+// ---------------------------------------------------------------- schede di dati (come Scheda in xr.js)
+// Solo testo: lo schema lo ha già controllato il PC (schede.py), qui non si interpreta niente come codice o link.
+@Composable
+private fun SchedaDati(jarvis: Jarvis, d: Dinamico.Scheda, chiudi: () -> Unit) {
+  val blocchi = d.dati.optJSONArray("blocchi") ?: JSONArray()
+  Fondo {
+    Testata(d.titolo, chiudi)
+    Spacer(Modifier.height(10.dp))
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+      for (i in 0 until blocchi.length()) {
+        val b = blocchi.optJSONObject(i) ?: continue
+        BloccoScheda(jarvis, b)
+        Spacer(Modifier.height(14.dp))
+      }
+    }
+  }
+}
+
+private fun JSONArray?.oggetti() = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+private fun JSONArray?.testi() = if (this == null) emptyList() else (0 until length()).map { optString(it) }
+
+@Composable
+private fun BloccoScheda(jarvis: Jarvis, b: JSONObject) {
+  val tenue = Tema.testo.copy(alpha = 0.6f)
+  when (b.optString("tipo")) {
+    "testo" -> Text(b.optString("testo"), color = Tema.testo, fontSize = 20.sp)
+    "valori" -> b.optJSONArray("voci").oggetti().chunked(4).forEach { fila ->
+      Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        fila.forEach { v ->
+          Column(Modifier.weight(1f).background(Tema.ciano.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(10.dp)) {
+            Text(v.optString("valore"), color = Tema.testo, fontSize = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(v.optString("nome"), color = tenue, fontSize = 14.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+          }
+        }
+        repeat(4 - fila.size) { Spacer(Modifier.weight(1f)) }
+      }
+    }
+    "tabella" -> {
+      val colonne = b.optJSONArray("colonne").testi()
+      Row(Modifier.fillMaxWidth()) {
+        colonne.forEach { Text(it, color = tenue, fontSize = 14.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) }
+      }
+      Box(Modifier.fillMaxWidth().height(2.dp).background(Tema.ciano.copy(alpha = 0.35f)))
+      val righe = b.optJSONArray("righe")
+      for (r in 0 until (righe?.length() ?: 0)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+          righe!!.optJSONArray(r).testi().forEach { Text(it, color = Tema.testo, fontSize = 18.sp, maxLines = 1,
+              overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) }
+        }
+      }
+    }
+    "elenco" -> b.optJSONArray("voci").testi().forEach {
+      Text("▸ $it", color = Tema.testo, fontSize = 19.sp, modifier = Modifier.padding(vertical = 3.dp))
+    }
+    "barre" -> {
+      val voci = b.optJSONArray("voci").oggetti()
+      val massimo = voci.maxOfOrNull { kotlin.math.abs(it.optDouble("valore", 0.0)) }?.takeIf { it > 0 } ?: 1.0
+      val unita = b.optString("unita")
+      voci.forEach { v ->
+        val valore = v.optDouble("valore", 0.0)
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+          Text(v.optString("nome"), color = Tema.testo, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(0.3f))
+          Box(Modifier.weight(0.5f).height(14.dp).background(Tema.testo.copy(alpha = 0.07f), RoundedCornerShape(7.dp))) {
+            Box(Modifier.fillMaxWidth((kotlin.math.abs(valore) / massimo).toFloat().coerceIn(0.03f, 1f)).height(14.dp)
+                .background(Tema.ciano, RoundedCornerShape(7.dp)))
+          }
+          val numero = if (valore % 1.0 == 0.0) valore.toLong().toString() else "%.2f".format(valore)
+          Text(" $numero $unita".trimEnd(), color = tenue, fontSize = 15.sp, fontFamily = FontFamily.Monospace,
+              modifier = Modifier.weight(0.2f))
+        }
+      }
+    }
+    "immagine" -> {
+      Anteprima(jarvis, b.optString("percorso"), 1024, Modifier.fillMaxWidth().height(320.dp), ContentScale.Fit)
+      b.optString("didascalia").takeIf { it.isNotEmpty() }?.let { Text(it, color = tenue, fontSize = 15.sp) }
+    }
   }
 }
 

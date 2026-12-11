@@ -25,8 +25,8 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, lezioni, llm_locale, memoria, muse, tastiera, \
-    ultron, visore
+from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, lezioni, llm_locale, memoria, muse, schede, \
+    tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale
 from .esecutore import trova_claude
@@ -340,6 +340,7 @@ class Jarvis:
         self.mic_visore = audio.Tablet(lambda b: self._blocco("visore", b))
         self.stt = Trascrittore(self.imp, log)
         self.fine_turno = fine_turno.FineTurno(log)
+        self.schede = schede.Schede()
         self.tts = Sintesi(self.imp, log)
         self.in_gioco = False
         self.memoria = Memoria(DATI / "fatti.json", estrai=self._estrai, log=log,
@@ -441,6 +442,7 @@ class Jarvis:
                 "gioco": self.in_gioco,
                 "allarme": getattr(self, "allarme", None) or {"attiva": False, "armata": False},
                 "ultron": {"attiva": bool(getattr(self, "ultron_attiva", False))},
+                "schede": self._schede().recenti(),
                 "eco": self.uscita.aec.stato() if self.uscita.aec is not None else None}
 
     def impostazioni_pubbliche(self):
@@ -1697,6 +1699,34 @@ class Jarvis:
             return {"ok": True, "messaggio": "Fatto nel visore."}
         return {"ok": False, "messaggio": "Cosa mostrare? cartella, file, finestra, schermo, finestre o chiudi."}
 
+    def _schede(self):
+        if getattr(self, "schede", None) is None:
+            self.schede = schede.Schede()
+        return self.schede
+
+    def mostra_scheda(self, d):
+        """Dagli strumenti (visore_mcp.mostra_scheda): una scheda di dati sul tablet e nel visore. Ritorna un
+        messaggio per il modello: se lo schema non va, gli dice cosa correggere."""
+        try:
+            scheda = schede.valida(d, leggibile=visore.leggibile)
+        except (ValueError, PermissionError) as e:
+            return {"ok": False, "messaggio": f"Scheda non valida: {e}"}
+        self._schede().aggiungi(scheda)
+        self.evento(scheda=scheda)
+        dove = []
+        if scheda["dove"] in ("auto", "tablet"):
+            dove.append("tablet")
+        if scheda["dove"] in ("auto", "visore") and getattr(self, "visori", 0):
+            dove.append("visore")
+        return {"ok": True, "id": scheda["id"],
+                "messaggio": f"Scheda mostrata ({' e '.join(dove) or 'tablet'}). Di' solo una frase breve, i "
+                             "dettagli sono già sulla scheda."}
+
+    def chiudi_scheda(self, ident=None):
+        tolta = self._schede().chiudi(ident)
+        self.evento(scheda_chiusa={"id": ident})
+        return tolta
+
     def _fine_conferma(self):
         """Conferma o domanda chiusa (risposta, scadenza, chiusa da fuori): mai restare nello stato "conferma". Prima,
         a domanda scaduta in silenzio, Jarvis ci restava per ore e il tablet mostrava lo schermo rosso (2026-11-25)."""
@@ -2830,6 +2860,8 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(200, self.j.claude.stato_lavoro())
         if u.path == "/jarvis/stato":
             return self.manda(200, self.j.istantanea())
+        if u.path == "/jarvis/schede":
+            return self.manda(200, {"schede": self.j._schede().recenti()})
         if u.path == "/jarvis/flusso":
             return self.flusso()
         if u.path == "/jarvis/dispositivi":
@@ -3004,6 +3036,11 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, j.chiedi_e_aspetta(testo, attesa, parla or self.da_casa()))
             if u.path == "/jarvis/interno/visore":
                 return self.manda(200, j.mostra_nel_visore(d))
+            if u.path == "/jarvis/interno/scheda":
+                return self.manda(200, j.mostra_scheda(d))
+            if u.path == "/jarvis/scheda/chiudi":       # dal tablet o dal visore: la ✕ della scheda
+                ident = d.get("id")
+                return self.manda(200, {"ok": j.chiudi_scheda(int(ident) if ident is not None else None)})
             if u.path == "/jarvis/interno/guarda":
                 return self.manda(200, j.guarda(str(d.get("motivo", "")), str(d.get("dispositivo", "auto"))))
             if u.path == "/jarvis/domanda/chiudi":
