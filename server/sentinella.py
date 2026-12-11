@@ -30,7 +30,13 @@ PREDEFINITE = {
     "voce": True,             # Jarvis lo dice a voce
     "notifica_pc": True,      # notifica di Windows sul PC (con la foto; senza nessun modello, zero token)
     "conserva_giorni": 30,    # gli eventi più vecchi si cancellano
+    # zone disegnate sulla foto della sentinella (dal 2026-12-11, idea dalle zone e maschere di Frigate, MIT):
+    # [{"tipo": "ignora"|"allarme", "punti": [[x, y], ...]}] con x, y da 0 a 1 sulla foto dritta. "ignora": lì il
+    # movimento non conta (TV, tende, finestra). "allarme": se ce n'è almeno una, scatta solo un movimento che la tocca
+    "zone": [],
 }
+MAX_ZONE = 8
+MAX_PUNTI = 20
 LIMITI = {"sens_movimento": (1, 10), "sens_rumore": (1, 10), "armamento": (0, 300), "pausa": (5, 600),
           "conserva_giorni": (1, 365)}
 SCELTE = {"schermo": ("attenuato",), "notte": ("auto", "sempre", "mai")}
@@ -61,7 +67,9 @@ def correggi(nuove, attuali):
         if k not in PREDEFINITE:
             continue
         tipo = type(PREDEFINITE[k])
-        if tipo is bool:
+        if k == "zone":
+            v = zone_valide(v)
+        elif tipo is bool:
             v = bool(v)
         elif tipo is int:
             try:
@@ -76,6 +84,76 @@ def correggi(nuove, attuali):
                 raise ValueError(f"valore non valido per {k}: {v!r}")
         imp[k] = v
     return imp
+
+
+def zone_valide(zone):
+    """Controlla le zone disegnate: al massimo 8, ognuna da 3 a 20 punti dentro la foto. ValueError se non vanno."""
+    if not isinstance(zone, list) or len(zone) > MAX_ZONE:
+        raise ValueError(f"zone: un elenco di al massimo {MAX_ZONE} zone")
+    pronte = []
+    for z in zone:
+        if not isinstance(z, dict) or z.get("tipo") not in ("ignora", "allarme"):
+            raise ValueError("ogni zona ha tipo 'ignora' o 'allarme'")
+        punti = z.get("punti")
+        if not isinstance(punti, list) or not 3 <= len(punti) <= MAX_PUNTI:
+            raise ValueError(f"ogni zona ha da 3 a {MAX_PUNTI} punti")
+        try:
+            punti = [[round(min(1.0, max(0.0, float(p[0]))), 4), round(min(1.0, max(0.0, float(p[1]))), 4)]
+                     for p in punti]
+        except (TypeError, ValueError, IndexError):
+            raise ValueError("i punti di una zona sono coppie [x, y] tra 0 e 1")
+        if _area(punti) < 0.0005:
+            raise ValueError("zona troppo piccola")
+        pronte.append({"tipo": z["tipo"], "punti": punti})
+    return pronte
+
+
+def _area(punti):
+    return abs(sum(punti[i][0] * punti[i - 1][1] - punti[i - 1][0] * punti[i][1] for i in range(len(punti)))) / 2
+
+
+def dentro(punto, poligono):
+    """Il punto (x, y) è dentro il poligono? (pari-dispari; le stesse regole di Sentinella.java)"""
+    x, y = punto
+    d = False
+    j = len(poligono) - 1
+    for i in range(len(poligono)):
+        xi, yi = poligono[i]
+        xj, yj = poligono[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-12) + xi:
+            d = not d
+        j = i
+    return d
+
+
+def griglia_zone(zone, rotazione, gw=64, gh=48):
+    """Le due maschere della griglia del sensore come le calcola il tablet (Sentinella.java, per le prove):
+    (ignora, allarme), liste di gw*gh booleani; allarme None se non ci sono zone d'allarme. La rotazione è quella
+    dell'EXIF della foto: i gradi in senso orario che la raddrizzano."""
+    ignora = [False] * (gw * gh)
+    allarme = [False] * (gw * gh) if any(z["tipo"] == "allarme" for z in zone) else None
+    for gy in range(gh):
+        for gx in range(gw):
+            u, v = sul_foto((gx + 0.5) / gw, (gy + 0.5) / gh, rotazione)
+            for z in zone:
+                if dentro((u, v), z["punti"]):
+                    if z["tipo"] == "ignora":
+                        ignora[gy * gw + gx] = True
+                    else:
+                        allarme[gy * gw + gx] = True
+    return ignora, allarme
+
+
+def sul_foto(x, y, rotazione):
+    """Da un punto del sensore (0..1) al punto della foto raddrizzata (ruotata di `rotazione` gradi in senso orario)."""
+    r = rotazione % 360
+    if r == 90:
+        return 1 - y, x
+    if r == 180:
+        return 1 - x, 1 - y
+    if r == 270:
+        return y, 1 - x
+    return x, y
 
 
 def _jpeg(dati):
