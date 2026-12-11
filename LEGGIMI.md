@@ -10,6 +10,11 @@ Pannello sempre acceso con temperature, carichi, FPS, app e scorciatoie del PC.
   `server/avvia-pannello.vbs` (python.exe nascosto). Dal 2026-11-14 non più dalla cartella Esecuzione
   automatica: Windows la eseguiva ~2 minuti dopo l'accesso. Una sola copia alla volta (mutex
   `Local\PannelloPCServer`; una seconda si chiude e scrive "server già in esecuzione" nel log).
+  Dal 2026-12-09 `avvia-pannello.vbs` resta acceso e fa da guardiano: se il server cade (l'8/12 si è chiuso 8 minuti
+  dopo l'accesso, probabilmente per un heap corrotto, e il tablet è rimasto senza PC fino al giorno dopo) lo
+  riavvia dopo 5 s (60 s se è caduto entro il primo minuto) e lo scrive nel log ("server caduto…"). Con codice
+  d'uscita 0 (l'altra copia già accesa) si ferma. Per spegnerlo davvero: prima si termina l'attività, poi python.
+  Provato con un finto server; **non provato** con un crash vero di `pannello.py`.
 - FPS: li misura RivaTuner (RTSS) agganciandosi al gioco quando parte. Dal 2026-11-28 il pannello li legge
   direttamente dalla memoria di RivaTuner (`RTSSSharedMemoryV2`, `server/rivatuner.py`), non più da Afterburner:
   con Afterburner chiuso (aveva perso l'avvio con Windows) il tablet restava senza FPS. Gioco = programma in primo
@@ -65,6 +70,11 @@ profilo 65/100 Mbps e "Ripara rete".
   `Global\PS5PortalBitrateLabPreview` non c'è più); un errore dei riavvii si riprova da solo ogni minuto e il
   "!" sparisce quando il relay tiene. Provato: riparazione automatica e ripartenza sul PC vero (P da rossa a
   gialla), logica in isolamento, registrazione per la sospensione. **Non provato** con una sospensione vera.
+- **Tablet che resta "in attesa del PC" con Portal Boost acceso** (2026-12-11): il relay tiene l'indirizzo della
+  PS5 scritto nella sua configurazione. Se il router dà quell'indirizzo al tablet (era successo: tablet e PS5
+  scambiati), il relay avvelena la tabella ARP del PC e il tablet non risponde più. Rimedio: IP fissi nel router per
+  PC, tablet, PS5 e Portal. Se capita di nuovo: spegnere Portal Boost e controllare che quegli IP siano i loro.
+  Provato: con Portal Boost spento il tablet si è ricollegato ed è rimasto stabile.
 - Provato: prove in `tests/test_portal_boost.py` (stati, avvio dell'attività, comandi); il tray in isolamento
   (stato su file e comandi, senza relay); aspetto della P nei cinque stati e della finestra (anteprima 960x600).
   **Non provato** sul tablet vero con il Portal collegato.
