@@ -697,6 +697,8 @@
     ultimo.onchange = function () { cambia("sensibilita", Math.round((1.1 - Number(ultimo.value)) * 100) / 100); };
     c.appendChild(riga("Pausa per finire la frase", "quanto silenzio aspetta prima di considerare finita la frase",
       cursore("pausa", 0.6, 3, 0.1, function (v) { return v.toFixed(1) + " s"; })));
+    c.appendChild(riga("Capisce quando hai finito", "dalla voce (Smart Turn, sul PC): risponde dopo 0,3 s invece di " +
+      "aspettare tutta la pausa", interruttore("fine_turno")));
     c.appendChild(riga("Ascolto dopo la risposta", "secondi in cui puoi continuare senza ridire \"Ehi Jarvis\"",
       cursore("seguito", 0, 20, 1, function (v) { return v + " s"; })));
     c.appendChild(riga("Accendi lo schermo", "quando lo chiami a tablet spento", interruttore("accendi_schermo")));
@@ -709,6 +711,8 @@
     c.appendChild(riga("Riconoscimento vocale", "auto: sulla scheda video se c'è",
       tendina("stt", [["auto", "Automatico"], ["small", "Piccolo (veloce)"], ["medium", "Medio"],
         ["large-v3-turbo", "Grande turbo"], ["large-v3", "Grande (lento)"]])));
+    c.appendChild(riga("Riconoscimento sul processore", "quando la scheda video serve al gioco o al modello locale",
+      tendina("stt_cpu", [["parakeet", "Parakeet (veloce)"], ["medium", "Whisper medio"], ["small", "Whisper piccolo"]])));
 
     gruppo(c, "Emergenza");
     c.appendChild(riga("Modalità emergenza", "senza Internet o fuori dai limiti di Claude usa il modello locale sulla GPU",
