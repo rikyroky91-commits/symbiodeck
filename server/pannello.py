@@ -1541,6 +1541,9 @@ class Gestore(BaseHTTPRequestHandler):
                     raise ValueError("modello sconosciuto")
                 repo, file = voce["repo"], voce["file"]
             return configura.avvia_lavoro("modello-scarica", lambda l: configura.scarica_modello(l, repo, file), log)
+        if azione == "modello/misura":               # quanta memoria vuole un link prima di scaricarlo
+            repo, file = modello_locale.da_link(dati.get("link"))
+            return modello_locale.misura(repo, file)
         if azione == "modello/importa":
             percorso = dati.get("percorso") or sfoglia("Modelli GGUF|*.gguf", "Scegli un modello .gguf")
             if not percorso:
