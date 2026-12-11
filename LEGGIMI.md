@@ -1679,6 +1679,41 @@ moduli.
   **Non provato**: Jarvis vero riavviato, la scheda Memoria nel browser, una riflessione e un import con il modello
   vero, l'ascolto di Piper con le parole nuove.
 
+## Quanta memoria vuole un modello prima di scaricarlo (2026-12-11, idea da all-uncensored-ai)
+Richiesta dell'utente: analizzare https://github.com/51bodila/all-uncensored-ai (`uai`, MIT: sceglie, installa e
+regola un modello "uncensored" con Ollama) e vedere come integrarlo con SimbioDeck e il cervello locale. Codice
+riscritto, non copiato; la fonte è citata in testa al modulo.
+- **Misura del GGUF** (`server/misura_gguf.py`, da `uai/kv.py`). Incollando un link di Hugging Face nella
+  configurazione guidata (Cervello locale > 2 · Il modello), sotto il campo compare quanto pesa il file e quanta
+  memoria serve con il contesto scelto, e se ci sta nella scheda video (o nella RAM, senza scheda dedicata). Si
+  leggono solo i primi MB del file (Range: 2 MB, poi 8 e 32 se il vocabolario è lungo); il peso del file arriva
+  dalla stessa risposta (`Content-Range`). Dall'intestazione GGUF: strati, teste KV, lunghezza di chiavi e valori;
+  i modelli ibridi (Qwen3.5 e successivi: attenzione solo ogni N strati) e gli strati a finestra scorrevole (Gemma:
+  costo fisso) sono contati giusti. Cache q8_0 come `comando_gestito` (34/64 di f16). Riserve stimate: 600 MB di
+  calcolo e 500 MB per il desktop; sotto mezzo GB di margine il verdetto è "al limite" e propone il contesto con cui
+  si sta larghi. Senza i dati delle teste: stima dai parametri (`general.size_label`), per eccesso, e lo dice. Il
+  proiettore delle immagini (mmproj) non è contato. Lo stesso testo apre il registro dello scaricamento
+  (`configura.scarica_modello`); se la misura non riesce si scarica lo stesso. Indirizzo:
+  `POST /api/pc/configura/modello/misura {link}` → `modello_locale.misura(repo, file)`.
+- Con i nostri numeri (Qwen3.8 27B IQ3_XXS, 9,4 GB, 3080 Ti) e l'architettura ibrida dei Qwen 27B recenti il verdetto
+  a 32K è "ci sta, ma al limite (con 16K stai largo)": torna con l'uso vero, che va a 32K sulla scheda da 12 GB.
+  L'architettura del Qwen3.8 qui è presunta, non letta dal file vero (Hugging Face non era raggiungibile dalla
+  sessione).
+- **Valutato e lasciato fuori**: Ollama e il `Modelfile` di `my-ai` (il modo "gestito" con llama.cpp fa già lo stesso,
+  in più con cache q8_0 e MTP); `uai me` (c'è già `memoria.py`, con estrazione e quarantena); GrokBot (apre un tunnel
+  Cloudflare pubblico verso il modello: contro la privacy di Jarvis); i modelli "uncensored" nel catalogo (in
+  emergenza Jarvis ha PowerShell e lo schermo: il rifiuto del modello è uno strato di sicurezza in più insieme a
+  `guardia.py`, e togliere le censure di solito costa precisione con gli strumenti); l'installatore `irm | iex`.
+  Dato utile dal loro elenco (punteggi del UGI Leaderboard): Gemma 4 26B-A4B originale ha NatInt 34,3 contro 26,6
+  di Qwen3.8 27B. È un indice di conoscenza, non di capacità con gli strumenti: da confrontare con `prova()` sugli
+  stessi comandi prima di cambiare.
+- Provato: `tests/test_misura_gguf.py` (intestazione, liste saltate, file non GGUF o tagliato; cache KV di un denso,
+  di un ibrido con intervallo o con lista per strato, di Gemma con finestra; lettura a pezzi da un finto Hugging
+  Face con `Content-Range` e senza rileggere la seconda volta; stima dai parametri; verdetti su 12 GB, 8 GB e
+  solo RAM; riga nello scaricamento e scaricamento senza misura); `test_configura` controlla l'indirizzo nuovo.
+  **Non provato**: un file vero su Hugging Face, la pagina nel browser, Windows (qui i test che importano
+  `pannello.py` non partono: `ctypes.windll`, come prima del cambiamento).
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
