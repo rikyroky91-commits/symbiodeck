@@ -292,6 +292,18 @@ class JarvisXrActivity : AppSystemActivity() {
       // quello che hai cerchiato è partito con la tua frase: la scheda ha finito
       d.optJSONObject("bacchetta")?.optString("presa")?.let { if (it == cerchiato.value.id) chiudiScheda(annulla = false) }
       d.optJSONObject("visore")?.let { eventoVisore(it) }
+      // schede di dati di Jarvis (schede.py): una scheda in più tra i posti dinamici; via quando la chiudi sul tablet
+      d.optJSONObject("scheda")?.takeIf { it.optString("dove") != "tablet" }?.let { s ->
+        principale.post { if (posti.none { (it.value as? Dinamico.Scheda)?.id == s.optInt("id") }) apri(Dinamico.Scheda(s)) }
+      }
+      d.optJSONObject("scheda_chiusa")?.let { c ->
+        principale.post {
+          for (i in posti.indices) {
+            val s = posti[i].value as? Dinamico.Scheda ?: continue
+            if (c.isNull("id") || s.id == c.optInt("id")) chiudiDinamico(i)
+          }
+        }
+      }
       d.optJSONObject("telecamera")?.optString("id")?.takeIf { it.isNotEmpty() }?.let { scattaFoto(it) }
     }
     // "visore in uso": subito e poi ogni 4 s finché l'app è davanti (tolto il visore l'app va in pausa e il battito

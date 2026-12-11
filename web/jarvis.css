@@ -217,3 +217,25 @@
 /* modalità Ultron (dal 2026-12-04): occhio rosso fisso, così chi entra sa che Jarvis vede e sente */
 #jarvis.ultron { --j-colore: #ff4020; }
 #jarvis-linguetta.ultron { background: #ff4020; box-shadow: 0 0 14px 3px rgba(255, 64, 32, .6); }
+
+/* schede di dati disegnate da Jarvis (schede.py) */
+.j-msg.scheda { align-self: stretch; max-width: 100%; background: rgba(57, 213, 255, .06); border: 1px solid rgba(57, 213, 255, .35); }
+.j-scheda-testa { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.j-scheda-titolo { font: 600 11px "Consolas", monospace; letter-spacing: 2px; color: var(--j-ciano, #39d5ff); text-transform: uppercase; }
+.j-scheda-x { background: none; border: 0; color: rgba(255, 255, 255, .55); font-size: 16px; padding: 2px 6px; }
+.j-scheda-blocco { margin: 6px 0; }
+.j-scheda-blocco.valori { display: flex; flex-wrap: wrap; gap: 8px; }
+.j-scheda-valore { flex: 1 1 22%; min-width: 70px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, .05); }
+.j-scheda-valore b { display: block; font-size: 18px; color: #e8fbff; }
+.j-scheda-valore span { font: 10px "Consolas", monospace; color: rgba(223, 246, 255, .6); }
+.j-scheda-blocco ul { margin: 0; padding-left: 18px; }
+.j-scheda-blocco table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.j-scheda-blocco th { text-align: left; font: 600 10px "Consolas", monospace; color: rgba(223, 246, 255, .65); border-bottom: 1px solid rgba(57, 213, 255, .3); padding: 4px; }
+.j-scheda-blocco td { padding: 4px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
+.j-scheda-barra { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
+.j-scheda-barra .nome { flex: 0 0 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-scheda-barra .fondo { flex: 1; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+.j-scheda-barra .pieno { display: block; height: 100%; background: #39d5ff; border-radius: 4px; }
+.j-scheda-barra .num { flex: 0 0 auto; font-family: "Consolas", monospace; }
+.j-scheda-blocco img { max-width: 100%; border-radius: 8px; display: block; }
+.j-scheda-blocco .didascalia { font-size: 11px; color: rgba(223, 246, 255, .6); margin-top: 3px; }

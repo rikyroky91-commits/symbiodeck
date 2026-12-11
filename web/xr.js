@@ -1169,6 +1169,121 @@ pDock.disegna = function () {   // niente titolo grande: è una barra
   this.tex.needsUpdate = true; this.sporco = false;
 };
 
+// ---- schede di dati disegnate da Jarvis (schede.py): solo testo disegnato sul vetro, mai HTML
+const LARGO_SCHEDA = 0.86;
+const _misuraScheda = document.createElement("canvas").getContext("2d");
+class Scheda extends Pannello {
+  constructor(s) {
+    super("scheda", String(s.titolo || "JARVIS").toUpperCase(), LARGO_SCHEDA, 0.4, { chiudibile: true, denso: true });
+    this.scheda = s; this.img = {};
+    const W = Math.round(LARGO_SCHEDA * PX_M);
+    this.dimensioni(LARGO_SCHEDA, Math.min(1.1, Math.max(0.3, this.altezza(_misuraScheda, W) / PX_M)));
+    s.blocchi.forEach((b, i) => {
+      if (b.tipo === "immagine") bitmapDa(urlJ("/jarvis/file/anteprima", { percorso: b.percorso, lato: 1024 }))
+        .then((bm) => { this.img[i] = bm; this.sporco = true; }).catch(() => { this.img[i] = "errore"; this.sporco = true; });
+    });
+  }
+  altezza(c, W) {
+    let y = 100;
+    for (const b of this.scheda.blocchi) y += this.blocco(c, b, -1, y, W, false) + 22;
+    return y + 20;
+  }
+  contenuto(c, W, H) {
+    let y = 100;
+    this.scheda.blocchi.forEach((b, i) => { y += this.blocco(c, b, i, y, W, true) + 22; });
+  }
+  // disegna (o solo misura, con disegna=false) un blocco a partire da y; ritorna l'altezza usata
+  blocco(c, b, i, y0, W, disegna) {
+    const X = 40, L = W - 80;
+    c.textBaseline = "alphabetic";
+    if (b.tipo === "testo") {
+      c.font = "400 30px " + FONT;
+      const righe = aCapo(c, b.testo, L);
+      if (disegna) { c.fillStyle = "#e8fbff"; righe.forEach((r, k) => c.fillText(r, X, y0 + 32 + k * 40)); }
+      return righe.length * 40;
+    }
+    if (b.tipo === "valori") {
+      const n = Math.min(4, b.voci.length), w = (L - (n - 1) * 16) / n, file = Math.ceil(b.voci.length / n);
+      if (disegna) b.voci.forEach((v, k) => {
+        const x = X + (k % n) * (w + 16), y = y0 + Math.floor(k / n) * 126;
+        rettangolo(c, x, y, w, 110, 16); c.fillStyle = "rgba(57,213,255,0.08)"; c.fill();
+        c.font = "600 40px " + FONT; c.fillStyle = "#e8fbff"; c.fillText(taglia(c, v.valore, w - 32), x + 16, y + 56);
+        c.font = "400 22px " + MONO; c.fillStyle = "rgba(223,246,255,0.6)"; c.fillText(taglia(c, v.nome, w - 32), x + 16, y + 92);
+      });
+      return file * 126 - 16;
+    }
+    if (b.tipo === "tabella") {
+      const nc = b.colonne.length, w = L / nc;
+      if (disegna) {
+        c.font = "600 22px " + MONO; c.fillStyle = "rgba(223,246,255,0.65)";
+        b.colonne.forEach((t, k) => c.fillText(taglia(c, t, w - 14), X + k * w, y0 + 30));
+        c.fillStyle = "rgba(57,213,255,0.35)"; c.fillRect(X, y0 + 44, L, 2);
+        c.font = "400 26px " + FONT;
+        b.righe.forEach((r, j) => {
+          const y = y0 + 84 + j * 44;
+          if (j % 2) { c.fillStyle = "rgba(255,255,255,0.03)"; c.fillRect(X, y - 30, L, 44); }
+          c.fillStyle = "#e8fbff";
+          r.forEach((t, k) => c.fillText(taglia(c, t, w - 14), X + k * w, y));
+        });
+      }
+      return 56 + b.righe.length * 44;
+    }
+    if (b.tipo === "elenco") {
+      c.font = "400 28px " + FONT;
+      let y = y0;
+      b.voci.forEach((v) => {
+        const righe = aCapo(c, v, L - 34);
+        if (disegna) {
+          c.fillStyle = "rgba(57,213,255,1)"; c.fillText("▸", X, y + 30);
+          c.fillStyle = "#e8fbff"; righe.forEach((r, k) => c.fillText(r, X + 34, y + 30 + k * 36));
+        }
+        y += righe.length * 36 + 8;
+      });
+      return y - y0;
+    }
+    if (b.tipo === "barre") {
+      const max = Math.max(1e-9, ...b.voci.map((v) => Math.abs(v.valore)));
+      if (disegna) b.voci.forEach((v, k) => {
+        const y = y0 + k * 48, nomeW = L * 0.3, numW = 150, barraW = L - nomeW - numW - 24;
+        c.font = "400 26px " + FONT; c.fillStyle = "#e8fbff"; c.fillText(taglia(c, v.nome, nomeW - 10), X, y + 30);
+        rettangolo(c, X + nomeW, y + 12, barraW, 22, 11); c.fillStyle = "rgba(255,255,255,0.07)"; c.fill();
+        rettangolo(c, X + nomeW, y + 12, Math.max(22, barraW * Math.abs(v.valore) / max), 22, 11);
+        c.fillStyle = "rgba(57,213,255,0.9)"; c.fill();
+        c.font = "400 24px " + MONO; c.fillStyle = "rgba(223,246,255,0.8)";
+        c.fillText(taglia(c, Math.round(v.valore * 100) / 100 + (b.unita ? " " + b.unita : ""), numW), X + nomeW + barraW + 16, y + 32);
+      });
+      return b.voci.length * 48;
+    }
+    if (b.tipo === "immagine") {
+      const h = 440 + (b.didascalia ? 40 : 0);
+      if (disegna) {
+        const im = this.img[i];
+        if (im && im !== "errore") {
+          const s = Math.min(L / im.width, 440 / im.height), w = im.width * s, hh = im.height * s;
+          c.drawImage(im, X + (L - w) / 2, y0, w, hh);
+        } else {
+          c.font = "400 26px " + MONO; c.fillStyle = "rgba(223,246,255,0.5)";
+          c.fillText(im === "errore" ? "Immagine non disponibile" : "Carico l'immagine…", X, y0 + 60);
+        }
+        if (b.didascalia) { c.font = "400 24px " + FONT; c.fillStyle = "rgba(223,246,255,0.6)"; c.fillText(taglia(c, b.didascalia, L), X, y0 + 472); }
+      }
+      return h;
+    }
+    return 0;
+  }
+}
+const schedeAperte = new Map();
+function mostraScheda(s) {
+  if (!s || s.dove === "tablet" || schedeAperte.has(s.id)) return;
+  const p = apriDinamico(new Scheda(s));
+  schedeAperte.set(s.id, p);
+  const vecchio = p.alla_chiusura;
+  p.alla_chiusura = () => { schedeAperte.delete(s.id); vecchio && vecchio(); };
+}
+function togliScheda(id) {
+  for (const [k, p] of [...schedeAperte]) if (id === null || id === undefined || k === id) { schedeAperte.delete(k); p.chiudi(); }
+}
+
 function apriEsplora(percorso) {
   const gia = dinamici.find((p) => p instanceof Esplora);
   if (gia) { gia.vai(percorso); gia.comparsa = 0.4; return gia; }
@@ -2071,6 +2186,8 @@ function eventoJarvis(d) {
   if (d.dettatura !== undefined) { S.dettatura = !!d.dettatura; sporca("promemoria"); }
   if (d.nuova) { S.messaggi = []; sporca("conversazione"); }
   if (d.visore) eventoVisore(d.visore);
+  if (d.scheda && renderer.xr.isPresenting) mostraScheda(d.scheda);
+  if (d.scheda_chiusa) togliScheda(d.scheda_chiusa.id);
   if (d.telecamera && d.telecamera.id) scattaFoto(d.telecamera.id);
 }
 function aggiungi(tipo, testo) {
