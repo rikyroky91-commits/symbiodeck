@@ -238,16 +238,18 @@
   function costruisci() {
     var app = $("app"), sc = $("scorciatoie");
     app.innerHTML = ""; sc.innerHTML = "";
-    var nApp = config.app.length + (modifica ? 1 : 0);
+    // in fondo alla fila le app più usate delle ultime settimane (server/uso_app.py), solo fuori dalla modifica
+    var auto = modifica ? [] : (config.app_auto || []);
+    var nApp = config.app.length + auto.length + (modifica ? 1 : 0);
     var nSc = config.scorciatoie.length + (modifica ? 1 : 0);
     // in modifica c'è una colonna in più per il "+", così la griglia non va a capo
-    var massimo = modifica ? 7 : 6;
+    var massimo = modifica ? 7 : 10;   // 5 fisse + 4 più usate stanno su una riga sola
     app.style.setProperty("--colonne", Math.max(3, Math.min(massimo, nApp)));
-    sc.style.setProperty("--colonne", Math.max(3, Math.min(massimo, nSc)));
+    sc.style.setProperty("--colonne", Math.max(3, Math.min(modifica ? 7 : 6, nSc)));
 
-    config.app.forEach(function (a, i) {
+    function tesseraApp(a, tipo) {
       var b = document.createElement("button");
-      b.className = "tessera";
+      b.className = "tessera" + (tipo === "app_auto" ? " auto" : "");
       var img = document.createElement("img");
       img.alt = "";
       img.src = "/api/icona?t=" + encodeURIComponent(token) + "&target=" + encodeURIComponent(a.target);
@@ -259,14 +261,21 @@
       };
       var n = document.createElement("span"); n.className = "nome-t"; n.textContent = a.nome;
       b.appendChild(img); b.appendChild(n);
-      aggiungiVia(b, function () { config.app.splice(i, 1); salva({ app: config.app }); });
       b.onclick = function () {
-        if (modifica) return scegliApp(i);
-        api("/api/azione", { tipo: "app", id: a.id }).then(function () { lampeggia(b, true); },
+        api("/api/azione", { tipo: tipo, id: a.id }).then(function () { lampeggia(b, true); },
           function (e) { lampeggia(b, false); avviso(e.message); });
       };
+      return b;
+    }
+
+    config.app.forEach(function (a, i) {
+      var b = tesseraApp(a, "app");
+      aggiungiVia(b, function () { config.app.splice(i, 1); salva({ app: config.app }); });
+      var apri = b.onclick;
+      b.onclick = function () { if (modifica) return scegliApp(i); apri(); };
       app.appendChild(b);
     });
+    auto.forEach(function (a) { app.appendChild(tesseraApp(a, "app_auto")); });
     if (modifica && config.app.length < 12) app.appendChild(tesseraAggiungi(function () { scegliApp(config.app.length); }));
 
     config.scorciatoie.forEach(function (s, i) {

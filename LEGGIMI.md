@@ -1768,6 +1768,28 @@ jarvis-fr, PhoneBox) e quelle contro i vincoli di Jarvis (tutto in casa, niente 
   Windows (il thread di RivaTuner leggeva da un MagicMock e andava in ricorsione); `test_jarvis_memoria` che
   chiedeva il contesto al llama-server vero se acceso; le traduzioni dei testi nuovi (zone, "No, grazie").
 
+## App più usate nella fila del tablet (2026-12-12)
+Richiesta: Steam, Firefox, Chrome, Esplora file e Claude fissi, «e 4 app che sono le più usate delle ultime settimane
+che cambiano spesso in base a quale utilizzo»; «ignora app come prompt di comandi che lo usi tu»; «fai ricalcolare le
+app ogni volta che si accende il pc».
+- `server/uso_app.py` + `ContaUso` in `pannello.py`: ogni 10 s la finestra in primo piano vale 10 s alla sua app (se
+  mouse o tastiera sono stati usati negli ultimi 5 minuti, o se è a schermo intero). Conti in `server/uso-app.json`
+  (fuori da git), 35 giorni; classifica sulle ultime 3 settimane, almeno 2 minuti per entrare.
+- Finché i conti del pannello non bastano si parte da **UserAssist** di Windows (tempo in primo piano e ultima
+  apertura di ogni programma, nel registro dell'utente): così le 4 app ci sono dal primo giorno.
+- Un programma diventa un'app apribile così: gioco Steam (exe nella cartella del gioco) → `steam://rungameid/`;
+  AppID della finestra o exe uguale a quelli di un collegamento del menu Start → quel collegamento (nome e icona
+  giusti); app dello Store → `shell:AppsFolder\<AppID>`; altrimenti l'exe. Le app fisse si confrontano per identità
+  (collegamento, exe e AppID insieme): Esplora file non rientra come "File Explorer.lnk".
+- Ignorati: finestre di sistema e terminali/interpreti che usano gli assistenti (cmd, PowerShell, Windows Terminal,
+  Git Bash, Python, Node, adb…).
+- Si calcolano **all'avvio del pannello** (cioè a ogni accensione del PC) e restano ferme fino alla prossima; si
+  ricalcolano anche se cambi le app fisse. `"app_automatiche": N` in `config.json` (0 = spente, al massimo 8).
+- Sul tablet stanno in fondo alla fila delle app, con un puntino in alto a destra; in modifica non si vedono.
+  `/api/config` le manda in `app_auto`, `/api/azione` `{"tipo": "app_auto", "id": "u0"}` apre solo quelle calcolate.
+- Provato sul PC di casa: con le 5 fisse escono EA SPORTS FC 27 Lite, NVIDIA GeForce NOW, qBittorrent e FIFA Mod
+  Manager (da UserAssist). Test: `tests/test_uso_app.py`.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
