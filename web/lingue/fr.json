@@ -750,5 +750,15 @@
  "sabato alle {0}": "samedi à {0}",
  "domenica alle {0}": "dimanche à {0}",
  "CLAUDE 5H {0}% · SETT {1}%": "CLAUDE 5H {0}% · SEM {1}%",
- "CLAUDE SETT {0}%": "CLAUDE SEM {0}%"
+ "CLAUDE SETT {0}%": "CLAUDE SEM {0}%",
+ "No, grazie": "Non, merci",
+ "Zone": "Zones",
+ "Disegnale sull'ultima foto della sentinella, un clic per punto.": "Dessine-les sur la dernière photo de la sentinelle, un clic par point.",
+ "Ignora": "Ignorer",
+ "lì il movimento non conta (TV, tende, finestra sulla strada).": "là, le mouvement ne compte pas (TV, rideaux, fenêtre sur la rue).",
+ "Allarme": "Alarme",
+ "se ne disegni almeno una, scatta solo un movimento che la tocca (la porta, il corridoio). Valgono dalla prossima analisi del tablet, senza riavviare niente.": "si tu en dessines au moins une, seul un mouvement qui la touche déclenche (la porte, le couloir). Elles s'appliquent dès la prochaine analyse de la tablette, sans rien redémarrer.",
+ "Chiudi la zona": "Fermer la zone",
+ "Togli l'ultima": "Retirer la dernière",
+ "Salva le zone": "Enregistrer les zones"
 }

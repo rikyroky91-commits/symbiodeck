@@ -3,6 +3,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Su Windows la console è cp1252: senza questo il riepilogo cade al primo carattere che non sa scrivere.
+for flusso in (sys.stdout, sys.stderr):
+    if hasattr(flusso, "reconfigure"):
+        flusso.reconfigure(errors="replace")
+
 CARTELLA = Path(__file__).resolve().parent
 ok = falliti = 0
 
