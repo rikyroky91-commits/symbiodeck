@@ -1714,6 +1714,53 @@ riscritto, non copiato; la fonte è citata in testa al modulo.
   **Non provato**: un file vero su Hugging Face, la pagina nel browser, Windows (qui i test che importano
   `pannello.py` non partono: `ctypes.windll`, come prima del cambiamento).
 
+## Idee prese da altre repo (2026-12-11, branch `idee-da-altre-repo`)
+Ricerca tra progetti simili (assistenti vocali locali, agenti per Windows, pannelli da tablet, telecamere, visori) e
+le idee che valeva la pena portare qui, riscritte. Escluse quelle già prese (OpenJarvis, rayban-claude, JARVIS-VORNEX,
+jarvis-fr, PhoneBox) e quelle contro i vincoli di Jarvis (tutto in casa, niente token in più).
+- **Fine del turno dalla voce** (`server/jarvis/fine_turno.py`, Smart Turn v3.2 di Pipecat, BSD-2): prima la frase si
+  chiudeva dopo 1,8 s di silenzio fissi. Ora a 0,32 s di silenzio (e di nuovo a 0,96 s) un modello da 8 MB giudica
+  dall'intonazione se hai finito; con il riconoscimento veloce (scheda video o Parakeet) si aspetta anche il testo
+  anticipato, che vince se finisce a metà ("…e"). Senza modello resta la pausa fissa. Il modello si scarica una
+  volta dal pacchetto `pipecat-ai` 1.18.0 su PyPI (controllo SHA-256) in `jarvis-dati/modelli/`. Impostazioni:
+  `fine_turno` (interruttore "Capisce quando hai finito"), `soglia_fine_turno` (0,8 al primo controllo).
+- **Parakeet v3 sul processore** (`voce_claude.Parakeet`, onnx-asr MIT, modello NVIDIA Open Model License): quando
+  la scheda video serve al gioco o al modello locale, Whisper medium impiegava ~3,5 s a frase; Parakeet TDT 0.6B v3
+  int8 va decine di volte il tempo reale. `stt_cpu` = `parakeet` (nuovo predefinito, ritocco una volta), poi
+  `medium` e `small`. Se onnx-asr o il modello mancano ripiega su Whisper medium. La verifica di "Hey Jarvis" prova
+  Parakeet e, se non sente il nome, Whisper con il suggerimento. Il modello (~0,7 GB) si scarica da Hugging Face
+  la prima volta. **Da provare** la precisione sulle frasi vere ("Che ore sono" bocciava lo small).
+- **Schede di dati** (`server/jarvis/schede.py`, strumento `mcp__visore__mostra_scheda`; idea da adewaskar/jarvis,
+  MIT): voce, esecutore e cervello locale mostrano tabelle, elenchi, numeri, barre e foto del PC sul tablet (nella
+  chat di Jarvis) e nel visore (pannello dinamico in Jarvis XR web e nativo) invece di leggerli. Schema chiuso
+  controllato sul PC, disegnato sempre come testo (niente HTML). `GET /jarvis/schede`, `POST /jarvis/scheda/chiudi`.
+- **Zone della sentinella** (idea dalle zone di Frigate): nelle impostazioni del PC, sotto la sentinella, si disegnano
+  sull'ultima foto zone **Ignora** (TV, tende: il movimento lì non conta) e **Allarme** (se ce n'è una, scatta solo
+  un movimento che la tocca). Il tablet le riporta sulla sua griglia con la rotazione della foto
+  (`Sentinella.preparaZone`; gli stessi conti in `sentinella.griglia_zone`, confrontati su 400 punti). **Serve
+  una nuova versione dell'app del tablet** (Sentinella.java cambiata): non compilata qui.
+- **Proposte dalle abitudini** (`server/abitudini.py`; idea da "Built for you" di DodaiOS, Apache 2.0): i tocchi del
+  pannello (app, comandi della casa, anche da Jarvis) in catene di 3 minuti; una sequenza vista in 3 giorni diversi
+  su 14 diventa sul tablet "Lo fai spesso… Un pulsante?": Aggiungi crea una scorciatoia a più passi, No non la
+  ripropone più. Dati in `server/abitudini.json` (fuori da git), 30 giorni.
+- **CPU senza Afterburner** (`server/lhm.py`): se è aperto LibreHardwareMonitor con Remote Web Server acceso (porta
+  8085) il pannello ne legge temperatura, consumo e frequenza della CPU. Usarne una versione con PawnIO (non WinRing0).
+- **Chrome, Edge ed Electron** (`schermo_mcp.controlli`): se la prima lettura dei controlli è vuota su una finestra
+  Chromium si aspetta 1 s e si rilegge (l'albero dell'accessibilità nasce alla prima richiesta). **Da provare**.
+- **Giochi di Playnite** (`server/playnite/SymbioDeck`): copiare la cartella in `%APPDATA%\Playnite\Extensions\`
+  e riavviare Playnite; l'estensione scrive `%APPDATA%\SymbioDeck\playnite-giochi.json` e il pannello mette nel
+  catalogo i giochi installati che non sono di Steam (Epic, GOG, EA…), avviati con `playnite://playnite/start/<id>`.
+  **Da provare** con Playnite vero.
+- **Tempo al PC** (`server/jarvis/attivita.py`, strumento della voce `tempo_al_pc`): "quanto ho giocato oggi?" legge
+  ActivityWatch (in locale, porta 5600) se è installato.
+- **Microgesti nel visore** (`JarvisXrActivity.agganciaMicrogesti`, MicrogesturesSystem dello Spatial SDK): mano
+  destra, tocco del pollice sul lato dell'indice = parla con Jarvis (un altro tocco manda), scorri = sfoglia il
+  pannello davanti. **Non compilato qui**: da costruire con Gradle sul PC.
+- Provato qui (Linux): `test_jarvis_fine_turno` (anche con il modello vero), `test_jarvis_parakeet` (con modelli
+  finti), `test_jarvis_schede`, `test_sentinella_zone`, `test_abitudini`, `test_lhm`, `test_jarvis_attivita`, la
+  scheda sul tablet in un browser senza schermo; e i test di Jarvis di prima. **Non provato**: Windows (i test che
+  importano `pannello.py` qui non partono), il tablet, il visore, Parakeet e Smart Turn con la voce vera.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
