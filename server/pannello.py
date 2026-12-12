@@ -49,6 +49,21 @@ from sentinella import Sentinella, cartella_desktop, descrivi as descrivi_sentin
 
 QUI = Path(__file__).resolve().parent
 WEB = QUI.parent / "web"
+
+
+def impronta_pagina():
+    """Impronta dei file della pagina del tablet: se cambia (pannello aggiornato e riavviato) il tablet si ricarica da
+    solo. Prima teneva il pannello.js vecchio finché non perdeva il collegamento (2026-12-12, app più usate)."""
+    h = hashlib.sha1()
+    for f in sorted(WEB.glob("*.*")):
+        if f.suffix in (".html", ".js", ".css"):
+            h.update(f.name.encode("utf-8") + f.read_bytes())
+    for f in sorted((WEB / "lingue").glob("*.json")):
+        h.update(f.name.encode("utf-8") + f.read_bytes())
+    return h.hexdigest()[:12]
+
+
+IMPRONTA_PAGINA = impronta_pagina()
 CONFIG = QUI / "config.json"
 ICONE = QUI / "cache-icone"
 REGISTRO = QUI / "pannello.log"
@@ -503,6 +518,7 @@ class Campionatore(threading.Thread):
                 dati = {"errore": str(e), "t": time.time()}
             dati["pc"] = self.stato_pc
             dati["config"] = self.versione_config
+            dati["pagina"] = IMPRONTA_PAGINA
             dati["sentinella"] = self._sentinella()
             dati["mouse_vero"] = self.mouse_vero
             dati["portal"] = self._portal()
