@@ -32,6 +32,7 @@ try:
 except ImportError:  # il pannello funziona lo stesso, con meno dati
     psutil = None
 
+import abitudini
 import carica
 import casa as casa_alexa
 import configura
@@ -1645,6 +1646,8 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(200, self.server.campionatore.ultima or {})
         if u.path == "/api/flusso":
             return self.flusso(self.headers.get("X-Token") or (q.get("t") or [""])[0], livello)
+        if u.path == "/api/abitudini":
+            return self.manda(200, self.proposte_abitudini())
         if u.path == "/api/config":
             return self.manda(200, {"app": cfg["app"], "scorciatoie": cfg["scorciatoie"],
                                     "monitor": bool(cfg.get("monitor")),
@@ -1831,6 +1834,11 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, {"ok": deciso})
             if u.path == "/api/config":
                 return self.manda(200, self.aggiorna_config(dati, livello))
+            if u.path == "/api/abitudini/accetta":
+                return self.manda(200, self.accetta_abitudine(dati, livello))
+            if u.path == "/api/abitudini/rifiuta":
+                self.server.abitudini.rifiuta(str(dati.get("testo", "")))
+                return self.manda(200, {"ok": True})
             if u.path == "/api/casa":   # dal tablet, da Jarvis o dalle impostazioni: un comando ad Alexa
                 return self.manda(200, self.comando_casa(dati))
             if u.path == "/api/casa/azione":   # liste, sveglie, sensori, annunci, routine, musica (casa.py)
@@ -1964,6 +1972,7 @@ class Gestore(BaseHTTPRequestHandler):
                 raise ValueError("app non configurata")
             os.startfile(voce["target"])
             log("apro", voce["nome"])
+            self._abitudine("apri:" + voce["nome"])
             return {"ok": True}
         if tipo == "monitor_app":
             voce = next((a for a in cfg.get("monitor_app", []) if a["id"] == d.get("id")), None)
@@ -2009,7 +2018,38 @@ class Gestore(BaseHTTPRequestHandler):
             comando = voce["comando"]
         else:
             comando = d.get("comando", "")
-        return self.casa().esegui(comando, da=str(d.get("da") or "pannello")[:20])
+        da = str(d.get("da") or "pannello")[:20]
+        risposta = self.casa().esegui(comando, da=da)
+        if da not in ("scorciatoia", "sequenza", "gesto"):
+            try:
+                self._abitudine("alexa:" + casa_alexa.pulisci_comando(comando))
+            except ValueError:
+                pass
+        return risposta
+
+    def _abitudine(self, passo):
+        """Un'azione fatta a mano: abitudini.py conta le sequenze ripetute e le propone come scorciatoia."""
+        a = getattr(self.server, "abitudini", None)
+        if a is not None:
+            try:
+                a.registra(passo)
+            except Exception as e:
+                log("abitudini:", repr(e))
+
+    def proposte_abitudini(self):
+        a = getattr(self.server, "abitudini", None)
+        if a is None:
+            return {"proposte": []}
+        return {"proposte": a.proposte([x.get("tasti", "") for x in self.server.cfg["scorciatoie"]])}
+
+    def accetta_abitudine(self, d, livello):
+        """La proposta diventa una scorciatoia (in fondo alla griglia), passando dalla validazione di sempre."""
+        testo = sequenze.normalizza(str(d.get("testo", "")))
+        attuali = [dict(x) for x in self.server.cfg["scorciatoie"]]
+        if len(attuali) >= 18:
+            raise ValueError("ci sono già 18 scorciatoie: togline una dalle impostazioni")
+        attuali.append({"nome": str(d.get("nome") or testo)[:30], "tasti": testo, "icona": "✨"})
+        return self.aggiorna_config({"scorciatoie": attuali}, livello)
 
     def esegui_sequenza(self, testo):
         """Una scorciatoia: una combinazione di tasti o più passi separati da ";" (sequenze.py)."""
@@ -2811,6 +2851,7 @@ def main():
     srv.gesti = gesti
     srv_pronto["srv"] = srv
     srv.casa = casa_alexa.Casa(QUI, log)
+    srv.abitudini = abitudini.Abitudini(QUI / "abitudini.json")
     srv.jarvis = cfg.get("jarvis") is not False and jarvis_installato()
     avvia_custode_jarvis(cfg)
     threading.Thread(target=avvia_https_xr, args=(srv,), daemon=True).start()
