@@ -418,8 +418,9 @@ def _pid_vivo(pid):
         return False
 
 
-def avvia(profilo="", attesa=300, log=print):
-    """Accende il modello locale e aspetta che risponda. True se l'ha acceso adesso (allora va spento con ferma())."""
+def avvia(profilo="", attesa=300, log=print, guardiano=False):
+    """Accende il modello locale e aspetta che risponda. True se l'ha acceso adesso (allora va spento con ferma()).
+    guardiano: nella cartella del worker lascia lo spegnimento dopo 20 min senza richieste (fuori dall'emergenza)."""
     imp = carica()
     m = modo(imp)
     if m == "nessuno":
@@ -434,7 +435,10 @@ def avvia(profilo="", attesa=300, log=print):
             raise RuntimeError(f"manca {script}")
         argomenti = ["-Mode", profilo] if profilo else []
         r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
-                           + argomenti, capture_output=True, text=True, timeout=attesa, creationflags=SENZA_FINESTRA)
+                           + argomenti, capture_output=True, text=True, timeout=attesa, creationflags=SENZA_FINESTRA,
+                           # in emergenza è il cervello di Jarvis: lo spegnimento dopo 20 min senza richieste di
+                           # start-server.ps1 (2026-12-12) non deve toglierlo. Gli altri script ignorano la variabile.
+                           env=os.environ if guardiano else dict(os.environ, LLM_SENZA_SPEGNIMENTO="1"))
         if not attivo(5, imp):
             raise RuntimeError((r.stdout + r.stderr)[-300:] or "llama-server non risponde")
         return True
