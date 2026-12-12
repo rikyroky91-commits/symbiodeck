@@ -43,6 +43,7 @@ import modello_locale
 import rileva
 import risveglio
 import sequenze
+import uso_app
 from rivatuner import RivaTuner
 from sentinella import Sentinella, cartella_desktop, descrivi as descrivi_sentinella
 
@@ -683,9 +684,12 @@ def giochi_steam():
                     continue
                 appid = re.search(r'"appid"\s+"(\d+)"', testo)
                 nome = re.search(r'"name"\s+"([^"]+)"', testo)
+                cartella = re.search(r'"installdir"\s+"([^"]+)"', testo)
                 if appid and nome and not any(s in nome.group(1).lower() for s in SCARTA_STEAM):
                     giochi[appid.group(1)] = {"nome": nome.group(1), "target": f"steam://rungameid/{appid.group(1)}",
                                               "tipo": "steam"}
+                    if cartella:   # per riconoscere il gioco dal suo exe (uso_app, app più usate)
+                        giochi[appid.group(1)]["cartella"] = str(lib / "steamapps" / "common" / cartella.group(1))
     _cache_steam.update(t=time.time(), radice=radice,
                         giochi=sorted(giochi.values(), key=lambda g: g["nome"].lower()))
     return _cache_steam["giochi"]
@@ -1304,6 +1308,87 @@ class DecisioneGioco:
         return None
 
 
+class _LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+
+
+class ContaUso(threading.Thread):
+    """App più usate (uso_app.py, dal 2026-12-12): ogni 10 s la finestra in primo piano vale 10 s alla sua app, se
+    qualcuno usa il PC (mouse o tastiera negli ultimi 5 minuti) o se è a schermo intero (giochi col controller,
+    film). Le 4 app automatiche della fila del tablet si calcolano all'avvio del pannello, cioè a ogni accensione del
+    PC («fai ricalcolare le app ogni volta che si accende il pc»), e poi restano ferme fino alla prossima: cambiano da
+    sole solo se cambi le app fisse (per non tenere un doppione)."""
+    PASSO = 10
+
+    def __init__(self, srv):
+        super().__init__(daemon=True, name="conta-uso")
+        self.srv = srv
+        self.uso = uso_app.Uso()
+        self.calcolate = 0
+        self.tentato = 0   # se il calcolo fallisce (PowerShell lento appena acceso il PC) si riprova dopo 5 minuti
+        self._ric = (0, None)
+        srv.app_auto = []
+        srv.conta_uso = self
+
+    def run(self):
+        while True:
+            try:
+                if not self.calcolate and time.time() - self.tentato > 300:   # all'avvio, o app fisse cambiate
+                    self.tentato = time.time()
+                    self.ricalcola()
+                self.passo()
+            except Exception as e:
+                log("app più usate:", repr(e))
+            time.sleep(self.PASSO)
+
+    def riconoscitore(self):
+        if time.time() - self._ric[0] > 600:   # menu Start, Steam e Store si rileggono ogni 10 minuti
+            start = elenco_app()
+            self._ric = (time.time(), uso_app.Riconoscitore(uso_app.collegamenti(start), giochi_steam(), app_store()))
+        return self._ric[1]
+
+    def passo(self):
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return
+        li = _LASTINPUTINFO(ctypes.sizeof(_LASTINPUTINFO), 0)
+        fermo = (ctypes.windll.kernel32.GetTickCount() - li.dwTime) / 1000 if user32.GetLastInputInfo(ctypes.byref(li)) else 0
+        if fermo > 300 and not self.schermo_intero(hwnd):
+            return
+        pid = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        try:
+            exe = psutil.Process(pid.value).exe() if psutil else ""
+        except (psutil.Error, ValueError, OSError):
+            exe = ""
+        if uso_app.ignorata(exe):
+            return
+        voce = self.riconoscitore().voce(exe, id_app(hwnd))
+        if voce:
+            self.uso.conta(voce, self.PASSO)
+
+    @staticmethod
+    def schermo_intero(hwnd):
+        if user32.GetWindowLongW(hwnd, -16) & 0x00C00000 == 0x00C00000:  # WS_CAPTION
+            return False
+        r, m = RECT(), CustodeGioco.monitor_di(hwnd)
+        user32.GetWindowRect(hwnd, ctypes.byref(r))
+        return bool(m) and (r.l, r.t, r.r, r.b) == m
+
+    def ricalcola(self):
+        cfg = self.srv.cfg
+        escludi = [a["target"] for a in cfg["app"]] + [a["nome"] for a in cfg["app"]]
+        quante = max(0, min(8, int(cfg.get("app_automatiche", uso_app.QUANTE))))
+        nuove = uso_app.scegli(self.uso.classifica(), uso_app.leggi_userassist(), self.riconoscitore(), escludi,
+                               quante) if quante else []
+        if nuove != self.srv.app_auto:
+            self.srv.app_auto = nuove
+            log("app più usate:", ", ".join(a["nome"] for a in nuove) or "nessuna")
+            estrai_icone([a["target"] for a in nuove], aspetta=False)
+            self.srv.campionatore.config_cambiata()
+        self.calcolate = time.time()
+
+
 class CustodeGioco(threading.Thread):
     """Ridà il primo piano al gioco a schermo intero dopo un tocco sul secondo monitor (2026-11-15: in FC 27 un
     tocco sul tablet con Artemis toglieva i comandi al gioco e serviva Alt+Tab). Si spegne con
@@ -1689,6 +1774,7 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(200, self.proposte_abitudini())
         if u.path == "/api/config":
             return self.manda(200, {"app": cfg["app"], "scorciatoie": cfg["scorciatoie"],
+                                    "app_auto": getattr(self.server, "app_auto", []),
                                     "monitor": bool(cfg.get("monitor")),
                                     "monitor_app": cfg.get("monitor_app", []),
                                     "jarvis": {"porta": PORTA_JARVIS, "installato": self.server.jarvis},
@@ -1772,7 +1858,8 @@ class Gestore(BaseHTTPRequestHandler):
 
     def icona(self, target):
         cfg = self.server.cfg
-        noti = {a["target"] for a in cfg["app"] + cfg.get("monitor_app", [])} | {a["target"] for a in catalogo()}
+        noti = {a["target"] for a in cfg["app"] + cfg.get("monitor_app", []) + getattr(self.server, "app_auto", [])} \
+            | {a["target"] for a in catalogo()}
         if target not in noti:
             return self.manda(404, {"errore": "icona sconosciuta"})
         if target.startswith("playnite://playnite/start/"):
@@ -2021,6 +2108,14 @@ class Gestore(BaseHTTPRequestHandler):
             log("apro", voce["nome"])
             self._abitudine("apri:" + voce["nome"])
             return {"ok": True}
+        if tipo == "app_auto":   # una delle app più usate (uso_app.py): solo quelle calcolate qui
+            voce = next((a for a in getattr(self.server, "app_auto", []) if a["id"] == d.get("id")), None)
+            if not voce:
+                raise ValueError("app non più tra le più usate")
+            os.startfile(voce["target"])
+            log("apro", voce["nome"], "(più usate)")
+            self._abitudine("apri:" + voce["nome"])
+            return {"ok": True}
         if tipo == "monitor_app":
             voce = next((a for a in cfg.get("monitor_app", []) if a["id"] == d.get("id")), None)
             if not voce:
@@ -2131,10 +2226,12 @@ class Gestore(BaseHTTPRequestHandler):
         if "casa" in d:
             cfg["casa"] = casa_alexa.pulsanti_validi(d["casa"])
         salva_config(cfg)
+        if getattr(self.server, "conta_uso", None):   # le app fisse cambiate: le più usate si ricalcolano
+            self.server.conta_uso.calcolate = self.server.conta_uso.tentato = 0
         self.server.campionatore.config_cambiata()
         log("config aggiornata da", livello)
         return {"app": cfg["app"], "scorciatoie": cfg["scorciatoie"], "monitor_app": cfg.get("monitor_app", []),
-                "casa": self.casa().per_pannello(cfg),
+                "app_auto": getattr(self.server, "app_auto", []), "casa": self.casa().per_pannello(cfg),
                 "versione": self.server.campionatore.versione_config}
 
 
@@ -2899,6 +2996,7 @@ def main():
     srv_pronto["srv"] = srv
     srv.casa = casa_alexa.Casa(QUI, log)
     srv.abitudini = abitudini.Abitudini(QUI / "abitudini.json")
+    ContaUso(srv).start()
     srv.jarvis = cfg.get("jarvis") is not False and jarvis_installato()
     avvia_custode_jarvis(cfg)
     threading.Thread(target=avvia_https_xr, args=(srv,), daemon=True).start()

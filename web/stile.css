@@ -95,6 +95,9 @@ header { display: flex; align-items: center; gap: 16px; height: 42px; flex: none
 .tessera:active { transform: scale(.96); background: var(--scheda-2); }
 .tessera .nome-t { font-size: 13px; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .app .tessera { height: 76px; }
+/* le app più usate (cambiano da sole): un puntino in alto a destra */
+.app .tessera.auto::after { content: ""; position: absolute; top: 7px; right: 7px; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--tenue); opacity: .7; }
 .app .tessera img, .app .tessera .lettera { width: 44px; height: 44px; flex: none; border-radius: 10px; }
 .app .tessera .lettera { display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 20px;
   background: var(--colore, #334); color: #fff; }
