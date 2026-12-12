@@ -755,5 +755,15 @@
  "sabato alle {0}": "周六 {0}",
  "domenica alle {0}": "周日 {0}",
  "CLAUDE 5H {0}% · SETT {1}%": "CLAUDE 5H {0}% · 本周 {1}%",
- "CLAUDE SETT {0}%": "CLAUDE 本周 {0}%"
+ "CLAUDE SETT {0}%": "CLAUDE 本周 {0}%",
+ "No, grazie": "不用了，谢谢",
+ "Zone": "区域",
+ "Disegnale sull'ultima foto della sentinella, un clic per punto.": "在哨兵的最新照片上绘制，每次点击一个点。",
+ "Ignora": "忽略",
+ "lì il movimento non conta (TV, tende, finestra sulla strada).": "那里的移动不算（电视、窗帘、临街的窗户）。",
+ "Allarme": "警报",
+ "se ne disegni almeno una, scatta solo un movimento che la tocca (la porta, il corridoio). Valgono dalla prossima analisi del tablet, senza riavviare niente.": "如果至少画了一个，只有触及它的移动才会触发（门、走廊）。从平板的下一次分析开始生效，无需重启任何东西。",
+ "Chiudi la zona": "闭合区域",
+ "Togli l'ultima": "删除最后一个",
+ "Salva le zone": "保存区域"
 }

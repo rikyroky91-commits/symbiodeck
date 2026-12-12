@@ -218,6 +218,9 @@ def test_finestra_riassunto():
 
 
 def test_ambiente_locale_senza_ragionamento_e_con_riassunto():
+    # senza questo, se sul PC gira davvero un llama-server (il worker locale) conta il suo contesto e non il profilo
+    from jarvis import emergenza
+    emergenza.contesto = lambda *a, **k: None
     e = EsecutoreLocale.__new__(EsecutoreLocale)
     e.imp = {"modello_emergenza": "27b-mtp"}
     env = e._ambiente()

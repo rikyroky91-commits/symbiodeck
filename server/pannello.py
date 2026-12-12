@@ -32,10 +32,12 @@ try:
 except ImportError:  # il pannello funziona lo stesso, con meno dati
     psutil = None
 
+import abitudini
 import carica
 import casa as casa_alexa
 import configura
 import gesti as gesti_mano
+import lhm
 import lingue
 import modello_locale
 import rileva
@@ -241,6 +243,7 @@ class Sensori:
     def __init__(self):
         self.ab = Afterburner()
         self.rtss = RivaTuner(log)   # FPS diretti da RivaTuner: non servono più ad Afterburner
+        self.lhm = lhm.LibreHardwareMonitor()   # CPU senza Afterburner, se LibreHardwareMonitor è aperto
         self.rtss.start()
         self.vram_tot = None
         self.ram_tot = psutil.virtual_memory().total / 2**20 if psutil else None
@@ -322,6 +325,12 @@ class Sensori:
                         "ventola": s.get("ventola")},
                 "ram": {"usata": r(vm.used / 2**20) if vm else None, "totale": r(self.ram_tot)},
             }
+        if dati["cpu"]["temp"] is None:
+            c = self.lhm.leggi()
+            if c:
+                dati["cpu"].update({k: r(c[k]) for k in ("temp", "watt", "clock") if c[k] is not None and
+                                    (k != "clock" or dati["cpu"]["clock"] is None)})
+                dati["fonte_cpu"] = "librehardwaremonitor"
         fps, stato_rtss = self.rtss.lettura()
         # da Afterburner si tengono gli FPS solo se RivaTuner non si legge e lui invece li ha
         if stato_rtss == "ok" or "fps" not in dati or dati["fps"]["ora"] is None:
@@ -682,6 +691,35 @@ def giochi_steam():
     return _cache_steam["giochi"]
 
 
+def file_playnite():
+    return Path(os.environ.get("APPDATA") or Path.home()) / "SymbioDeck" / "playnite-giochi.json"
+
+
+def giochi_playnite(file=None):
+    """Giochi installati in Playnite (Epic, GOG, EA, Ubisoft, Battle.net, Xbox, emulatori...), esportati dalla sua
+    estensione server/playnite/SymbioDeck (dal 2026-12-11). Playnite (MIT, https://playnite.link) li importa da
+    tutti i launcher: il pannello li avvia passando da lui, con playnite://playnite/start/<id>. Quelli di Steam
+    restano letti da Steam (icona e avvio diretti)."""
+    import re
+    f = Path(file) if file else file_playnite()
+    try:
+        dati = json.loads(f.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    if isinstance(dati, dict):
+        dati = [dati]
+    giochi = []
+    for g in dati if isinstance(dati, list) else []:
+        if not isinstance(g, dict):
+            continue
+        ident, nome = str(g.get("id") or ""), str(g.get("nome") or "").strip()
+        if not re.fullmatch(r"[0-9a-fA-F-]{36}", ident) or not nome or str(g.get("fonte", "")).lower() == "steam":
+            continue
+        giochi.append({"nome": nome[:60], "target": f"playnite://playnite/start/{ident}", "tipo": "playnite",
+                       "icona": g.get("copertina") or g.get("icona")})
+    return sorted(giochi, key=lambda g: g["nome"].lower())
+
+
 def immagine_steam(target):
     """Icona quadrata del gioco dalla cache di Steam (librarycache/<appid>/), se c'è."""
     appid = target.rsplit("/", 1)[-1]
@@ -702,6 +740,8 @@ def catalogo():
     """Tutto quello che si può mettere nella griglia: menu Start + giochi Steam."""
     # i giochi Steam hanno anche un collegamento nel menu Start: vince la voce Steam (icona e avvio migliori)
     voci = list(giochi_steam())
+    nomi = {g["nome"].lower() for g in voci}
+    voci += [g for g in giochi_playnite() if g["nome"].lower() not in nomi]
     nomi = {g["nome"].lower() for g in voci}
     voci += [dict(a, tipo="start") for a in elenco_app() if a["nome"].lower() not in nomi]
     nomi |= {a["nome"].lower() for a in voci}
@@ -1645,6 +1685,8 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(200, self.server.campionatore.ultima or {})
         if u.path == "/api/flusso":
             return self.flusso(self.headers.get("X-Token") or (q.get("t") or [""])[0], livello)
+        if u.path == "/api/abitudini":
+            return self.manda(200, self.proposte_abitudini())
         if u.path == "/api/config":
             return self.manda(200, {"app": cfg["app"], "scorciatoie": cfg["scorciatoie"],
                                     "monitor": bool(cfg.get("monitor")),
@@ -1733,6 +1775,14 @@ class Gestore(BaseHTTPRequestHandler):
         noti = {a["target"] for a in cfg["app"] + cfg.get("monitor_app", [])} | {a["target"] for a in catalogo()}
         if target not in noti:
             return self.manda(404, {"errore": "icona sconosciuta"})
+        if target.startswith("playnite://playnite/start/"):
+            g = next((x for x in giochi_playnite() if x["target"] == target), None)
+            f = Path(g["icona"]) if g and g.get("icona") else None
+            if f and f.is_file() and f.suffix.lower() in (".png", ".jpg", ".jpeg", ".ico", ".webp"):
+                tipi = {".png": "image/png", ".ico": "image/x-icon", ".webp": "image/webp"}
+                return self.manda(200, f.read_bytes(), tipi.get(f.suffix.lower(), "image/jpeg"),
+                                  {"Cache-Control": "max-age=86400"})
+            return self.manda(404, {"errore": "icona non disponibile"})
         if target.startswith("steam://rungameid/"):
             f = immagine_steam(target)
             if f:
@@ -1831,6 +1881,11 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, {"ok": deciso})
             if u.path == "/api/config":
                 return self.manda(200, self.aggiorna_config(dati, livello))
+            if u.path == "/api/abitudini/accetta":
+                return self.manda(200, self.accetta_abitudine(dati, livello))
+            if u.path == "/api/abitudini/rifiuta":
+                self.server.abitudini.rifiuta(str(dati.get("testo", "")))
+                return self.manda(200, {"ok": True})
             if u.path == "/api/casa":   # dal tablet, da Jarvis o dalle impostazioni: un comando ad Alexa
                 return self.manda(200, self.comando_casa(dati))
             if u.path == "/api/casa/azione":   # liste, sveglie, sensori, annunci, routine, musica (casa.py)
@@ -1964,6 +2019,7 @@ class Gestore(BaseHTTPRequestHandler):
                 raise ValueError("app non configurata")
             os.startfile(voce["target"])
             log("apro", voce["nome"])
+            self._abitudine("apri:" + voce["nome"])
             return {"ok": True}
         if tipo == "monitor_app":
             voce = next((a for a in cfg.get("monitor_app", []) if a["id"] == d.get("id")), None)
@@ -2009,7 +2065,38 @@ class Gestore(BaseHTTPRequestHandler):
             comando = voce["comando"]
         else:
             comando = d.get("comando", "")
-        return self.casa().esegui(comando, da=str(d.get("da") or "pannello")[:20])
+        da = str(d.get("da") or "pannello")[:20]
+        risposta = self.casa().esegui(comando, da=da)
+        if da not in ("scorciatoia", "sequenza", "gesto"):
+            try:
+                self._abitudine("alexa:" + casa_alexa.pulisci_comando(comando))
+            except ValueError:
+                pass
+        return risposta
+
+    def _abitudine(self, passo):
+        """Un'azione fatta a mano: abitudini.py conta le sequenze ripetute e le propone come scorciatoia."""
+        a = getattr(self.server, "abitudini", None)
+        if a is not None:
+            try:
+                a.registra(passo)
+            except Exception as e:
+                log("abitudini:", repr(e))
+
+    def proposte_abitudini(self):
+        a = getattr(self.server, "abitudini", None)
+        if a is None:
+            return {"proposte": []}
+        return {"proposte": a.proposte([x.get("tasti", "") for x in self.server.cfg["scorciatoie"]])}
+
+    def accetta_abitudine(self, d, livello):
+        """La proposta diventa una scorciatoia (in fondo alla griglia), passando dalla validazione di sempre."""
+        testo = sequenze.normalizza(str(d.get("testo", "")))
+        attuali = [dict(x) for x in self.server.cfg["scorciatoie"]]
+        if len(attuali) >= 18:
+            raise ValueError("ci sono già 18 scorciatoie: togline una dalle impostazioni")
+        attuali.append({"nome": str(d.get("nome") or testo)[:30], "tasti": testo, "icona": "✨"})
+        return self.aggiorna_config({"scorciatoie": attuali}, livello)
 
     def esegui_sequenza(self, testo):
         """Una scorciatoia: una combinazione di tasti o più passi separati da ";" (sequenze.py)."""
@@ -2811,6 +2898,7 @@ def main():
     srv.gesti = gesti
     srv_pronto["srv"] = srv
     srv.casa = casa_alexa.Casa(QUI, log)
+    srv.abitudini = abitudini.Abitudini(QUI / "abitudini.json")
     srv.jarvis = cfg.get("jarvis") is not False and jarvis_installato()
     avvia_custode_jarvis(cfg)
     threading.Thread(target=avvia_https_xr, args=(srv,), daemon=True).start()

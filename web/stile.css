@@ -141,6 +141,14 @@ body.modifica .comandi { margin-bottom: 52px; }
 #avviso { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 8px 14px; border-radius: 10px;
   background: #3a1d24; border: 1px solid rgba(255, 77, 94, .4); font-size: 13px; }
 
+/* proposta dalle abitudini (server/abitudini.py): una sequenza che ripeti diventa un pulsante */
+#proposta { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 19; display: flex; gap: 10px;
+  align-items: center; padding: 10px 14px; border-radius: 12px; background: #142233; border: 1px solid rgba(53, 200, 255, .45);
+  font-size: 13px; max-width: 92vw; }
+#proposta button { padding: 7px 12px; border-radius: 9px; background: rgba(255, 255, 255, .08); }
+#proposta #proposta-si { background: #35c8ff; color: #04121c; font-weight: 600; }
+#proposta.nascosto { display: none; }
+
 /* tastiera aperta: la finestra sta nella metà alta dello schermo */
 .riga-cerca { display: flex; gap: 8px; }
 .riga-cerca input { flex: 1; }

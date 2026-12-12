@@ -30,6 +30,36 @@
     });
   }
 
+  // ------------------------------------------------------------ proposte dalle abitudini (server/abitudini.py)
+  // "Lo fai spesso: Steam + luci. Aggiungo un pulsante?" Una alla volta, al massimo ogni 10 minuti.
+  var proposta = null, ultimaProposta = 0;
+  function guardaAbitudini() {
+    if (proposta || Date.now() - ultimaProposta < 600000) return;
+    api("/api/abitudini").then(function (d) {
+      var p = (d.proposte || [])[0];
+      if (!p || proposta) return;
+      proposta = p;
+      ultimaProposta = Date.now();
+      $("proposta-testo").textContent = "Lo fai spesso (" + p.giorni + " giorni): " + p.passi.join(" → ") + ". Un pulsante?";
+      $("proposta").classList.remove("nascosto");
+    }).catch(function () {});
+  }
+  function chiudiProposta() { proposta = null; $("proposta").classList.add("nascosto"); }
+  $("proposta-si").onclick = function () {
+    var p = proposta;
+    chiudiProposta();
+    api("/api/abitudini/accetta", { testo: p.testo, nome: p.nome }).then(function () {
+      avviso("Aggiunto: " + p.nome); caricaConfig();
+    }, function (e) { avviso(e.message); });
+  };
+  $("proposta-no").onclick = function () {
+    var p = proposta;
+    chiudiProposta();
+    api("/api/abitudini/rifiuta", { testo: p.testo }).catch(function () {});
+  };
+  setTimeout(guardaAbitudini, 20000);
+  setInterval(guardaAbitudini, 120000);
+
   function avviso(testo) {
     var a = $("avviso");
     a.textContent = testo;
