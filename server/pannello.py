@@ -37,6 +37,7 @@ import carica
 import casa as casa_alexa
 import configura
 import gesti as gesti_mano
+import lhm
 import lingue
 import modello_locale
 import rileva
@@ -242,6 +243,7 @@ class Sensori:
     def __init__(self):
         self.ab = Afterburner()
         self.rtss = RivaTuner(log)   # FPS diretti da RivaTuner: non servono più ad Afterburner
+        self.lhm = lhm.LibreHardwareMonitor()   # CPU senza Afterburner, se LibreHardwareMonitor è aperto
         self.rtss.start()
         self.vram_tot = None
         self.ram_tot = psutil.virtual_memory().total / 2**20 if psutil else None
@@ -323,6 +325,12 @@ class Sensori:
                         "ventola": s.get("ventola")},
                 "ram": {"usata": r(vm.used / 2**20) if vm else None, "totale": r(self.ram_tot)},
             }
+        if dati["cpu"]["temp"] is None:
+            c = self.lhm.leggi()
+            if c:
+                dati["cpu"].update({k: r(c[k]) for k in ("temp", "watt", "clock") if c[k] is not None and
+                                    (k != "clock" or dati["cpu"]["clock"] is None)})
+                dati["fonte_cpu"] = "librehardwaremonitor"
         fps, stato_rtss = self.rtss.lettura()
         # da Afterburner si tengono gli FPS solo se RivaTuner non si legge e lui invece li ha
         if stato_rtss == "ok" or "fps" not in dati or dati["fps"]["ora"] is None:
@@ -683,6 +691,35 @@ def giochi_steam():
     return _cache_steam["giochi"]
 
 
+def file_playnite():
+    return Path(os.environ.get("APPDATA") or Path.home()) / "SymbioDeck" / "playnite-giochi.json"
+
+
+def giochi_playnite(file=None):
+    """Giochi installati in Playnite (Epic, GOG, EA, Ubisoft, Battle.net, Xbox, emulatori...), esportati dalla sua
+    estensione server/playnite/SymbioDeck (dal 2026-12-11). Playnite (MIT, https://playnite.link) li importa da
+    tutti i launcher: il pannello li avvia passando da lui, con playnite://playnite/start/<id>. Quelli di Steam
+    restano letti da Steam (icona e avvio diretti)."""
+    import re
+    f = Path(file) if file else file_playnite()
+    try:
+        dati = json.loads(f.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    if isinstance(dati, dict):
+        dati = [dati]
+    giochi = []
+    for g in dati if isinstance(dati, list) else []:
+        if not isinstance(g, dict):
+            continue
+        ident, nome = str(g.get("id") or ""), str(g.get("nome") or "").strip()
+        if not re.fullmatch(r"[0-9a-fA-F-]{36}", ident) or not nome or str(g.get("fonte", "")).lower() == "steam":
+            continue
+        giochi.append({"nome": nome[:60], "target": f"playnite://playnite/start/{ident}", "tipo": "playnite",
+                       "icona": g.get("copertina") or g.get("icona")})
+    return sorted(giochi, key=lambda g: g["nome"].lower())
+
+
 def immagine_steam(target):
     """Icona quadrata del gioco dalla cache di Steam (librarycache/<appid>/), se c'è."""
     appid = target.rsplit("/", 1)[-1]
@@ -703,6 +740,8 @@ def catalogo():
     """Tutto quello che si può mettere nella griglia: menu Start + giochi Steam."""
     # i giochi Steam hanno anche un collegamento nel menu Start: vince la voce Steam (icona e avvio migliori)
     voci = list(giochi_steam())
+    nomi = {g["nome"].lower() for g in voci}
+    voci += [g for g in giochi_playnite() if g["nome"].lower() not in nomi]
     nomi = {g["nome"].lower() for g in voci}
     voci += [dict(a, tipo="start") for a in elenco_app() if a["nome"].lower() not in nomi]
     nomi |= {a["nome"].lower() for a in voci}
@@ -1736,6 +1775,14 @@ class Gestore(BaseHTTPRequestHandler):
         noti = {a["target"] for a in cfg["app"] + cfg.get("monitor_app", [])} | {a["target"] for a in catalogo()}
         if target not in noti:
             return self.manda(404, {"errore": "icona sconosciuta"})
+        if target.startswith("playnite://playnite/start/"):
+            g = next((x for x in giochi_playnite() if x["target"] == target), None)
+            f = Path(g["icona"]) if g and g.get("icona") else None
+            if f and f.is_file() and f.suffix.lower() in (".png", ".jpg", ".jpeg", ".ico", ".webp"):
+                tipi = {".png": "image/png", ".ico": "image/x-icon", ".webp": "image/webp"}
+                return self.manda(200, f.read_bytes(), tipi.get(f.suffix.lower(), "image/jpeg"),
+                                  {"Cache-Control": "max-age=86400"})
+            return self.manda(404, {"errore": "icona non disponibile"})
         if target.startswith("steam://rungameid/"):
             f = immagine_steam(target)
             if f:

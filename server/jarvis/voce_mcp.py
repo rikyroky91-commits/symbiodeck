@@ -14,6 +14,7 @@ fa l'esecutore, un Claude Code completo in un processo a parte. Questi strumenti
   seconda_opinione   - una domanda a Muse Spark di Meta, anche guardando lo schermo (muse.py)
   dimentica(numero)  - toglie dalla memoria il fatto con quel numero
   promemoria(...)    - un promemoria a un'ora precisa (quelli semplici li capisce Jarvis da solo, senza Claude)
+  tempo_al_pc(...)   - quanto tempo e su quali app, da ActivityWatch se c'è (attivita.py, dal 2026-12-11)
 Lo avvia la voce (vedi cervello.py, --mcp-config):  python voce_mcp.py
 """
 import json
@@ -220,6 +221,17 @@ def promemoria(quando: str, testo: str) -> str:
     except OSError as e:
         return f"Promemoria non salvato: {e}"
     return f"Promemoria salvato per {quando}."
+
+
+@server.tool()
+def tempo_al_pc(periodo: str = "oggi") -> str:
+    """Quanto tempo l'utente ha passato davanti al PC e su quali app (giochi compresi): "oggi", "ieri" o
+    "settimana". Lo legge da ActivityWatch sul PC, se è installato. Di' il totale e le prime due o tre app in una
+    frase; se ne servono di più, mostrale con mostra_scheda (grafico a barre, ore)."""
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from attivita import riassunto
+    return riassunto(periodo)
 
 
 if __name__ == "__main__":
