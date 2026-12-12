@@ -218,6 +218,14 @@ def test_modello_vero_se_presente():
     assert 0.0 <= p <= 1.0 and time.time() - t < 2
 
 
+
+def test_fine_turno_assegnato_una_volta():
+    """Il 2026-12-12 un vecchio self.fine_turno = threading.Event() più in basso in __init__ sovrascriveva FineTurno:
+    sul PC vero ciclo_ascolto cadeva a ogni giro ("'Event' object has no attribute 'prepara'"). I test qui sopra
+    costruiscono Jarvis senza __init__ e non lo vedevano."""
+    sorgente = (Path(__file__).resolve().parent.parent / "server" / "jarvis" / "principale.py").read_text(encoding="utf-8")
+    assert sorgente.count("self.fine_turno = ") == 1, "self.fine_turno va assegnato solo a FineTurno"
+
 if __name__ == "__main__":
     for nome, f in list(globals().items()):
         if nome.startswith("test_"):

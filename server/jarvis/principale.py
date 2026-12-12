@@ -388,7 +388,6 @@ class Jarvis:
         self.parola = None
         self.risposta = ""
         self.ultima_azione = ""
-        self.fine_turno = threading.Event()
         self.domanda = False       # l'ultima frase detta era una domanda
         self.richiesta = ""        # ultima richiesta dell'utente (per gli aggiornamenti)
         self.azioni = []           # (ora, descrizione) delle azioni del turno in corso
@@ -1431,7 +1430,6 @@ class Jarvis:
                     self.scarta = False
                     testo = "(continuo quello che stavo dicendo) " + testo
                 self.risposta, self.ultima_azione = "", ""
-                self.fine_turno.clear()
                 self.imposta_stato("lavoro")
                 self.richiesta, self.azioni, self.detti = testo, [], []
                 self.ultima_attivita = time.time()
