@@ -1739,7 +1739,7 @@ jarvis-fr, PhoneBox) e quelle contro i vincoli di Jarvis (tutto in casa, niente 
   un movimento che la tocca). Il tablet le riporta sulla sua griglia con la rotazione della foto
   (`Sentinella.preparaZone`; gli stessi conti in `sentinella.griglia_zone`, confrontati su 400 punti). Serve
   l'app del tablet **1.17.0** (codice 29, Sentinella.java cambiata): APK generico costruito su Windows il 2026-12-12,
-  firmato con la stessa chiave della v1.16.0.
+  firmato con la stessa chiave della v1.16.0, pubblicato nella release v1.17.0.
 - **Proposte dalle abitudini** (`server/abitudini.py`; idea da "Built for you" di DodaiOS, Apache 2.0): i tocchi del
   pannello (app, comandi della casa, anche da Jarvis) in catene di 3 minuti; una sequenza vista in 3 giorni diversi
   su 14 diventa sul tablet "Lo fai spesso… Un pulsante?": Aggiungi crea una scorciatoia a più passi, No non la
@@ -1772,5 +1772,4 @@ jarvis-fr, PhoneBox) e quelle contro i vincoli di Jarvis (tutto in casa, niente 
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
 push. Se cambia l'app del tablet: nuova versione in `costruisci.py`, APK generico (`--generico`) e release
-`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.16.0 (2026-12-06, Wi-Fi in HTTPS con certificato fissato, codice di abbinamento e Nuova chiave);
-1.17.0 (zone della sentinella) costruita il 2026-12-12, release ancora da pubblicare; app iPhone/Watch: `jarvis-ios-N`.
+`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.17.0 (2026-12-12, zone della sentinella, proposte dalle abitudini, schede di dati di Jarvis); app iPhone/Watch: `jarvis-ios-N`.
