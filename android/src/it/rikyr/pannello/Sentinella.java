@@ -34,6 +34,7 @@ import android.util.Size;
 import android.view.Surface;
 import android.view.WindowManager;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -153,6 +154,7 @@ final class Sentinella {
     private int[] coda;
     private final int[] istogramma = new int[256];
     private int sopraDiFila = 0;
+    private int sopraValidi = 0;                    // analisi di fila con un movimento che conta (zone d'allarme)
     private volatile int fotogrammi = 0;
     private volatile float luce = -1;               // luce media dell'ultimo fotogramma (0-255)
     private volatile boolean notte = false;
@@ -161,6 +163,15 @@ final class Sentinella {
     private float movimentoMax = 0;                 // per il registro: la macchia più grande (frazione) in 30 s
     private final ArrayList<byte[]> anello = new ArrayList<>();   // JPEG degli ultimi ~2 s (solo senza video)
     private static final int GW = 64, GH = 48;
+    // zone disegnate sulla foto (config "zone", dal 2026-12-11; idea dalle zone e maschere di Frigate): "ignora" =
+    // celle che non contano mai (TV, tende); "allarme" = se ce ne sono, scatta solo una macchia che ne tocca una.
+    // Disegnate sulla foto DRITTA: si riportano sulla griglia del sensore con la rotazione dell'EXIF (come
+    // sentinella.griglia_zone in Python, che le prove usano per controllare i conti)
+    private volatile JSONArray zone = new JSONArray();
+    private boolean[] celleIgnora, celleAllarme;    // celleAllarme null: nessuna zona d'allarme
+    private String zoneFatte = "";
+    private long rotazioneLetta = 0;
+    private int rotazioneZone = -1;
 
     // audio
     private final byte[] anelloAudio = new byte[16000 * 2 * 6];  // ultimi 6 s di PCM 16 kHz
@@ -409,6 +420,62 @@ final class Sentinella {
         pausa = limita(imp.optInt("pausa", 20), 5, 600);
         schermo = imp.optString("schermo", "attenuato");
         modoNotte = imp.optString("notte", "auto");
+        JSONArray z = imp.optJSONArray("zone");
+        zone = z != null ? z : new JSONArray();
+    }
+
+    /** Le maschere delle zone sulla griglia, rifatte quando cambiano le zone o la rotazione (letta ogni 2 s). */
+    private void preparaZone(long ora) {
+        if (ora - rotazioneLetta > 2000 || rotazioneZone < 0) { rotazioneLetta = ora; rotazioneZone = rotazione(); }
+        String firma = zone.toString() + "@" + rotazioneZone;
+        if (firma.equals(zoneFatte)) return;
+        zoneFatte = firma;
+        celleIgnora = null; celleAllarme = null;
+        if (zone.length() == 0) return;
+        boolean[] ig = new boolean[GW * GH], al = new boolean[GW * GH];
+        boolean conIgnora = false, conAllarme = false;
+        for (int gy = 0; gy < GH; gy++) {
+            for (int gx = 0; gx < GW; gx++) {
+                float[] uv = sulFoto((gx + 0.5f) / GW, (gy + 0.5f) / GH, rotazioneZone);
+                for (int k = 0; k < zone.length(); k++) {
+                    JSONObject zz = zone.optJSONObject(k);
+                    if (zz == null || !dentro(uv[0], uv[1], zz.optJSONArray("punti"))) continue;
+                    if ("ignora".equals(zz.optString("tipo"))) { ig[gy * GW + gx] = true; conIgnora = true; }
+                    else if ("allarme".equals(zz.optString("tipo"))) { al[gy * GW + gx] = true; }
+                }
+            }
+        }
+        for (int k = 0; k < zone.length(); k++) {
+            JSONObject zz = zone.optJSONObject(k);
+            if (zz != null && "allarme".equals(zz.optString("tipo"))) conAllarme = true;
+        }
+        celleIgnora = conIgnora ? ig : null;
+        celleAllarme = conAllarme ? al : null;
+        Log.i(TAG, "zone: " + zone.length() + " (rotazione " + rotazioneZone + ")");
+    }
+
+    /** Da un punto del sensore (0..1) alla foto raddrizzata: ruotata di r gradi in senso orario. */
+    static float[] sulFoto(float x, float y, int r) {
+        switch (((r % 360) + 360) % 360) {
+            case 90: return new float[]{1 - y, x};
+            case 180: return new float[]{1 - x, 1 - y};
+            case 270: return new float[]{y, 1 - x};
+            default: return new float[]{x, y};
+        }
+    }
+
+    /** Punto dentro il poligono [[x, y], ...] (regola pari-dispari). */
+    static boolean dentro(float x, float y, JSONArray punti) {
+        if (punti == null || punti.length() < 3) return false;
+        boolean d = false;
+        for (int i = 0, j = punti.length() - 1; i < punti.length(); j = i++) {
+            JSONArray a = punti.optJSONArray(i), b = punti.optJSONArray(j);
+            if (a == null || b == null) return false;
+            double xi = a.optDouble(0), yi = a.optDouble(1), xj = b.optDouble(0), yj = b.optDouble(1);
+            double dy = yj - yi;
+            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (dy == 0 ? 1e-12 : dy) + xi) d = !d;
+        }
+        return d;
     }
 
     private static int limita(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
@@ -801,13 +868,15 @@ final class Sentinella {
         for (int i = 0; i < 256; i++) { cum += istogramma[i]; if (cum >= meta) { mediana = i; break; } }
         // soglia per cella: sopra il rumore del sensore (al buio è alto), più bassa con la sensibilità alta
         float sogliaCella = Math.max(26f - 1.5f * sensMovimento, 3.5f * mediana + 3);
+        preparaZone(ora);
+        boolean[] ignora = celleIgnora;
         int cambi = 0, piu = 0;
         for (int i = 0; i < n; i++) {
-            boolean c = Math.abs(diff[i]) > sogliaCella;
+            boolean c = Math.abs(diff[i]) > sogliaCella && (ignora == null || !ignora[i]);
             cambiate[i] = c;
             if (c) { cambi++; if (diff[i] > 0) piu++; }
         }
-        int macchia = macchiaPiuGrande();
+        int macchia = macchiaPiuGrande(null);
         float frazione = (float) macchia / n;
         if (frazione > movimentoMax) movimentoMax = frazione;
         // tanta parte dell'immagine cambiata tutta nello stesso verso: è la luce (sole, nuvola, lampada), non movimento
@@ -815,11 +884,16 @@ final class Sentinella {
         int minimo = Math.max(3, Math.round(200f * (float) Math.pow(0.63, sensMovimento - 1)));
         boolean mosso = macchia >= minimo;
         if (macchia >= MACCHIA_GESTI && gestiAttivi()) svegliaGesti(ora, 3000);
+        // con zone d'allarme: lo sfondo si muove come sempre, ma scatta solo una macchia abbastanza grande che le tocca
+        boolean[] allarme = celleAllarme;
+        boolean valido = mosso && (allarme == null || macchiaPiuGrande(allarme) >= minimo);
         sopraDiFila = mosso ? sopraDiFila + 1 : 0;
         float a = mosso ? 0.01f : 0.08f;      // lo sfondo segue i cambiamenti lenti; fermo mentre qualcosa si muove
         for (int i = 0; i < n; i++) sfondo[i] = sfondo[i] * (1 - a) + griglia[i] * a;
-        if (sopraDiFila >= 2 && movimentoOn && armata()) {
+        sopraValidi = valido ? sopraValidi + 1 : 0;
+        if (sopraDiFila >= 2 && sopraValidi >= 2 && movimentoOn && armata()) {
             sopraDiFila = 0;
+            sopraValidi = 0;
             scatta("movimento", Math.round(frazione * 10000) / 10000.0);
         }
     }
@@ -831,17 +905,20 @@ final class Sentinella {
     }
 
     /** La macchia più grande di celle cambiate che si toccano (anche in diagonale). */
-    private int macchiaPiuGrande() {
+    /** La macchia di celle cambiate più grande; con [tocca] solo tra quelle che toccano almeno una di quelle celle. */
+    private int macchiaPiuGrande(boolean[] tocca) {
         int n = GW * GH, migliore = 0;
         boolean[] visto = new boolean[n];
         for (int s = 0; s < n; s++) {
             if (!cambiate[s] || visto[s]) continue;
             int testa = 0, fondoCoda = 0, conta = 0;
+            boolean toccata = tocca == null;
             coda[fondoCoda++] = s;
             visto[s] = true;
             while (testa < fondoCoda) {
                 int i = coda[testa++];
                 conta++;
+                if (!toccata && tocca[i]) toccata = true;
                 int x = i % GW, y = i / GW;
                 for (int dy = -1; dy <= 1; dy++) {
                     for (int dx = -1; dx <= 1; dx++) {
@@ -852,7 +929,7 @@ final class Sentinella {
                     }
                 }
             }
-            if (conta > migliore) migliore = conta;
+            if (toccata && conta > migliore) migliore = conta;
         }
         return migliore;
     }

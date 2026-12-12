@@ -25,7 +25,8 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, bacchetta, casa_voce, diario, lezioni, llm_locale, memoria, muse, tastiera, ultron, visore
+from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, lezioni, llm_locale, memoria, muse, schede, \
+    tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale
 from .esecutore import trova_claude
@@ -36,7 +37,7 @@ from .promemoria import Promemoria, capisci as capisci_promemoria
 from .quota import QuotaClaude
 from .sicurezza import oscura
 from .trame import Frasi, Interruzione, risposta_conferma
-from .voce_claude import ALLUCINAZIONI, MODELLI_STT, VOCI, Sintesi, Trascrittore
+from .voce_claude import ALLUCINAZIONI, MODELLI_STT, MODELLI_STT_CPU, VOCI, Sintesi, Trascrittore
 
 SERVER = Path(__file__).resolve().parent.parent
 CONFIG_PANNELLO = SERVER / "config.json"
@@ -89,12 +90,15 @@ PREDEFINITE = {
     # velocità a costo zero (nessun token in più, solo un po' di calcolo sul PC):
     "anticipa_trascrizione": True, # Whisper comincia a trascrivere al primo mezzo secondo di silenzio
     "pausa_rapida": 0.8,           # una domanda già completa ("…?") si chiude dopo questo silenzio invece di "pausa"
+    "fine_turno": True,            # Smart Turn (fine_turno.py): capisce dalla voce che hai finito, a 0,3 s di silenzio
+    "soglia_fine_turno": 0.8,      # al primo controllo (0,3 s) serve questa certezza; al secondo (1 s) basta 0,5
     "esito_diretto": True,         # esito breve dell'esecutore detto subito, senza un altro turno della voce
     "rinfresca_voce": 20,          # minuti senza turni dopo cui la voce riparte leggera (con riassunto); 0 = mai
     "preavvio": True,              # voce ed esecutore avviati prima della domanda (zero token)
     "conferme": "irreversibili",   # irreversibili | sempre | mai
     "stt": "auto",
-    "stt_cpu": "medium",           # modello del processore (gioco, modello locale): medium preciso, small veloce
+    "stt_cpu": "parakeet",         # modello del processore (gioco, modello locale): Parakeet veloce e preciso,
+                                   # medium (Whisper, ~3,5 s a frase), small (Whisper, veloce ma sbaglia)
     "accendi_schermo": False,
     "aec_pc": True,                # cancellazione dell'eco sul PC (eco.py): toglie la sua voce dal microfono
     "interrompibile": True,        # mentre parla continua ad ascoltare: se gli parli sopra si ferma
@@ -135,7 +139,7 @@ SCELTE = {
     "modello_voce": ["opus", "sonnet", "haiku"], "modello_compiti": ["opus", "sonnet", "haiku"],
     "effort_voce": ["low", "medium", "high", "xhigh", "max"], "effort_compiti": ["low", "medium", "high", "xhigh", "max"],
     "microfono": ["tablet", "pc"], "casse": ["tablet", "pc"], "conferme": ["irreversibili", "sempre", "mai"],
-    "stt": MODELLI_STT, "stt_cpu": ["medium", "small"], "voce": VOCI, "emergenza": ["auto", "sempre", "mai"],
+    "stt": MODELLI_STT, "stt_cpu": MODELLI_STT_CPU, "voce": VOCI, "emergenza": ["auto", "sempre", "mai"],
     "modello_emergenza": ["27b", "27b-mtp"], "conferma_alta": ["tocco", "voce"],
 }
 # frasi brevi che Jarvis dice spesso: la loro voce si prepara all'avvio e si tiene (niente attesa della sintesi)
@@ -237,7 +241,8 @@ def domanda_completa(testo):
 # ritocchi da applicare una volta anche a un jarvis.json già salvato (che ha i valori di prima), in ordine
 RITOCCHI = [("2026-11-29", {"modello_voce": "haiku", "effort_compiti": "medium"}),
             ("2026-11-29b", {"aggiornamenti_ogni": 20}),
-            ("2026-12-07", {"pausa": 1.8})]
+            ("2026-12-07", {"pausa": 1.8}),
+            ("2026-12-11", {"stt_cpu": "parakeet"})]
 
 
 def aggiorna_modelli(imp):
@@ -334,6 +339,8 @@ class Jarvis:
         # il microfono del Quest (app nativa, "Hey Jarvis" senza toccare la sfera): conta solo col visore addosso
         self.mic_visore = audio.Tablet(lambda b: self._blocco("visore", b))
         self.stt = Trascrittore(self.imp, log)
+        self.fine_turno = fine_turno.FineTurno(log)
+        self.schede = schede.Schede()
         self.tts = Sintesi(self.imp, log)
         self.in_gioco = False
         self.memoria = Memoria(DATI / "fatti.json", estrai=self._estrai, log=log,
@@ -435,6 +442,7 @@ class Jarvis:
                 "gioco": self.in_gioco,
                 "allarme": getattr(self, "allarme", None) or {"attiva": False, "armata": False},
                 "ultron": {"attiva": bool(getattr(self, "ultron_attiva", False))},
+                "schede": self._schede().recenti(),
                 "eco": self.uscita.aec.stato() if self.uscita.aec is not None else None}
 
     def impostazioni_pubbliche(self):
@@ -456,6 +464,7 @@ class Jarvis:
         self.imp["seguito"] = max(0, min(30, int(self.imp["seguito"])))
         self.imp["pausa"] = max(0.6, min(4.0, float(self.imp["pausa"])))
         self.imp["pausa_rapida"] = max(0.5, min(self.imp["pausa"], float(self.imp["pausa_rapida"])))
+        self.imp["soglia_fine_turno"] = max(0.5, min(0.99, float(self.imp["soglia_fine_turno"])))
         self.imp["rinfresca_voce"] = max(0, min(240, int(self.imp["rinfresca_voce"])))
         self.imp["ultron_fronte"] = max(0.3, min(0.95, float(self.imp["ultron_fronte"])))
         self.imp["ultron_vuota_min"] = max(0, min(240, int(self.imp["ultron_vuota_min"])))
@@ -1008,6 +1017,10 @@ class Jarvis:
         # Ultron: mi guardi e parli -> ascolto senza parola chiave. sguardo_da = quando è partita la frase; alla fine
         # vale solo se l'hai guardato per almeno metà del tempo (se no si butta, senza Whisper né Claude)
         sguardo_da, voce_sguardo = None, 0
+        # Smart Turn: a 0,32 s e a 0,96 s di silenzio giudica dalla voce se la frase è finita (in un altro thread)
+        turno, ft = None, getattr(self, "fine_turno", None)
+        if ft is not None and self.imp.get("fine_turno", True):
+            ft.prepara()
         while True:
             try:
                 blocco = self.blocchi.get(timeout=1)
@@ -1129,10 +1142,19 @@ class Jarvis:
                 parlato, silenzio = True, 0
                 self.utente_parla = True
                 anticipo = None              # hai ripreso a parlare: quella trascrizione non vale più
+                turno = None                 # e anche il giudizio di Smart Turn
             elif parlato:
                 silenzio += 1
+                if ft is not None and ft.pronto and self.imp.get("fine_turno", True):
+                    turno = turno or {"chiesti": 0, "p": [None, None]}
+                    quale = fine_turno.controllo_dovuto(silenzio, turno["chiesti"])
+                    if quale is not None:
+                        turno["chiesti"] += 1
+                        threading.Thread(target=self._giudica_turno, args=(np.concatenate(frase), turno, quale),
+                                         daemon=True).start()
                 if anticipo is None and self.stato != "conferma" and self.imp.get("anticipa_trascrizione", True) \
-                        and silenzio == max(3, round(min(0.5, self.imp["pausa"] * 0.5) / 0.08)) \
+                        and (silenzio == max(3, round(min(0.5, self.imp["pausa"] * 0.5) / 0.08))
+                             or self._p_turno(turno)) \
                         and not getattr(self, "_anticipo_in_corso", False):
                     anticipo = {"fatto": threading.Event(), "testo": None, "errore": None}
                     threading.Thread(target=self._anticipa, args=(np.concatenate(frase), anticipo),
@@ -1161,9 +1183,13 @@ class Jarvis:
             pausa = self.imp["pausa"]
             if anticipo is not None and anticipo["fatto"].is_set() and frase_sospesa(anticipo["testo"]):
                 pausa += self.imp.get("pausa_sospesa", 1.2)
-            if rapida or silenzio >= round(pausa / 0.08) or durata > 40:  # la frase è finita
+            finita = self._turno_finito(turno, anticipo)
+            if rapida or finita or silenzio >= round(pausa / 0.08) or durata > 40:  # la frase è finita
                 if rapida:
                     log("frase chiusa prima: domanda completa", f"({silenzio * 0.08:.1f}s di silenzio)")
+                elif finita:
+                    log(f"frase chiusa prima: fine turno (p={finita:.2f}, {silenzio * 0.08:.2f}s di silenzio)")
+                turno = None
                 pcm = np.concatenate(frase)
                 frase, parlato, silenzio, inizio_ascolto = [], False, 0, 0
                 self.utente_parla = False
@@ -1188,6 +1214,46 @@ class Jarvis:
                     self._suona("capito")
                     self.richieste.put((tipo_voce, (pcm, anticipo)) if anticipo is not None else (tipo_voce, pcm))
                 anticipo = None
+
+    def _giudica_turno(self, pcm, turno, quale):
+        """Thread: Smart Turn sulla frase fin qui (qualche decina di ms sul processore)."""
+        try:
+            turno["p"][quale] = self.fine_turno.probabilita(pcm)
+        except Exception as e:
+            log("fine turno: errore, resta la pausa fissa:", repr(e))
+            self.fine_turno.sessione = None  # fino al riavvio: pausa fissa
+
+    def _p_turno(self, turno):
+        """La probabilità di Smart Turn se dice che la frase è finita, altrimenti 0. Al primo controllo (0,32 s di
+        silenzio) serve "soglia_fine_turno", al secondo (0,96 s) basta 0,5."""
+        if not turno or not self.imp.get("fine_turno", True):
+            return 0
+        soglie = (self.imp.get("soglia_fine_turno", 0.8), 0.5)
+        for p, soglia in zip(turno["p"], soglie):
+            if p is not None and p >= soglia:
+                return p
+        return 0
+
+    def _turno_finito(self, turno, anticipo):
+        """Si chiude la frase per Smart Turn? Ritorna la probabilità o 0. Appena Smart Turn dice "finita" parte la
+        trascrizione anticipata; se il riconoscimento è veloce (scheda video, Parakeet) si aspetta quel testo, che
+        vince sempre se finisce a metà ("…e", "allora,"). Col riconoscimento lento si chiude subito: se continui a
+        parlare entro 10 s la risposta si butta e Claude riceve la frase intera (come prima)."""
+        p = self._p_turno(turno)
+        if not p:
+            return 0
+        if anticipo is not None and anticipo["fatto"].is_set():
+            return 0 if frase_sospesa(anticipo["testo"]) else p
+        if anticipo is not None and self._stt_veloce():
+            return 0
+        return p
+
+    def _stt_veloce(self):
+        veloce = getattr(getattr(self, "stt", None), "veloce", None)
+        try:
+            return bool(veloce()) if callable(veloce) else False
+        except Exception:
+            return False
 
     def _anticipa(self, pcm, anticipo):
         """Thread: la trascrizione anticipata (una per volta: sul processore dura ~3,5 s)."""
@@ -1632,6 +1698,34 @@ class Jarvis:
             self.evento(visore={"cosa": cosa, "numero": int(d.get("numero") or 1)})
             return {"ok": True, "messaggio": "Fatto nel visore."}
         return {"ok": False, "messaggio": "Cosa mostrare? cartella, file, finestra, schermo, finestre o chiudi."}
+
+    def _schede(self):
+        if getattr(self, "schede", None) is None:
+            self.schede = schede.Schede()
+        return self.schede
+
+    def mostra_scheda(self, d):
+        """Dagli strumenti (visore_mcp.mostra_scheda): una scheda di dati sul tablet e nel visore. Ritorna un
+        messaggio per il modello: se lo schema non va, gli dice cosa correggere."""
+        try:
+            scheda = schede.valida(d, leggibile=visore.leggibile)
+        except (ValueError, PermissionError) as e:
+            return {"ok": False, "messaggio": f"Scheda non valida: {e}"}
+        self._schede().aggiungi(scheda)
+        self.evento(scheda=scheda)
+        dove = []
+        if scheda["dove"] in ("auto", "tablet"):
+            dove.append("tablet")
+        if scheda["dove"] in ("auto", "visore") and getattr(self, "visori", 0):
+            dove.append("visore")
+        return {"ok": True, "id": scheda["id"],
+                "messaggio": f"Scheda mostrata ({' e '.join(dove) or 'tablet'}). Di' solo una frase breve, i "
+                             "dettagli sono già sulla scheda."}
+
+    def chiudi_scheda(self, ident=None):
+        tolta = self._schede().chiudi(ident)
+        self.evento(scheda_chiusa={"id": ident})
+        return tolta
 
     def _fine_conferma(self):
         """Conferma o domanda chiusa (risposta, scadenza, chiusa da fuori): mai restare nello stato "conferma". Prima,
@@ -2766,6 +2860,8 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(200, self.j.claude.stato_lavoro())
         if u.path == "/jarvis/stato":
             return self.manda(200, self.j.istantanea())
+        if u.path == "/jarvis/schede":
+            return self.manda(200, {"schede": self.j._schede().recenti()})
         if u.path == "/jarvis/flusso":
             return self.flusso()
         if u.path == "/jarvis/dispositivi":
@@ -2940,6 +3036,11 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, j.chiedi_e_aspetta(testo, attesa, parla or self.da_casa()))
             if u.path == "/jarvis/interno/visore":
                 return self.manda(200, j.mostra_nel_visore(d))
+            if u.path == "/jarvis/interno/scheda":
+                return self.manda(200, j.mostra_scheda(d))
+            if u.path == "/jarvis/scheda/chiudi":       # dal tablet o dal visore: la ✕ della scheda
+                ident = d.get("id")
+                return self.manda(200, {"ok": j.chiudi_scheda(int(ident) if ident is not None else None)})
             if u.path == "/jarvis/interno/guarda":
                 return self.manda(200, j.guarda(str(d.get("motivo", "")), str(d.get("dispositivo", "auto"))))
             if u.path == "/jarvis/domanda/chiudi":

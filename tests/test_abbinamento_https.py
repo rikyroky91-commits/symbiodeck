@@ -2,6 +2,7 @@
 più in UDP né in chiaro, tablet e PC mostrano lo stesso codice di 6 cifre, un tablet già abbinato verifica l'impronta
 con un HMAC della sua chiave. Gira anche fuori da Windows (pannello con user32 finto, come test_xr_https.py):
 python -m pytest tests/test_abbinamento_https.py"""
+import contextlib
 import ctypes
 import hashlib
 import hmac
@@ -24,8 +25,11 @@ NONCE = "nonce-di-prova-0123456789"
 
 
 def _pannello():
-    with mock.patch.object(ctypes, "windll", mock.MagicMock(), create=True), \
-            mock.patch.object(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE, create=True):
+    # su Windows niente finto: con windll finto il thread di RivaTuner legge da un MagicMock e va in ricorsione
+    with contextlib.ExitStack() as finti:
+        if sys.platform != "win32":
+            finti.enter_context(mock.patch.object(ctypes, "windll", mock.MagicMock(), create=True))
+            finti.enter_context(mock.patch.object(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE, create=True))
         sys.modules.pop("pannello", None)
         import pannello
     pannello.REGISTRO = Path(tempfile.gettempdir()) / "pannello-prove.log"

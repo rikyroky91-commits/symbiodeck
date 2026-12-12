@@ -34,8 +34,8 @@ server = MCPServer("schermo", instructions=(
     "controllare. Per i testi piccoli usa screenshot con una zona. Preferisci PowerShell quando basta (aprire "
     "programmi, file, impostazioni): il mouse è più lento e fragile. Per le app normali di Windows (Esplora file, "
     "Impostazioni, Blocco note, Office, finestre di dialogo) prova prima controlli + usa_controllo: leggi la "
-    "finestra come testo e agisci per numero, poi richiama controlli per verificare. I giochi e molte app "
-    "Electron/Chrome non espongono i controlli: lì usa screenshot e clic."))
+    "finestra come testo e agisci per numero, poi richiama controlli per verificare. Vale anche per Chrome, Edge "
+    "e le app Electron (la prima lettura le sveglia). I giochi non espongono i controlli: lì usa screenshot e clic."))
 
 
 # ---------------------------------------------------------------- schermo
@@ -264,6 +264,15 @@ def _finestra_uia(titolo):
     return auto.ControlFromHandle(hwnd), (auto.ControlFromHandle(hwnd).Name or "finestra davanti")
 
 
+def _chromium(finestra):
+    """La finestra è di Chrome, Edge o di un'app Electron (classe Chrome_WidgetWin_*)?"""
+    try:
+        radice, _t = _finestra_uia(finestra)
+        return str(radice.ClassName or "").startswith("Chrome_WidgetWin")
+    except Exception:
+        return False
+
+
 def _raccogli(finestra, cerca, massimo):
     """(titolo, [(controllo, tipo, nome, valore, attivo)]) in ordine di lettura. Si rilegge a ogni uso: gli
     oggetti COM non passano bene da un thread all'altro e la finestra può essere cambiata."""
@@ -299,6 +308,12 @@ def controlli(finestra: str = "", cerca: str = "", massimo: int = 150) -> str:
     auto = _uia()
     with auto.UIAutomationInitializerInThread():
         titolo, trovati = _raccogli(finestra, cerca, massimo)
+        if not trovati and _chromium(finestra):
+            # Chrome, Edge ed Electron (Discord, VS Code, Spotify) costruiscono l'albero dell'accessibilità solo
+            # quando un programma lo chiede: alla prima lettura è vuoto, dopo un attimo c'è (dal 2026-12-11,
+            # come la lettura della pagina di Windows-MCP, MIT). Si aspetta un secondo e si rilegge una volta.
+            time.sleep(1.0)
+            titolo, trovati = _raccogli(finestra, cerca, massimo)
     _inventario.update(finestra=finestra or titolo, cerca=cerca, massimo=massimo,
                        nomi=[(t[1], t[2]) for t in trovati])
     if not trovati:

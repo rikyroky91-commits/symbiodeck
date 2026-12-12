@@ -5,6 +5,8 @@ sounddevice>=0.4.6
 openwakeword>=0.6
 onnxruntime>=1.16
 faster-whisper>=1.0
+# riconoscimento vocale veloce sul processore (Parakeet v3, mentre giochi o gira il modello locale)
+onnx-asr[cpu,hub]>=0.13
 edge-tts>=7.0
 miniaudio>=1.59
 # server MCP "schermo": Jarvis vede lo schermo e usa mouse e tastiera

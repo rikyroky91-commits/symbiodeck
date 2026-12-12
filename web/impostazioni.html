@@ -183,6 +183,16 @@
     <p class="nota">Sensibilità, movimento/rumore e schermo si cambiano dal tablet (pulsante 🛡). A voce: "Jarvis, attiva la sentinella",
       "spegni la sentinella", "com'è la sentinella?". Col visore addosso il microfono del tablet resta spento: guarda solo la telecamera.</p>
     <div id="sn-eventi" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px"></div>
+    <h3 style="margin:14px 0 6px">Zone</h3>
+    <p class="nota">Disegnale sull'ultima foto della sentinella, un clic per punto. <b style="color:#ff5468">Ignora</b>: lì il movimento non conta
+      (TV, tende, finestra sulla strada). <b style="color:#4dffb8">Allarme</b>: se ne disegni almeno una, scatta solo un movimento che la tocca
+      (la porta, il corridoio). Valgono dalla prossima analisi del tablet, senza riavviare niente.</p>
+    <div class="barra"><button id="zn-ignora">+ Ignora</button><button id="zn-allarme">+ Allarme</button>
+      <button id="zn-chiudi">Chiudi la zona</button><button id="zn-togli">Togli l'ultima</button>
+      <button id="zn-salva" class="primario">Salva le zone</button><span id="zn-stato" class="nota"></span></div>
+    <div style="position:relative;max-width:640px;margin-top:6px">
+      <img id="zn-foto" alt="" style="width:100%;display:block;border-radius:8px;background:#000;min-height:120px">
+      <canvas id="zn-tela" style="position:absolute;inset:0;width:100%;height:100%;cursor:crosshair"></canvas></div>
   </section>
   <section class="largo" id="gesti-sezione">
     <h2>✋ Gesti <small>la telecamera davanti del tablet guarda la mano e questo PC riconosce il gesto · le immagini restano in memoria qui, non si salvano</small></h2>
@@ -883,6 +893,58 @@
   [["sn-armamento", "armamento"], ["sn-pausa", "pausa"], ["sn-giorni", "conserva_giorni"]].forEach(function (c) {
     $(c[0]).onchange = function () { var o = {}; o[c[1]] = Number(this.value); api("/api/sentinella/impostazioni", o).then(carica); };
   });
+  // ---- zone (sentinella.py "zone"; il tablet le riporta sulla sua griglia con la rotazione della foto)
+  var zone = [], inCorso = null, zoneCaricate = false, fotoZone = "";
+  function disegnaZone() {
+    var t = $("zn-tela"), f = $("zn-foto");
+    t.width = f.clientWidth; t.height = f.clientHeight;
+    var c = t.getContext("2d");
+    c.clearRect(0, 0, t.width, t.height);
+    zone.concat(inCorso ? [inCorso] : []).forEach(function (z) {
+      var col = z.tipo === "ignora" ? "255,84,104" : "77,255,184";
+      c.beginPath();
+      z.punti.forEach(function (p, i) { var x = p[0] * t.width, y = p[1] * t.height; if (i) c.lineTo(x, y); else c.moveTo(x, y); });
+      if (z !== inCorso) c.closePath();
+      c.fillStyle = "rgba(" + col + ",0.22)"; if (z !== inCorso) c.fill();
+      c.strokeStyle = "rgba(" + col + ",0.95)"; c.lineWidth = 2; c.stroke();
+      z.punti.forEach(function (p) { c.fillStyle = "rgba(" + col + ",1)"; c.fillRect(p[0] * t.width - 3, p[1] * t.height - 3, 6, 6); });
+    });
+  }
+  function statoZone(t) { $("zn-stato").textContent = t || (zone.length + " zone" + (inCorso ? " · disegno: " + inCorso.tipo + " (" + inCorso.punti.length + " punti)" : "")); }
+  function nuovaZona(tipo) { chiudiZona(); inCorso = { tipo: tipo, punti: [] }; statoZone(); }
+  function chiudiZona() {
+    if (inCorso && inCorso.punti.length >= 3) zone.push(inCorso);
+    inCorso = null; disegnaZone(); statoZone();
+  }
+  $("zn-ignora").onclick = function () { nuovaZona("ignora"); };
+  $("zn-allarme").onclick = function () { nuovaZona("allarme"); };
+  $("zn-chiudi").onclick = chiudiZona;
+  $("zn-togli").onclick = function () { if (inCorso) inCorso = null; else zone.pop(); disegnaZone(); statoZone(); };
+  $("zn-tela").onclick = function (e) {
+    if (!inCorso) return statoZone("Prima scegli + Ignora o + Allarme");
+    if (inCorso.punti.length >= 20) return statoZone("Al massimo 20 punti: chiudi la zona");
+    var r = this.getBoundingClientRect();
+    inCorso.punti.push([Math.round((e.clientX - r.left) / r.width * 1e4) / 1e4, Math.round((e.clientY - r.top) / r.height * 1e4) / 1e4]);
+    disegnaZone(); statoZone();
+  };
+  $("zn-salva").onclick = function () {
+    chiudiZona();
+    api("/api/sentinella/impostazioni", { zone: zone }).then(function (d) { zone = d.imp.zone || []; disegnaZone(); statoZone("Salvate: " + zone.length + " zone"); },
+      function (e) { statoZone("Non salvate: " + e.message); });
+  };
+  $("zn-foto").onload = disegnaZone;
+  window.addEventListener("resize", disegnaZone);
+  function caricaZone() {
+    api("/api/sentinella?quanti=24").then(function (d) {
+      if (!zoneCaricate) { zone = (d.imp && d.imp.zone) || []; zoneCaricate = true; statoZone(); }
+      var ev = d.eventi.filter(function (e) { return e.foto; })[0];
+      var src = ev ? file(ev, "foto.jpg") : "";
+      if (src && src !== fotoZone) { fotoZone = src; $("zn-foto").src = src; }
+      if (!ev) statoZone("Serve almeno un evento con la foto: accendi la sentinella e passa davanti al tablet");
+    });
+  }
+  caricaZone();
+  setInterval(function () { if (!inCorso) caricaZone(); }, 30000);
   carica();
   setInterval(carica, 5000);
 })();

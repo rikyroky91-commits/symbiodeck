@@ -14,6 +14,31 @@ from .audio import FREQ_OUT
 
 VOCI = ["it-IT-DiegoNeural", "it-IT-GiuseppeMultilingualNeural", "it-IT-ElsaNeural", "it-IT-IsabellaNeural"]
 MODELLI_STT = ["auto", "small", "medium", "large-v3-turbo", "large-v3"]
+MODELLI_STT_CPU = ["parakeet", "medium", "small"]
+PARAKEET = "nemo-parakeet-tdt-0.6b-v3"
+CARTELLA_PARAKEET = Path(__file__).resolve().parent.parent / "jarvis-dati" / "modelli" / "parakeet-tdt-0.6b-v3"
+
+
+class Parakeet:
+    """Riconoscimento vocale sul processore con Parakeet TDT 0.6B v3 di NVIDIA (25 lingue europee, italiano
+    compreso, punteggiatura) via onnx-asr (MIT, https://github.com/istupakov/onnx-asr: solo numpy e onnxruntime,
+    niente torch). Idea dal 2026-12-11: con la scheda video occupata (gioco, modello locale) Whisper medium sul
+    processore impiega ~3,5 s a frase; Parakeet int8 va decine di volte più veloce del tempo reale.
+    Il modello (int8, ~0,7 GB) si scarica una volta da Hugging Face in jarvis-dati/modelli/. Licenza del modello:
+    NVIDIA Open Model License (uso personale e commerciale consentiti)."""
+
+    def __init__(self, cartella=CARTELLA_PARAKEET, thread=4):
+        import onnx_asr
+        import onnxruntime as ort
+        so = ort.SessionOptions()
+        so.intra_op_num_threads = thread
+        self.modello = onnx_asr.load_model(PARAKEET, path=str(cartella), quantization="int8", sess_options=so,
+                                           providers=["CPUExecutionProvider"])
+
+    def trascrivi(self, audio):
+        """audio float32 a 16 kHz -> testo."""
+        risultato = self.modello.recognize(np.ascontiguousarray(audio, dtype=np.float32), sample_rate=16000)
+        return (getattr(risultato, "text", risultato) or "").strip()
 
 
 def _librerie_cuda():
@@ -57,6 +82,7 @@ class Trascrittore:
         self.blocco = threading.Lock()
         self.in_gioco = False      # lo imposta Jarvis (modalità gioco)
         self.gpu_guasta = False    # la GPU non è andata una volta: non si riprova a ogni giro
+        self.parakeet_guasto = False   # Parakeet non c'è (onnx-asr mancante, niente rete): Whisper medium
 
     @staticmethod
     def _gpu_presente():
@@ -73,13 +99,29 @@ class Trascrittore:
         scelto = self.imp.get("stt") or "auto"
         gpu = self._gpu_presente() and not self.gpu_guasta and not self.serve_cpu()
         if scelto == "auto":
-            return ("large-v3-turbo", "cuda") if gpu else (self.imp.get("stt_cpu") or "medium", "cpu")
+            return ("large-v3-turbo", "cuda") if gpu else (self._modello_cpu(), "cpu")
         return scelto, ("cuda" if gpu else "cpu")
+
+    def _modello_cpu(self):
+        nome = self.imp.get("stt_cpu") or "parakeet"
+        return "medium" if nome == "parakeet" and self.parakeet_guasto else nome
+
+    def veloce(self):
+        """True se una frase si trascrive in pochi decimi di secondo (scheda video o Parakeet): allora vale la pena
+        aspettare il testo prima di chiudere una frase (fine_turno)."""
+        return self.dispositivo == "cuda" or self.caricato == "parakeet"
 
     def _carica(self, nome, disp):
         chiave = (nome, disp)
         if chiave in self.modelli:
             return self.modelli[chiave]
+        if nome == "parakeet":
+            t0 = time.time()
+            m = Parakeet()
+            m.trascrivi(np.zeros(16000, dtype=np.float32))   # prova vera: il modello c'è e gira
+            self.modelli[chiave] = m
+            self.log("stt pronto parakeet cpu", f"{time.time() - t0:.1f}s")
+            return m
         from faster_whisper import WhisperModel
         _librerie_cuda()
         t0 = time.time()
@@ -101,20 +143,37 @@ class Trascrittore:
             try:
                 self.modello = self._carica(nome, disp)
             except Exception as e:
-                if disp != "cuda":
+                if disp == "cuda":
+                    self.gpu_guasta = True
+                    self.log("stt su GPU non disponibile, uso la CPU:", repr(e)[:200])
+                    nome, disp = self._modello_cpu(), "cpu"
+                elif nome == "parakeet":
+                    self.parakeet_guasto = True
+                    self.log("stt: Parakeet non disponibile, uso Whisper medium:", repr(e)[:200])
+                    nome = "medium"
+                else:
                     raise
-                self.gpu_guasta = True
-                self.log("stt su GPU non disponibile, uso la CPU:", repr(e)[:200])
-                nome, disp = self.imp.get("stt_cpu") or "medium", "cpu"
-                self.modello = self._carica(nome, disp)
+                try:
+                    self.modello = self._carica(nome, disp)
+                except Exception as e2:
+                    if nome != "parakeet":
+                        raise
+                    self.parakeet_guasto = True
+                    self.log("stt: Parakeet non disponibile, uso Whisper medium:", repr(e2)[:200])
+                    nome = "medium"
+                    self.modello = self._carica(nome, disp)
             self.caricato, self.dispositivo = nome, disp
 
     def precarica_cpu(self):
         """All'avvio, in sottofondo: il modello del processore pronto per la prima partita."""
         try:
             with self.blocco:
-                self._carica(self.imp.get("stt_cpu") or "medium", "cpu")
+                self._carica(self._modello_cpu(), "cpu")
         except Exception as e:
+            if self._modello_cpu() == "parakeet":
+                self.parakeet_guasto = True
+                self.log("stt: Parakeet non disponibile, uso Whisper medium:", repr(e)[:160])
+                return self.precarica_cpu()
             self.log("stt: modello per la CPU non precaricato:", repr(e)[:160])
 
     def libera_gpu_se_serve(self):
@@ -138,6 +197,10 @@ class Trascrittore:
         """pcm16k: array int16 a 16 kHz. Restituisce il testo (vuoto se non ha capito niente)."""
         self.prepara()
         audio = pcm16k.astype(np.float32) / 32768
+        if isinstance(self.modello, Parakeet):
+            testo = self.modello.trascrivi(audio)
+            pulito = testo.lower().strip(" .,!?")
+            return "" if ALLUCINAZIONI.match(pulito) else testo
         segmenti, _info = self.modello.transcribe(
             audio, language="it", beam_size=1 if self.dispositivo == "cpu" else 5, vad_filter=False,
             condition_on_previous_text=False, initial_prompt=SUGGERIMENTO)
@@ -157,10 +220,19 @@ class Trascrittore:
         Restituisce (sì/no, testo capito)."""
         self.prepara()
         audio = pcm16k.astype(np.float32) / 32768
+        modello = self.modello
+        if isinstance(modello, Parakeet):
+            # Parakeet non ha i suggerimenti di Whisper: prima lui (veloce); se non sente il nome si chiede a
+            # Whisper medium sul processore (caricato la prima volta che serve, poi resta)
+            testo = modello.trascrivi(audio)
+            if NOME.search(testo):
+                return True, testo
+            with self.blocco:
+                modello = self._carica("medium", "cpu")
 
         def capisci(**suggerimento):
-            segmenti, _info = self.modello.transcribe(audio, language="it", beam_size=1, vad_filter=False,
-                                                      condition_on_previous_text=False, **suggerimento)
+            segmenti, _info = modello.transcribe(audio, language="it", beam_size=1, vad_filter=False,
+                                                 condition_on_previous_text=False, **suggerimento)
             return " ".join(s.text.strip() for s in segmenti if not _vuoto(s)).strip()
 
         testo = capisci()

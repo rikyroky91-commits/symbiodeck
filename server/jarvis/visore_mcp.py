@@ -22,14 +22,28 @@ server = MCPServer("visore", instructions=(
     "l'utente ha davanti, dalla telecamera del visore o del tablet, sempre col suo permesso."))
 
 
-def _visore(corpo):
-    r = urllib.request.Request(f"http://127.0.0.1:{PORTA}/jarvis/interno/visore", data=json.dumps(corpo).encode("utf-8"),
+def _visore(corpo, percorso="/jarvis/interno/visore"):
+    r = urllib.request.Request(f"http://127.0.0.1:{PORTA}{percorso}", data=json.dumps(corpo).encode("utf-8"),
                                headers={"X-Interno": CHIAVE, "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(r, timeout=20) as risposta:
             return json.loads(risposta.read()).get("messaggio", "fatto")
     except OSError as e:
         return f"Jarvis non raggiungibile: {e}"
+
+
+@server.tool()
+def mostra_scheda(titolo: str, blocchi: list[dict], dove: str = "auto") -> str:
+    """Mostra una scheda di dati sul tablet e (se l'utente lo indossa) nel visore, invece di leggerli ad alta voce.
+    Usala per confronti, elenchi, numeri, classifiche: poi di' solo una frase breve. Al massimo 6 blocchi, tipi:
+      {"tipo": "testo", "testo": "..."}
+      {"tipo": "valori", "voci": [{"nome": "CPU", "valore": "62 °C"}]}            (fino a 8 numeri grandi)
+      {"tipo": "tabella", "colonne": ["Modello", "VRAM"], "righe": [["RTX 5070", "12 GB"]]}  (6 colonne, 20 righe)
+      {"tipo": "elenco", "voci": ["...", "..."]}                                   (fino a 12)
+      {"tipo": "barre", "voci": [{"nome": "Cyberpunk", "valore": 87}], "unita": "fps"}   (numeri, fino a 12)
+      {"tipo": "immagine", "percorso": "C:\\Users\\...\\foto.jpg", "didascalia": "..."}  (file del PC)
+    `dove`: auto (tablet, e visore se collegato), tablet, visore. Solo testo semplice: niente HTML né link."""
+    return _visore({"titolo": titolo, "blocchi": blocchi, "dove": dove}, "/jarvis/interno/scheda")
 
 
 @server.tool()

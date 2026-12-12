@@ -1,0 +1,6 @@
+Id: SymbioDeck_EsportaGiochi
+Name: SymbioDeck - esporta i giochi
+Author: SymbioDeck
+Version: 1.0
+Module: SymbioDeck.psm1
+Type: Script
