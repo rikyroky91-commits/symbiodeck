@@ -463,6 +463,7 @@ class JarvisXrActivity : AppSystemActivity() {
     })
     strumenti = Strumenti(scene, mondo)
     gesti?.magia = strumenti
+    agganciaMicrogesti()
     Cinema.suCambio = { mouse ->
       principale.post {
         Suoni.gesto()
@@ -470,6 +471,35 @@ class JarvisXrActivity : AppSystemActivity() {
             else "✋ Le mani comandano di nuovo il PC")
       }
     }
+  }
+
+  // ---------------------------------------------------------------- microgesti (dal 2026-12-11)
+  // Pollice sul lato dell'indice, mano destra, senza alzare il braccio (MicrogesturesSystem dello Spatial SDK;
+  // idea dal sample XrMicrogestures di Meta): tocco = parla con Jarvis (un altro tocco manda), scorri a sinistra o a
+  // destra = sfoglia il pannello davanti. Il pizzico e i gesti di Gesti.kt restano come prima.
+  private var parlaColPollice = false
+  private fun agganciaMicrogesti() {
+    runCatching {
+      val sistema = systemManager.tryFindSystem<com.meta.spatial.toolkit.MicrogesturesSystem>()
+          ?: com.meta.spatial.toolkit.MicrogesturesSystem().also { systemManager.registerSystem(it) }
+      sistema.addListener { bit, attivo ->
+        if (!attivo) return@addListener
+        principale.post {
+          when (bit) {
+            com.meta.spatial.runtime.MicrogestureBits.RightMicrogestureTapThumb -> {
+              if (provaGesti) jarvis.mostraAvviso("👍 (prova) tocco del pollice")
+              else if (!parlaColPollice) {
+                if (voce.iniziaParlato()) { parlaColPollice = true; jarvis.mostraAvviso("👍 Ti ascolto: tocca di nuovo per mandare") }
+              } else { parlaColPollice = false; voce.fineParlato() }
+            }
+            com.meta.spatial.runtime.MicrogestureBits.RightMicrogestureSwipeLeft ->
+              ordine.lastOrNull()?.let { idDinamici[it] }?.let { sfogliaPannello(it, -1) }
+            com.meta.spatial.runtime.MicrogestureBits.RightMicrogestureSwipeRight ->
+              ordine.lastOrNull()?.let { idDinamici[it] }?.let { sfogliaPannello(it, 1) }
+          }
+        }
+      }
+    }.onFailure { Log.w(Jarvis.TAG, "microgesti non disponibili: $it") }
   }
 
   // ---------------------------------------------------------------- bacchetta magica e mouse virtuale
