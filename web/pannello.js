@@ -104,11 +104,17 @@
     avviso(g.etichetta || g.nome);
   }
 
+  var paginaVista = "";
   function mostra(d) {
     if (d) gestoDati(d.gesto);
     if (d && d.sentinella) sentinellaDati(d.sentinella);
     if (d && d.portal) portalDati(d.portal);
     if (d && d.config && config.versione && d.config !== config.versione) caricaConfig();  // cambiata dal companion
+    // pannello aggiornato sul PC: la pagina si ricarica da sola (prima restava quella vecchia fino a un errore di rete)
+    if (d && d.pagina) {
+      if (!paginaVista) paginaVista = d.pagina;
+      else if (d.pagina !== paginaVista) { paginaVista = d.pagina; location.reload(); }
+    }
     if (!d || !d.cpu) return;
     var c = d.cpu, g = d.gpu, r = d.ram, f = d.fps;
     testo("cpu-carico", num(c.carico));
