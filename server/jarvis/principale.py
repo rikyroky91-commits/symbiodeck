@@ -28,7 +28,7 @@ import numpy as np
 from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, lezioni, llm_locale, memoria, muse, schede, \
     tastiera, ultron, visore
 from .cervello import Cervello
-from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale
+from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale, SintesiMaschile
 from .esecutore import trova_claude
 from .memoria import UTENTE, Memoria
 from .allena_parola import Registrazione
@@ -377,6 +377,7 @@ class Jarvis:
                                  permesso=lambda: bool(self.imp.get("quota_claude")) and self.online_permesso(),
                                  cambiata=self._quota_cambiata)
         self.tts_locale = SintesiLocale(log)
+        self.tts_riserva = SintesiMaschile(log)
         self.claude = None
         self.blocco_cervello = threading.Lock()
         self.cambia_cervello(locale=False)
@@ -1866,7 +1867,9 @@ class Jarvis:
 
     def _frase_aggiornamento(self, nuove=()):
         nuove = list(nuove)
-        worker = llm_locale.attivo(attesa=0.5)   # il worker, se è già acceso: frase più naturale, zero token
+        # Niente più richieste al worker locale (2026-12-12, richiesta dell'utente): con la VRAM piena llama-server
+        # finiva in RAM, ogni frase andava oltre i 4 s, Jarvis la annullava e ne accodava un'altra (GPU al 100%).
+        worker = False
         # se no Muse Ember (pochi centesimi al mese), se c'è la chiave
         con_muse = not worker and self.imp.get("muse_leggeri", True) and muse.pronto(self.imp)
         if worker or con_muse:
@@ -2082,7 +2085,8 @@ class Jarvis:
     def _riassumi_per_voce(self, testo):
         """Riassunto della conversazione per la voce che riparte: il modello locale se è già acceso (zero token),
         se no niente (Cervello usa gli ultimi scambi accorciati)."""
-        if self.in_gioco or not llm_locale.attivo():
+        # il worker locale solo in emergenza (2026-12-12): fuori serve ai lavori di codice delegati, non a Jarvis
+        if self.in_gioco or not (self.emergenza.attiva and not self.emergenza.muse and llm_locale.attivo()):
             if self.imp.get("muse_leggeri", True) and muse.pronto(self.imp):
                 return muse.frase("Riassumi in italiano, in massimo 4 frasi brevi, di cosa parlavano l'utente e "
                                   "Jarvis e cosa è rimasto in sospeso. Solo il riassunto.", testo, self.imp,
@@ -2164,11 +2168,22 @@ class Jarvis:
             return self.voce_pronta[chiave]
         pcm = None
         if online:
-            try:
-                pcm = self.tts.pcm(frase)
-            except Exception as e:
-                log("sintesi vocale online non riuscita, uso Piper:", repr(e)[:120])
-                chiave = chiave[:4] + (False,)
+            # 2026-12-12: se Diego non risponde si riprova, poi la riserva è maschile (Cosimo di Windows), mai
+            # Paola: l'utente non vuole sentire la voce cambiare in una femminile.
+            for tentativo, attesa in enumerate((12, 8)):
+                try:
+                    pcm = self.tts.pcm(frase, attesa=attesa)
+                    break
+                except Exception as e:
+                    log(f"sintesi vocale online non riuscita (tentativo {tentativo + 1}):", repr(e)[:120])
+            if pcm is None:
+                try:
+                    pcm = self.tts_riserva.pcm(frase)
+                    chiave = chiave[:4] + ("cosimo",)
+                    log("frase detta con la voce di riserva maschile (Cosimo)")
+                except Exception as e:
+                    log("voce di riserva maschile non riuscita:", repr(e)[:120])
+                    return audio.suono("errore")
         if pcm is None:
             try:
                 pcm = self.tts_locale.pcm(frase)

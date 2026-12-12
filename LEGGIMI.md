@@ -874,7 +874,21 @@ dettatura o tocco sul pannello) torna da solo al pannello principale.
     voce, e alla fine l'esito torna alla voce come messaggio "[Esito del lavoro …]" che lei racconta. La sua sessione
     è quella che compare nell'app sotto pc-panel;
   - aggiornamenti: il modello locale (`locale.py`, llama-server del worker su 127.0.0.1:8099) se è già acceso, se no
-    Haiku con prompt minimo (~900 token invece di ~18.000).
+    Haiku con prompt minimo (~900 token invece di ~18.000). **Dal 2026-12-12 il worker non si usa più per gli
+    aggiornamenti** (`_frase_aggiornamento`: `worker = False`, su richiesta dell'utente): acceso da un giorno con la
+    VRAM piena (desktop 3,6 GB + Firefox), 1,7 GB del modello erano finiti in RAM, ogni frase superava i 4 s di
+    attesa, Jarvis la annullava e ne mandava un'altra ogni ~30 s: GPU al 100% a 130 W per niente. Ora frase pronta
+    (o Muse Ember se c'è la chiave). Anche il riassunto per la voce che riparte usa il worker solo in emergenza.
+    Nella cartella del worker `start-server.ps1 -SpegniDopoMin 20` (predefinito) lancia `spegni-se-inattivo.ps1`, che
+    spegne llama-server dopo 20 min senza richieste (o dopo 60 min con una richiesta incastrata); la modalità
+    emergenza lo evita passando `LLM_SENZA_SPEGNIMENTO=1` (`modello_locale.py`). Misura del 12/12 con la VRAM
+    occupata da desktop e Firefox: 4 tok/s che calano a 0,3 (a novembre, con la VRAM libera, 40-46).
+    Compila, test_configura passa; **non provato** dal vivo (pannello da riavviare), guardiano non visto scattare.
+  - voce di riserva (2026-12-12): se edge-tts (Diego) non risponde, `_sintetizza` riprova (attese 12 + 8 s, come
+    i 20 s di prima) e poi usa `SintesiMaschile` (`emergenza.py`): Cosimo, voce italiana maschile di Windows (OneCore
+    via SAPI, PCM 24 kHz), non più Piper/Paola, che l'utente non vuole sentire. Emergenza e modalità privata usano
+    ancora Piper. Cosimo provato da solo (sintesi in 0,03 s, sentito dall'utente sulla TV); **non provato** dentro
+    Jarvis acceso (serve il riavvio).
   Provato: "Quanto spazio libero c'è sul disco C?" → la voce risponde subito, l'esecutore usa PowerShell, la voce
   racconta l'esito con un'opinione (18 s in tutto). La delega obbligata della guardia (`JARVIS_DELEGA`) non serve più.
   Prova del Jarvis intero su una porta a parte (`/jarvis/chiedi`): risposta veloce in 5 s, esito in 14 s.

@@ -70,6 +70,40 @@ class SintesiLocale:
         return np.clip(audio, -32768, 32767).astype(np.int16).tobytes()
 
 
+class SintesiMaschile:
+    """Riserva maschile quando edge-tts (Diego) non risponde (2026-12-12): Cosimo, la voce italiana di Windows
+    (OneCore, via SAPI), PCM 24 kHz come edge-tts. L'utente non vuole che la voce cambi in Paola (femminile)."""
+
+    def __init__(self, log):
+        self.log = log
+        self.blocco = threading.Lock()
+
+    def pcm(self, testo):
+        import pythoncom
+        import win32com.client
+        with self.blocco:
+            pythoncom.CoInitialize()
+            try:
+                categoria = win32com.client.Dispatch("SAPI.SpObjectTokenCategory")
+                categoria.SetId(r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices", False)
+                voci = categoria.EnumerateTokens()
+                voce = next((voci.Item(i) for i in range(voci.Count)
+                             if "Cosimo" in voci.Item(i).GetDescription()), None)
+                if voce is None:
+                    raise RuntimeError("voce Cosimo non installata")
+                sapi = win32com.client.Dispatch("SAPI.SpVoice")
+                sapi.Voice = voce
+                formato = win32com.client.Dispatch("SAPI.SpAudioFormat")
+                formato.Type = 34                     # 24 kHz, 16 bit, mono
+                flusso = win32com.client.Dispatch("SAPI.SpMemoryStream")
+                flusso.Format = formato
+                sapi.AudioOutputStream = flusso
+                sapi.Speak(testo, 0)
+                return bytes(flusso.GetData())
+            finally:
+                pythoncom.CoUninitialize()
+
+
 # ---------------------------------------------------------------- cervello locale
 
 CONTESTO_PROFILI = {"27b": 32768, "27b-mtp": 16384}
