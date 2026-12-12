@@ -251,6 +251,7 @@
     // in modifica c'è una colonna in più per il "+", così la griglia non va a capo
     var massimo = modifica ? 7 : 10;   // 5 fisse + 4 più usate stanno su una riga sola
     app.style.setProperty("--colonne", Math.max(3, Math.min(massimo, nApp)));
+    app.classList.toggle("stretta", Math.min(massimo, nApp) > 6);   // tante app: nome sotto l'icona
     sc.style.setProperty("--colonne", Math.max(3, Math.min(modifica ? 7 : 6, nSc)));
 
     function tesseraApp(a, tipo) {

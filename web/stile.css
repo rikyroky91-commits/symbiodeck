@@ -101,6 +101,10 @@ header { display: flex; align-items: center; gap: 16px; height: 42px; flex: none
 .app .tessera img, .app .tessera .lettera { width: 44px; height: 44px; flex: none; border-radius: 10px; }
 .app .tessera .lettera { display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 20px;
   background: var(--colore, #334); color: #fff; }
+/* più di 6 app su una riga: icona sopra e nome sotto, su una riga sola */
+.app.stretta .tessera { flex-direction: column; justify-content: center; gap: 4px; padding: 0 6px; text-align: center; }
+.app.stretta .tessera img, .app.stretta .tessera .lettera { width: 40px; height: 40px; }
+.app.stretta .tessera .nome-t { font-size: 12px; max-width: 100%; display: block; white-space: nowrap; text-overflow: ellipsis; }
 .scorciatoie .tessera { height: 52px; }
 .scorciatoie .tessera .ic { font-size: 20px; width: 26px; text-align: center; flex: none; }
 .scorciatoie .tessera .tasti { display: block; color: var(--tenue); font-size: 10px; letter-spacing: .3px; }
