@@ -746,5 +746,15 @@
  "sabato alle {0}": "суббота в {0}",
  "domenica alle {0}": "воскресенье в {0}",
  "CLAUDE 5H {0}% · SETT {1}%": "CLAUDE 5H {0}% · НЕД {1}%",
- "CLAUDE SETT {0}%": "CLAUDE НЕД {0}%"
+ "CLAUDE SETT {0}%": "CLAUDE НЕД {0}%",
+ "No, grazie": "Нет, спасибо",
+ "Zone": "Зоны",
+ "Disegnale sull'ultima foto della sentinella, un clic per punto.": "Нарисуйте их на последнем фото охраны, один щелчок на точку.",
+ "Ignora": "Игнорировать",
+ "lì il movimento non conta (TV, tende, finestra sulla strada).": "движение там не учитывается (телевизор, шторы, окно на улицу).",
+ "Allarme": "Тревога",
+ "se ne disegni almeno una, scatta solo un movimento che la tocca (la porta, il corridoio). Valgono dalla prossima analisi del tablet, senza riavviare niente.": "если нарисовать хотя бы одну, срабатывает только движение, которое её касается (дверь, коридор). Действуют со следующего анализа планшета, ничего не нужно перезапускать.",
+ "Chiudi la zona": "Замкнуть зону",
+ "Togli l'ultima": "Убрать последнюю",
+ "Salva le zone": "Сохранить зоны"
 }

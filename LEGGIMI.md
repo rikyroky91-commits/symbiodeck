@@ -1737,8 +1737,9 @@ jarvis-fr, PhoneBox) e quelle contro i vincoli di Jarvis (tutto in casa, niente 
 - **Zone della sentinella** (idea dalle zone di Frigate): nelle impostazioni del PC, sotto la sentinella, si disegnano
   sull'ultima foto zone **Ignora** (TV, tende: il movimento lì non conta) e **Allarme** (se ce n'è una, scatta solo
   un movimento che la tocca). Il tablet le riporta sulla sua griglia con la rotazione della foto
-  (`Sentinella.preparaZone`; gli stessi conti in `sentinella.griglia_zone`, confrontati su 400 punti). **Serve
-  una nuova versione dell'app del tablet** (Sentinella.java cambiata): non compilata qui.
+  (`Sentinella.preparaZone`; gli stessi conti in `sentinella.griglia_zone`, confrontati su 400 punti). Serve
+  l'app del tablet **1.17.0** (codice 29, Sentinella.java cambiata): APK generico costruito su Windows il 2026-12-12,
+  firmato con la stessa chiave della v1.16.0.
 - **Proposte dalle abitudini** (`server/abitudini.py`; idea da "Built for you" di DodaiOS, Apache 2.0): i tocchi del
   pannello (app, comandi della casa, anche da Jarvis) in catene di 3 minuti; una sequenza vista in 3 giorni diversi
   su 14 diventa sul tablet "Lo fai spesso… Un pulsante?": Aggiungi crea una scorciatoia a più passi, No non la
@@ -1755,14 +1756,21 @@ jarvis-fr, PhoneBox) e quelle contro i vincoli di Jarvis (tutto in casa, niente 
   ActivityWatch (in locale, porta 5600) se è installato.
 - **Microgesti nel visore** (`JarvisXrActivity.agganciaMicrogesti`, MicrogesturesSystem dello Spatial SDK): mano
   destra, tocco del pollice sul lato dell'indice = parla con Jarvis (un altro tocco manda), scorri = sfoglia il
-  pannello davanti. **Non compilato qui**: da costruire con Gradle sul PC.
+  pannello davanti. Compilato con Gradle su Windows il 2026-12-12 (`assembleDebug`, nessun errore): **da provare**
+  nel visore.
 - Provato qui (Linux): `test_jarvis_fine_turno` (anche con il modello vero), `test_jarvis_parakeet` (con modelli
   finti), `test_jarvis_schede`, `test_sentinella_zone`, `test_abitudini`, `test_lhm`, `test_jarvis_attivita`, la
   scheda sul tablet in un browser senza schermo; e i test di Jarvis di prima. **Non provato**: Windows (i test che
   importano `pannello.py` qui non partono), il tablet, il visore, Parakeet e Smart Turn con la voce vera.
+- Su Windows (2026-12-12, portatile, Jarvis non attivato): `python tests/tutti.py` 51 ok, più i test solo pytest
+  (`test_xr_https`, `test_visore_ridotta`, `test_jarvis_visore`); onnx-asr 0.13 installato. Corretti: `tutti.py`
+  che cadeva stampando su console cp1252; `test_abbinamento_https` e `test_xr_https` che fingevano `windll` anche su
+  Windows (il thread di RivaTuner leggeva da un MagicMock e andava in ricorsione); `test_jarvis_memoria` che
+  chiedeva il contesto al llama-server vero se acceso; le traduzioni dei testi nuovi (zone, "No, grazie").
 
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
 push. Se cambia l'app del tablet: nuova versione in `costruisci.py`, APK generico (`--generico`) e release
-`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.16.0 (2026-12-06, Wi-Fi in HTTPS con certificato fissato, codice di abbinamento e Nuova chiave); app iPhone/Watch: `jarvis-ios-N`.
+`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.16.0 (2026-12-06, Wi-Fi in HTTPS con certificato fissato, codice di abbinamento e Nuova chiave);
+1.17.0 (zone della sentinella) costruita il 2026-12-12, release ancora da pubblicare; app iPhone/Watch: `jarvis-ios-N`.

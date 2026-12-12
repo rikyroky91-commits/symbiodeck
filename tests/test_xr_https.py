@@ -1,5 +1,6 @@
 """Prove dell'HTTPS di Jarvis XR (2026-11-24): certificato fatto in casa, server TLS con la stretta di mano nel thread,
 inoltro di /jarvis/* a Jarvis (risposte, eventi in diretta, video a pezzi). python -m pytest tests/test_xr_https.py"""
+import contextlib
 import ctypes
 import http.client
 import json
@@ -21,8 +22,11 @@ import xr_https  # noqa: E402
 
 def _pannello():
     """pannello.py usa Windows già all'import: qui con user32 finto, solo per prendere il gestore HTTP."""
-    with mock.patch.object(ctypes, "windll", mock.MagicMock(), create=True), \
-            mock.patch.object(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE, create=True):
+    # su Windows niente finto: con windll finto il thread di RivaTuner legge da un MagicMock e va in ricorsione
+    with contextlib.ExitStack() as finti:
+        if sys.platform != "win32":
+            finti.enter_context(mock.patch.object(ctypes, "windll", mock.MagicMock(), create=True))
+            finti.enter_context(mock.patch.object(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE, create=True))
         sys.modules.pop("pannello", None)
         import pannello
     pannello.REGISTRO = Path(tempfile.gettempdir()) / "pannello-prove.log"   # non il registro vero del pannello

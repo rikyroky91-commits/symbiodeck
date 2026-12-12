@@ -746,5 +746,15 @@
  "sabato alle {0}": "Saturday at {0}",
  "domenica alle {0}": "Sunday at {0}",
  "CLAUDE 5H {0}% · SETT {1}%": "CLAUDE 5H {0}% · WEEK {1}%",
- "CLAUDE SETT {0}%": "CLAUDE WEEK {0}%"
+ "CLAUDE SETT {0}%": "CLAUDE WEEK {0}%",
+ "No, grazie": "No, thanks",
+ "Zone": "Zones",
+ "Disegnale sull'ultima foto della sentinella, un clic per punto.": "Draw them on the sentry's latest photo, one click per point.",
+ "Ignora": "Ignore",
+ "lì il movimento non conta (TV, tende, finestra sulla strada).": "motion there doesn't count (TV, curtains, window onto the street).",
+ "Allarme": "Alarm",
+ "se ne disegni almeno una, scatta solo un movimento che la tocca (la porta, il corridoio). Valgono dalla prossima analisi del tablet, senza riavviare niente.": "if you draw at least one, only motion that touches it triggers (the door, the hallway). They apply from the tablet's next analysis, nothing to restart.",
+ "Chiudi la zona": "Close the zone",
+ "Togli l'ultima": "Remove the last one",
+ "Salva le zone": "Save the zones"
 }
