@@ -430,6 +430,7 @@ def test_indirizzi_del_pannello():
     pannello.REGISTRO = Path(tempfile.gettempdir()) / "pannello-prove.log"
     p, t = _isola()
     cfg = {"token": "tablet-prova", "token_pc": PC, "app": [], "scorciatoie": [], "abbinato": False}
+    vero = pannello.CONFIG.read_bytes() if pannello.CONFIG.exists() else None
     srv = pannello.ThreadingHTTPServer(("127.0.0.1", 0), pannello.Gestore)
     srv.daemon_threads = True
     srv.cfg, srv.campionatore, srv.tablet, srv.jarvis = cfg, pannello.Campionatore(), {}, False
@@ -468,6 +469,10 @@ def test_indirizzi_del_pannello():
             s = _aspetta("modello", 30)
             assert s["errore"]                                   # nessun server su 127.0.0.1:9
             assert chiama("/api/pc/configura/lavori")[1]["lavori"]["modello"]["finito"]
+        # la chiave del tablet qui sopra ha chiuso l'abbinamento (abbinato: True) e salvato la config: prima finiva
+        # sopra il config.json vero (chiavi "tablet-prova", niente app sul tablet, 2026-12-13)
+        assert cfg["abbinato"] is True
+        assert (pannello.CONFIG.read_bytes() if pannello.CONFIG.exists() else None) == vero, "config.json vero toccato"
     finally:
         srv.shutdown()
 

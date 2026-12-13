@@ -80,7 +80,7 @@ header { display: flex; align-items: center; gap: 16px; height: 42px; flex: none
 .fps-numero { text-align: center; line-height: .9; margin: 2px 0 6px; }
 #fps-ora { font-size: 84px; font-weight: 200; color: var(--fps); }
 .fps.vuoto #fps-ora { color: var(--tenue); font-size: 64px; }
-#grafico { width: 100%; flex: 1; min-height: 40px; margin-top: 6px; }
+#grafico { display: block; width: 100%; flex: 1; min-height: 40px; margin-top: 6px; overflow: hidden; }
 .legenda { display: flex; gap: 12px; font-size: 10px; color: var(--tenue); margin-top: 2px; }
 .legenda span::before { content: ""; display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 4px; }
 .l-fps::before { background: var(--fps); } .l-cpu::before { background: var(--cpu); } .l-gpu::before { background: var(--gpu); }

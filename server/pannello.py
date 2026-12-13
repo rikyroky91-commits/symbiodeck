@@ -158,7 +158,16 @@ def app_monitor_predefinite():
     return scelte[:7]
 
 
+# config.json si scrive solo dal pannello vero (python pannello.py). Importato dai test, salva_config non tocca il
+# file: test_configura e test_sentinella avviavano il server con chiavi finte e senza app, e un "Non mi serve" o un
+# tablet abbinato salvavano quella config sopra quella vera (fila delle app sparita sul tablet il 2026-12-08 e il
+# 2026-12-13, chiavi del pannello diventate "tablet-prova"/"pc-prova").
+SCRIVI_CONFIG = __name__ == "__main__"
+
+
 def carica_config():
+    if not SCRIVI_CONFIG:
+        return config_predefinita()
     with _blocco_config:
         if CONFIG.exists():
             cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
@@ -175,6 +184,8 @@ def carica_config():
 
 
 def salva_config(cfg):
+    if not SCRIVI_CONFIG:
+        return
     with _blocco_config:
         tmp = CONFIG.with_suffix(".tmp")
         tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
