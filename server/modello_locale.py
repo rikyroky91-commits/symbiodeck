@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -434,13 +435,24 @@ def avvia(profilo="", attesa=300, log=print, guardiano=False):
         if not script.exists():
             raise RuntimeError(f"manca {script}")
         argomenti = ["-Mode", profilo] if profilo else []
-        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
-                           + argomenti, capture_output=True, text=True, timeout=attesa, creationflags=SENZA_FINESTRA,
-                           # in emergenza è il cervello di Jarvis: lo spegnimento dopo 20 min senza richieste di
-                           # start-server.ps1 (2026-12-12) non deve toglierlo. Gli altri script ignorano la variabile.
-                           env=os.environ if guardiano else dict(os.environ, LLM_SENZA_SPEGNIMENTO="1"))
+        # L'uscita dello script in un file e non in una pipe: llama-server, lanciato con Start-Process, eredita le
+        # maniglie aperte e con una pipe avvia() aspettava la fine dell'uscita, cioè lo spegnimento di llama-server:
+        # non tornava mai, neanche col server pronto (2026-12-13, prova della modalità gioco del worker).
+        with tempfile.TemporaryFile() as uscita:
+            try:
+                subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
+                               + argomenti, stdin=subprocess.DEVNULL, stdout=uscita, stderr=subprocess.STDOUT,
+                               timeout=attesa, creationflags=SENZA_FINESTRA,
+                               # in emergenza è il cervello di Jarvis: lo spegnimento dopo 20 min senza richieste di
+                               # start-server.ps1 (2026-12-12) non deve toglierlo. Gli altri script ignorano la
+                               # variabile.
+                               env=os.environ if guardiano else dict(os.environ, LLM_SENZA_SPEGNIMENTO="1"))
+            except subprocess.TimeoutExpired:
+                pass   # si guarda se risponde lo stesso
+            uscita.seek(0)
+            testo = uscita.read().decode("utf-8", "replace")
         if not attivo(5, imp):
-            raise RuntimeError((r.stdout + r.stderr)[-300:] or "llama-server non risponde")
+            raise RuntimeError(testo[-300:] or "llama-server non risponde")
         return True
     imp = porta_libera(imp, log)
     cmd = comando_gestito(imp)

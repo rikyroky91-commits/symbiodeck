@@ -78,6 +78,33 @@ def _finto():
 
 # ---------------------------------------------------------------- modello_locale
 
+
+def test_avvia_dalla_cartella_torna_con_il_server_pronto():
+    """start-server.ps1 lascia acceso llama-server (Start-Process), che eredita le maniglie: con l'uscita in una pipe
+    avvia() aspettava che llama-server si spegnesse e non tornava mai (2026-12-13). Qui il "server" è un PowerShell
+    che dorme 40 s."""
+    if sys.platform != "win32":
+        return
+    p, t = _isola()
+    with p:
+        (t / "worker").mkdir()
+        (t / "worker" / "start-server.ps1").write_text(
+            "Start-Process -FilePath powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 40' "
+            "-WindowStyle Hidden -RedirectStandardOutput (Join-Path $PSScriptRoot 'srv.log') -PassThru | Out-Null\n"
+            "Write-Output 'avviato'\n", encoding="utf-8")
+        risposte = iter([False, True])
+        with mock.patch.object(ml, "attivo", lambda *a, **k: next(risposte, True)):
+            inizio = time.time()
+            assert ml.avvia(attesa=60) is True
+            assert time.time() - inizio < 25, "avvia() ha aspettato il processo lasciato acceso"
+        risposte = iter([False, False])
+        with mock.patch.object(ml, "attivo", lambda *a, **k: next(risposte, False)):
+            try:
+                ml.avvia(attesa=60)
+                assert False, "server mai pronto: deve dirlo"
+            except RuntimeError as e:
+                assert "avviato" in str(e)                      # l'uscita dello script finisce nell'errore
+
 def test_impostazioni_e_modo_automatico():
     p, t = _isola()
     with p:
