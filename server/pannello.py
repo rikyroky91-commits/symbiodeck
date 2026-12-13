@@ -2797,6 +2797,27 @@ class ServerUnico(ThreadingHTTPServer):
     allow_reuse_address = False  # su Windows SO_REUSEADDR farebbe ascoltare due server sulla stessa porta
 
 
+class ServerGemello(ServerUnico):
+    """Il server HTTPS (tablet in Wi-Fi, visore): stesse API del principale e stesso stato, letto al momento della
+    richiesta. Prima gli si copiavano alcuni attributi all'avvio e quelli aggiunti o cambiati dopo mancavano: la
+    sentinella (2026-12-07), poi le app più usate e le proposte dalle abitudini, mai arrivate al tablet in Wi-Fi
+    (2026-12-13). Suoi restano solo socket, indirizzo e "xr"; jarvis e casa, se un'API li cambia, cambiano sul
+    principale."""
+    principale = None
+    CONDIVISI = ("jarvis", "casa")
+
+    def __getattr__(self, nome):          # solo per quello che il server HTTPS non ha di suo
+        if nome.startswith("__") or self.principale is None:
+            raise AttributeError(nome)
+        return getattr(self.principale, nome)
+
+    def __setattr__(self, nome, valore):
+        if nome in self.CONDIVISI and self.principale is not None:
+            setattr(self.principale, nome, valore)
+        else:
+            super().__setattr__(nome, valore)
+
+
 XR = {"attivo": False, "errore": "", "porta": 0, "breve": False, "impronta": ""}   # HTTPS (visore e tablet in Wi-Fi)
 
 
@@ -2926,17 +2947,16 @@ def avvia_https_xr(principale):
         # prima la 443: sul visore basta scrivere l'IP, senza porta; se è occupata, la 47443
         for porta in (443, xr_https.PORTA_XR):
             try:
-                srv = ServerUnico(("0.0.0.0", porta), Gestore)
+                srv = ServerGemello(("0.0.0.0", porta), Gestore)
                 break
             except OSError as e:
                 log("porta", porta, "non disponibile per Jarvis XR:", e)
         if srv is None:
             raise OSError("porte 443 e 47443 occupate")
         srv.daemon_threads = True
-        # tutto quello che il Gestore usa: dal 2026-12-06 il tablet in Wi-Fi passa da qui, e senza sentinella, gesti e
-        # casa le loro richieste fallivano ("'ServerUnico' object has no attribute 'sentinella'" ogni 20 s)
-        for k in ("tablet", "cfg", "campionatore", "jarvis", "sentinella", "gesti", "casa"):
-            setattr(srv, k, getattr(principale, k, None))
+        # tutto quello che il Gestore usa viene dal principale (ServerGemello): dal 2026-12-06 il tablet in Wi-Fi passa
+        # da qui
+        srv.principale = principale
         srv.xr = True    # su questo server "/" è la pagina del visore
         xr_https.avvolgi(srv, ctx)
         XR.update(attivo=True, porta=srv.server_address[1], breve=srv.server_address[1] == 443,
