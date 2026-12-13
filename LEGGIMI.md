@@ -1804,6 +1804,34 @@ app ogni volta che si accende il pc».
 - Provato sul PC di casa: con le 5 fisse escono EA SPORTS FC 27 Lite, NVIDIA GeForce NOW, qBittorrent e FIFA Mod
   Manager (da UserAssist). Test: `tests/test_uso_app.py`.
 
+## Grafica del tablet rotta: grafico bianco e fila delle app sparita (2026-12-13)
+Richiesta: «controlla l app del tablet ha la grafica che non funziona». Visto con screenshot via adb: il grafico
+FPS/temperature era un rettangolo bianco e mancavano app e scorciatoie in basso. Tre cause diverse:
+- **Grafico bianco**: alle 00:43 la WebView del tablet (88, Tegra K1) è andata in crash; dopo la ripartenza il
+  `<canvas>` disegnato dalla GPU falliva sempre (`GL ERROR: unknown program`, `uninitialized SharedImage` nel logcat)
+  mentre il resto della pagina si vedeva. Ora il grafico è un **SVG** (`web/pannello.js`, tre `path` e la griglia),
+  disegnato come il resto della pagina. Stessa scala e stessi colori di prima.
+- **Fila delle app sparita** (anche il 2026-12-08, causa allora non trovata): `test_configura` avviava il pannello
+  con `{"token": "tablet-prova", "token_pc": "pc-prova", "app": [], "scorciatoie": [], "abbinato": false}`; la
+  chiave del tablet chiudeva l'abbinamento e `salva_config` scriveva quella config sopra `server/config.json` **vero**
+  (succede a chi lancia i test dalla cartella da cui gira il pannello). Ora `pannello.py` scrive `config.json` solo
+  quando gira davvero (`SCRIVI_CONFIG = __name__ == "__main__"`); `test_configura` controlla che il file vero non
+  cambi (togliendo la protezione il test fallisce con "config.json vero toccato"). Sul PC rimesse Steam, Firefox,
+  Chrome, Esplora file, Claude e le 6 scorciatoie di serie con `POST /api/config`.
+  **Le chiavi del pannello sul PC sono rimaste quelle dei test** (pubbliche, sono nella repo): conviene "Nuova
+  chiave" nelle impostazioni; app iPhone e visore, abbinati con la chiave vecchia (persa), vanno ricollegati comunque.
+- **App più usate mai arrivate in Wi-Fi**: il tablet passa dal server HTTPS (porta 443), che riceveva solo alcuni
+  attributi copiati all'avvio; `app_auto` (calcolate dopo) e `abitudini` mancavano. Ora `ServerGemello` prende dal
+  server principale tutto quello che non ha di suo, al momento della richiesta (jarvis e casa, se cambiano, cambiano
+  sul principale). Test in `tests/test_xr_https.py`.
+- Tra le app più usate non escono più `steamwebhelper` (la finestra di Steam) e `ShellHost` (impostazioni rapide di
+  Windows), anche se già contati in `uso-app.json`.
+
+Provato sul tablet vero (Shield, via Wi-Fi HTTPS) dopo il riavvio del pannello: grafico disegnato, 5 app fisse + Path
+of Exile 2, WinRAR, EA SPORTS FC 27 Lite, GeForce NOW, scorciatoie; zero errori GL nel logcat. Test: tutti verdi
+tranne `test_jarvis_dal_meglio` (`test_voce_pronta_per_le_frasi_brevi`), che fallisce già da `f6d92be` (voce di
+riserva) e non riguarda questo lavoro. **Non provato**: un tocco su un'app più usata dal tablet in Wi-Fi.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
