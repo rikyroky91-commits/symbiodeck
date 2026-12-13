@@ -400,6 +400,8 @@ class Jarvis:
         self.ultima_attivita = time.time()  # ultima richiesta o parola chiave
         self.conversazione = False          # dopo "Hey Jarvis": ascolta sempre finché la conversazione è viva
         self.in_gioco = False               # modalità gioco (ciclo_gpu)
+        self.worker_da_riaccendere = False  # worker spento per un gioco mentre lavorava: si riaccende dopo
+        self.blocco_worker = threading.Lock()  # gioco che va e viene in fretta: spegnimenti e riaccensioni in fila
         self.inizio_turno = 0.0             # quando è partita l'ultima richiesta a Claude
         self.solo_remoto = False            # richiesta da telefono/orologio: a casa non si parla
         self.di_casa = set()                # indirizzi di tablet e visore (hanno aperto l'altoparlante o il microfono)
@@ -1990,6 +1992,30 @@ class Jarvis:
             self.emergenza.ferma_server()
         elif not gioco and self.emergenza.rimandata:
             self.emergenza.valuta()   # finita la partita: se serve ancora, ora si accende
+        if not self.emergenza.attiva:
+            threading.Thread(target=self._worker_per_gioco, args=(gioco,), daemon=True, name="worker-gioco").start()
+
+    def _worker_per_gioco(self, gioco):
+        """Modalità gioco anche per il worker dei lavori di codice (start-server.ps1, 2026-12-12): parte un gioco e
+        llama-server è acceso -> si spegne; finita la partita si riaccende solo se stava lavorando a una richiesta."""
+        with self.blocco_worker:
+            if gioco != self.in_gioco:
+                return   # nel frattempo la partita è già finita (o ricominciata): ci pensa il thread dopo
+            self._worker_per_gioco_ora(gioco)
+
+    def _worker_per_gioco_ora(self, gioco):
+        try:
+            if gioco and llm_locale.attivo():
+                self.worker_da_riaccendere = llm_locale.occupato()
+                llm_locale.modello_locale.ferma()
+                log("modalità gioco: worker locale spento", "(stava lavorando, lo riaccendo dopo)"
+                    if self.worker_da_riaccendere else "(era fermo, resta spento)")
+            elif not gioco and self.worker_da_riaccendere:
+                self.worker_da_riaccendere = False
+                llm_locale.modello_locale.avvia(log=log, guardiano=True)
+                log("modalità gioco finita: worker locale riacceso")
+        except Exception as e:   # noqa: BLE001
+            log("modalità gioco, worker locale:", repr(e)[:160])
 
     # ------------------------------------------------------------ conversazioni nell'app Claude
     def ciclo_consegna(self):

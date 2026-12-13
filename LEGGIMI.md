@@ -889,6 +889,18 @@ dettatura o tocco sul pannello) torna da solo al pannello principale.
     via SAPI, PCM 24 kHz), non più Piper/Paola, che l'utente non vuole sentire. Emergenza e modalità privata usano
     ancora Piper. Cosimo provato da solo (sintesi in 0,03 s, sentito dall'utente sulla TV); **non provato** dentro
     Jarvis acceso (serve il riavvio).
+  - modalità gioco anche per il worker dei lavori di codice (2026-12-12, pubblicata il 2026-12-13): in
+    `_cambia_gioco`, fuori dall'emergenza, `_worker_per_gioco` spegne llama-server se è acceso
+    (`modello_locale.ferma()`) e lo riaccende a fine partita solo se in quel momento stava lavorando
+    (`llm_locale.occupato()`, `/slots`). Spegnimenti e riaccensioni in fila (`blocco_worker`): se il gioco va e viene in
+    fretta, un thread arrivato tardi non fa niente. La richiesta in corso quando parte il gioco si perde (chi l'ha
+    mandata deve rifarla). Test `tests/test_jarvis_worker_gioco.py`. **Provato** col worker vero (Qwen 27B) e il codice
+    di Jarvis: fermo → spento e resta spento; al lavoro → spento e riacceso a fine partita in ~9 s. Non provato con un
+    gioco vero (il passaggio in modalità gioco è quello di sempre).
+    La prova ha trovato un blocco in `modello_locale.avvia()` con la cartella del worker: l'uscita di
+    `start-server.ps1` andava in una pipe che llama-server (lanciato con Start-Process) eredita, e avvia() non tornava
+    finché llama-server restava acceso. Capitava anche al cervello di emergenza. Ora l'uscita va in un file
+    temporaneo; test in `tests/test_configura.py` (col codice vecchio resta fermo 40 s e fallisce).
   Provato: "Quanto spazio libero c'è sul disco C?" → la voce risponde subito, l'esecutore usa PowerShell, la voce
   racconta l'esito con un'opinione (18 s in tutto). La delega obbligata della guardia (`JARVIS_DELEGA`) non serve più.
   Prova del Jarvis intero su una porta a parte (`/jarvis/chiedi`): risposta veloce in 5 s, esito in 14 s.

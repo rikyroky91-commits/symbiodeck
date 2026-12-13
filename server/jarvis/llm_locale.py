@@ -28,6 +28,15 @@ def attivo(attesa=1.5):
     return modello_locale.attivo(attesa)
 
 
+def occupato(attesa=2):
+    """True se llama-server sta lavorando a una richiesta adesso (/slots, is_processing). False se non si sa."""
+    try:
+        with urllib.request.urlopen(indirizzo() + "/slots", timeout=attesa) as r:
+            return any(c.get("is_processing") for c in json.loads(r.read()))
+    except Exception:
+        return False
+
+
 def contesto(attesa=2):
     """Token di contesto di llama-server per richiesta (GET /props), o None se non lo dice."""
     try:
