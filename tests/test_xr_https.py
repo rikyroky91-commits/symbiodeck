@@ -204,6 +204,30 @@ def test_abbinamento_del_visore_e_pagina_corta():
     jarvis.shutdown()
 
 
+
+def test_server_https_legge_lo_stato_del_principale():
+    """Il tablet in Wi-Fi passa dal server HTTPS: le app più usate (calcolate dopo l'avvio) e le abitudini non gli
+    arrivavano perché gli si copiavano pochi attributi una volta sola (2026-12-13)."""
+    p = _pannello()
+    principale = p.ServerUnico(("127.0.0.1", 0), p.Gestore)
+    principale.app_auto, principale.jarvis = [], False
+    gemello = p.ServerGemello(("127.0.0.1", 0), p.Gestore)
+    gemello.principale = principale
+    gemello.xr = True
+    try:
+        principale.app_auto = [{"id": "u0", "nome": "Path of Exile 2", "target": "steam://rungameid/2694490"}]
+        principale.abitudini = object()
+        assert gemello.app_auto == principale.app_auto and gemello.abitudini is principale.abitudini
+        gemello.jarvis = True                                   # installato dalle impostazioni aperte in HTTPS
+        assert principale.jarvis is True and "jarvis" not in vars(gemello)
+        assert gemello.xr and not hasattr(principale, "xr")    # "/" è la pagina del visore solo in HTTPS
+        with pytest.raises(AttributeError):
+            gemello.non_esiste
+        assert gemello.server_address != principale.server_address
+    finally:
+        gemello.server_close()
+        principale.server_close()
+
 def test_rimando_da_http_a_https():
     p = _pannello()
     gestore = None
