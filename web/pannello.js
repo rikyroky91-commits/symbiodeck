@@ -160,40 +160,53 @@
     disegna();
   }
 
-  // ------------------------------------------------------------ grafico (canvas, una volta al secondo)
-  var tela = $("grafico"), ctx = tela.getContext("2d");
+  // ------------------------------------------------------------ grafico (SVG, una volta al secondo)
+  // SVG e non <canvas> (2026-12-13): sul tablet (WebView 88, Tegra K1) il canvas si disegna con la GPU per conto suo
+  // e, dopo un crash della WebView, restava un rettangolo bianco ("GL ERROR: unknown program" nel logcat) mentre il
+  // resto della pagina si vedeva. L'SVG si disegna come tutto il resto.
+  var SVG = "http://www.w3.org/2000/svg";
+  var tela = $("grafico"), larg = 560, alt = 150;
+  function traccia(colore, spessore) {
+    var p = document.createElementNS(SVG, "path");
+    p.setAttribute("fill", "none");
+    p.setAttribute("stroke", colore);
+    p.setAttribute("stroke-width", spessore);
+    p.setAttribute("stroke-linejoin", "round");
+    p.setAttribute("stroke-linecap", "round");
+    tela.appendChild(p);
+    return p;
+  }
+  var griglia = traccia("rgba(255,255,255,0.06)", 1);
+  var tracce = { cpu: traccia("rgba(255,106,61,0.75)", 1.5), gpu: traccia("rgba(118,185,0,0.75)", 1.5),
+                 fps: traccia("#35c8ff", 2.5) };   // gli FPS sopra le temperature
   function adatta() {
-    var r = tela.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    tela.width = Math.max(1, Math.round(r.width * dpr));
-    tela.height = Math.max(1, Math.round(r.height * dpr));
+    var r = tela.getBoundingClientRect();
+    larg = Math.max(1, Math.round(r.width));
+    alt = Math.max(1, Math.round(r.height));
+    tela.setAttribute("viewBox", "0 0 " + larg + " " + alt);
     disegna();
   }
-  function linea(serie, massimo, colore, spessore) {
-    var w = tela.width, h = tela.height, passo = w / (STORIA - 1), inizio = STORIA - serie.length, primo = true;
-    ctx.beginPath();
+  function percorso(serie, massimo) {
+    var passo = larg / (STORIA - 1), inizio = STORIA - serie.length, d = "", primo = true;
     for (var i = 0; i < serie.length; i++) {
       var v = serie[i];
       if (v === null || v === undefined) { primo = true; continue; }
-      var x = (inizio + i) * passo, y = h - 4 - (Math.min(v, massimo) / massimo) * (h - 8);
-      if (primo) { ctx.moveTo(x, y); primo = false; } else ctx.lineTo(x, y);
+      var x = (inizio + i) * passo, y = alt - 4 - (Math.min(v, massimo) / massimo) * (alt - 8);
+      d += (primo ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
+      primo = false;
     }
-    ctx.strokeStyle = colore;
-    ctx.lineWidth = spessore;
-    ctx.stroke();
+    return d;
   }
   function disegna() {
-    var w = tela.width, h = tela.height;
-    ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = "rgba(255,255,255,0.06)";
-    ctx.lineWidth = 1;
-    for (var k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(0, h * k / 4); ctx.lineTo(w, h * k / 4); ctx.stroke(); }
+    var g = "";
+    for (var k = 1; k < 4; k++) { var y = (alt * k / 4).toFixed(1); g += "M0 " + y + "H" + larg; }
+    griglia.setAttribute("d", g);
     var maxFps = 60;
     storia.fps.forEach(function (v) { if (v !== null && v > maxFps) maxFps = v; });
     maxFps = Math.ceil(maxFps / 30) * 30;
-    var dpr = window.devicePixelRatio || 1;
-    linea(storia.cpu, 100, "rgba(255,106,61,0.75)", 1.5 * dpr);
-    linea(storia.gpu, 100, "rgba(118,185,0,0.75)", 1.5 * dpr);
-    linea(storia.fps, maxFps, "#35c8ff", 2.5 * dpr);
+    tracce.cpu.setAttribute("d", percorso(storia.cpu, 100));
+    tracce.gpu.setAttribute("d", percorso(storia.gpu, 100));
+    tracce.fps.setAttribute("d", percorso(storia.fps, maxFps));
   }
   window.addEventListener("resize", adatta);
   setTimeout(adatta, 50);

@@ -59,6 +59,17 @@ def test_ignora_sistema_e_strumenti_degli_assistenti():
     assert not uso_app.ignorata(r"C:\Windows\explorer.exe", "Qualcosa_abc!App")
 
 
+
+def test_pezzi_di_windows_e_steam_fuori_anche_se_gia_contati():
+    """2026-12-13: sul tablet uscivano "steamwebhelper" e "ShellHost" tra le più usate, contati prima del filtro."""
+    r = _ric({r"C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe", r"C:\Windows\System32\ShellHost.exe"})
+    for exe in (r"C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe", r"C:\Windows\System32\ShellHost.exe"):
+        assert uso_app.ignorata(exe) and r.voce(exe) is None, exe
+    propri = [(r"C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe", "steamwebhelper", 9000),
+              (r"C:\Windows\System32\ShellHost.exe", "ShellHost", 8000),
+              ("steam://rungameid/2694490", "Path of Exile 2", 7000)]
+    assert [a["nome"] for a in uso_app.scegli(propri, [], r, [])] == ["Path of Exile 2"]
+
 def test_conto_classifica_e_pulizia():
     shutil.rmtree(TMP, ignore_errors=True)
     TMP.mkdir()
