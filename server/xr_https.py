@@ -27,21 +27,61 @@ CARTELLA = Path(__file__).resolve().parent / "xr-certificato"
 def _nomi(indirizzi):
     nome_pc = socket.gethostname().lower()
     nomi = {"localhost", nome_pc, nome_pc + ".local"}
-    ip = {"127.0.0.1"} | {str(ipaddress.ip_address(a)) for a in indirizzi}
+    ip = {"127.0.0.1"}
+    for a in indirizzi or ():
+        s = str(a).split("%", 1)[0].strip()   # gli IPv6 link-local possono portare lo scope (%eth0)
+        if not s:
+            continue
+        try:
+            ip.add(str(ipaddress.ip_address(s)))
+        except ValueError:
+            continue
     return sorted(nomi), sorted(ip)
 
 
+def _scrivi_atomico(percorso: Path, dati: bytes):
+    tmp = percorso.with_name(percorso.name + ".tmp")
+    tmp.write_bytes(dati)
+    import os
+    os.replace(tmp, percorso)
+
+
+def _restringi_permessi(chiave_path: Path):
+    """Su Windows limita l'accesso alla chiave privata all'utente corrente (best-effort)."""
+    import os
+    import sys
+    if sys.platform != "win32":
+        try:
+            os.chmod(chiave_path, 0o600)
+        except OSError:
+            pass
+        return
+    try:
+        import subprocess
+        utente = os.environ.get("USERNAME")
+        if utente:
+            subprocess.run(["icacls", str(chiave_path), "/inheritance:r", "/grant:r", f"{utente}:(R,W)"],
+                           capture_output=True, timeout=5, creationflags=0x08000000)
+    except Exception:
+        pass
+
+
 def certificato(indirizzi, cartella=CARTELLA):
-    """(file del certificato, file della chiave), rifatti se mancano o se gli indirizzi del PC sono cambiati."""
+    """(file del certificato, file della chiave), rifatti se mancano, scadono a breve o cambiano gli indirizzi."""
     cartella.mkdir(parents=True, exist_ok=True)
     crt, key, info = cartella / "jarvis-xr.crt", cartella / "jarvis-xr.key", cartella / "indirizzi.json"
     nomi, ip = _nomi(indirizzi)
+    from cryptography import x509
     try:
         if crt.exists() and key.exists() and json.loads(info.read_text(encoding="utf-8")) == {"nomi": nomi, "ip": ip}:
-            return crt, key
+            esistente = x509.load_pem_x509_certificate(crt.read_bytes())
+            scade = getattr(esistente, "not_valid_after_utc", None)
+            if scade is None:
+                scade = esistente.not_valid_after.replace(tzinfo=datetime.timezone.utc)
+            if scade > datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30):
+                return crt, key
     except (OSError, ValueError):
         pass
-    from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
     from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
@@ -60,15 +100,17 @@ def certificato(indirizzi, cartella=CARTELLA):
     alt = [x509.DNSName(n) for n in nomi] + [x509.IPAddress(ipaddress.ip_address(a)) for a in ip]
     cert = (x509.CertificateBuilder().subject_name(nome).issuer_name(nome).public_key(chiave.public_key())
             .serial_number(x509.random_serial_number())
-            .not_valid_before(ora - datetime.timedelta(days=1)).not_valid_after(ora + datetime.timedelta(days=825))
+            # 390 giorni: sotto il limite ATS/TLS di Apple (398 giorni)
+            .not_valid_before(ora - datetime.timedelta(days=1)).not_valid_after(ora + datetime.timedelta(days=390))
             .add_extension(x509.SubjectAlternativeName(alt), critical=False)
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
             .sign(chiave, hashes.SHA256()))
-    key.write_bytes(chiave.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
-                                         serialization.NoEncryption()))
-    crt.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    info.write_text(json.dumps({"nomi": nomi, "ip": ip}), encoding="utf-8")
+    _scrivi_atomico(key, chiave.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                              serialization.NoEncryption()))
+    _restringi_permessi(key)
+    _scrivi_atomico(crt, cert.public_bytes(serialization.Encoding.PEM))
+    _scrivi_atomico(info, json.dumps({"nomi": nomi, "ip": ip}).encode("utf-8"))
     return crt, key
 
 
@@ -134,7 +176,7 @@ def avvolgi(server, ctx):
         try:
             request.settimeout(15)
             request.do_handshake()
-            request.settimeout(None)
+            request.settimeout(60)
         except (ssl.SSLError, OSError):
             return   # certificato rifiutato, client sparito: niente da rispondere
         finish(request, client_address)
