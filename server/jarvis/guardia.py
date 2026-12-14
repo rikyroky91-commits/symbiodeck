@@ -9,6 +9,7 @@ Livelli (impostazione "conferme"): "irreversibili" (predefinito), "sempre" (ogni
     python guardia.py   (JSON dell'hook su stdin)
 """
 import json
+import ntpath
 import os
 import re
 import sys
@@ -81,6 +82,8 @@ def _normalizza_percorso(percorso, cwd=""):
             p = p[len(prefisso):]
     if p.startswith(("\\\\", "//")):
         return p
+    if os.name != "nt" and re.match(r"^[a-z]:[\\/]", p, re.I):
+        return ntpath.normpath(p)   # percorso Windows letto altrove (test su Linux): niente cwd né realpath
     if cwd and not os.path.isabs(p):
         p = os.path.join(cwd, p)
     return os.path.normpath(os.path.realpath(p)) if p else ""
