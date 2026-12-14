@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  python-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installa dipendenze di test
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Controllo parità chiavi i18n
+        run: |
+          python -c "import json, pathlib; d=pathlib.Path('web/lingue'); ref=set(json.loads((d/'en.json').read_text('utf-8'))); assert all(set(json.loads(f.read_text('utf-8')))==ref for f in d.glob('*.json'))"
+
+      - name: Suite test Python
+        run: python tests/tutti.py
+
+  jarvis-xr-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Test unitari jarvis-xr
+        working-directory: jarvis-xr
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --no-daemon
