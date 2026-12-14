@@ -39,7 +39,7 @@
                             background: transparent; border: 0; color: var(--tenue); }
   .carta .via:hover, .riga .via:hover { color: var(--ko); }
   .carta .dove { font-size: 10px; color: var(--tenue); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .riga { position: relative; display: grid; grid-template-columns: 44px 1fr 1fr auto auto; gap: 8px; align-items: center;
+  .riga { position: relative; display: grid; grid-template-columns: 44px .9fr 1.1fr 1fr auto auto; gap: 8px; align-items: center;
           padding: 8px 36px 8px 8px; background: var(--scheda); border: 1px solid var(--bordo); border-radius: 12px; margin-bottom: 8px; cursor: grab; }
   .riga.trascina { opacity: .4; } .riga.sopra { border-color: var(--acc); }
   .riga .emoji { font-size: 20px; height: 38px; padding: 0; }
@@ -216,10 +216,16 @@
     <p class="nota" id="j-quota" style="display:none"></p>
     <div class="barra">
       <span style="min-width:150px">Voce (chi risponde):</span>
-      <button data-chiave="modello_voce" data-valore="opus">Opus</button><button data-chiave="modello_voce" data-valore="sonnet">Sonnet</button><button data-chiave="modello_voce" data-valore="haiku">Haiku</button>
+      <button data-chiave="modello_voce" data-valore="opus">Opus</button><button data-chiave="modello_voce" data-valore="sonnet">Sonnet</button><button data-chiave="modello_voce" data-valore="haiku">Haiku</button><button data-chiave="modello_voce" data-valore="gemini">Gemini 3.8 Flash</button>
       <span>ragionamento</span>
       <button data-chiave="effort_voce" data-valore="low">basso</button><button data-chiave="effort_voce" data-valore="medium">medio</button><button data-chiave="effort_voce" data-valore="high">alto</button>
       <button id="j-prova">▶ Prova la voce</button>
+    </div>
+    <div class="barra" id="j-gemini-bar" style="display:none">
+      <span style="min-width:150px">Chiave API Gemini:</span>
+      <input id="j-gemini-key" type="password" placeholder="AIza…" style="flex:1;max-width:300px">
+      <button id="j-gemini-salva">Salva e prova</button>
+      <span class="nota" id="j-gemini-esito"></span>
     </div>
     <div class="barra">
       <span style="min-width:150px">Compiti (chi lavora):</span>
@@ -371,11 +377,15 @@
       }
       lib.onclick = function () { k.dataset.libero = k.dataset.libero === "1" ? "" : "1"; aspettoLibero(); k.focus(); };
       aspettoLibero();
+      var v = document.createElement("input"); v.type = "text"; v.className = "voce-sc"; v.value = s.voce || "";
+      v.placeholder = "Frase vocale (es. modalità cinema)"; v.maxLength = 80;
+      v.title = "Frase per attivarla a voce con Jarvis (0 token, opzionale)";
+      v.oninput = function () { s.voce = v.value.trim(); salva(); };
       var p = document.createElement("button"); p.textContent = "Prova";
       p.onclick = function () { api("/api/pc/prova", { tasti: s.tasti }).then(function () { avviso("Tra 3 secondi premo " + s.tasti); }, function (er) { avviso(er.message, true); }); };
       var x = document.createElement("button"); x.className = "via"; x.textContent = "✕";
       x.onclick = function () { config.scorciatoie.splice(i, 1); disegna(); salva(true); };
-      [e, n, k, p, lib, x].forEach(function (el) { r.appendChild(el); });
+      [e, n, k, v, p, lib, x].forEach(function (el) { r.appendChild(el); });
       trascinabile(r, config.scorciatoie, i);
       sc.appendChild(r);
     });
@@ -720,8 +730,12 @@
     elenco.forEach(function (r) {
       var d = document.createElement("div");
       d.style.cssText = "margin:8px 0;padding:10px;border:1px solid #39d5ff;border-radius:8px";
-      d.innerHTML = "Un visore (" + r.ip + ") chiede di collegarsi, codice <b style='font-size:20px;letter-spacing:4px'>" +
-        r.codice + "</b> ";
+      d.appendChild(document.createTextNode("Un visore (" + String(r.ip || "") + ") chiede di collegarsi, codice "));
+      var bCod = document.createElement("b");
+      bCod.style.cssText = "font-size:20px;letter-spacing:4px";
+      bCod.textContent = String(r.codice || "");
+      d.appendChild(bCod);
+      d.appendChild(document.createTextNode(" "));
       [["Consenti", true], ["Rifiuta", false]].forEach(function (b) {
         var bt = document.createElement("button"); bt.textContent = b[0]; bt.style.marginLeft = "8px";
         bt.onclick = function () {
@@ -744,6 +758,7 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-chiave]"), function (b) {
       b.className = String(i[b.getAttribute("data-chiave")]) === b.getAttribute("data-valore") ? "primario" : "";
     });
+    $("j-gemini-bar").style.display = i.modello_voce === "gemini" ? "" : "none";
     quota(s.quota, i);
   }
   // quota dell'abbonamento Claude (jarvis/quota.py): a che punto sono sessione di 5 ore e settimana. Un pezzo per
@@ -782,6 +797,13 @@
     };
   });
   $("j-prova").onclick = function () { api("/jarvis/prova-voce", {}).catch(errore); };
+  $("j-gemini-salva").onclick = function () {
+    $("j-gemini-esito").textContent = "Provo…";
+    api("/jarvis/gemini", { chiave: $("j-gemini-key").value.trim(), prova: true }).then(function (d) {
+      $("j-gemini-key").value = "";
+      $("j-gemini-esito").textContent = d.prova ? "Pronta: " + d.prova : (d.errore || (d.chiave ? "Salvata" : "Mancante"));
+    }, function (e) { $("j-gemini-esito").textContent = e.message; });
+  };
   function conversazioni() {
     api("/jarvis/conversazioni").then(function (d) {
       var box = $("j-conversazioni"); box.innerHTML = "";
@@ -816,7 +838,13 @@
     var url = (x.breve ? "https://" + lan : corto) + "/?t=" + k;
     xr.innerHTML = "";
     var riga = function (html) { var p = document.createElement("div"); p.innerHTML = html; p.style.marginBottom = "6px"; xr.appendChild(p); };
-    if (!x.attivo) riga("<b style='color:#ff5468'>HTTPS non attivo</b>: " + (x.errore || "riavvia il pannello"));
+    if (!x.attivo) {
+      var pe = document.createElement("div"); pe.style.marginBottom = "6px";
+      var be = document.createElement("b"); be.style.color = "#ff5468"; be.textContent = "HTTPS non attivo";
+      pe.appendChild(be);
+      pe.appendChild(document.createTextNode(": " + (x.errore || "riavvia il pannello")));
+      xr.appendChild(pe);
+    }
     riga("<span style='font-size:13px'>Nel Browser del Quest scrivi soltanto:</span><br>" +
       "<b style='font:700 34px Consolas,monospace;color:#39d5ff;letter-spacing:2px'>" + corto + "</b>");
     riga("1. Solo la prima volta il visore avvisa che il certificato non è verificato: <b>Avanzate</b> → <b>Procedi</b>.");

@@ -222,7 +222,7 @@ dispositivo che hai già.
 5. Extra facoltativi: [Apollo](https://github.com/ClassicOldSong/Apollo) sul PC e Artemis sul tablet per il secondo
    monitor; installazione come app di sistema (root) per tutte le funzioni di alimentazione (vedi `LEGGIMI.md`).
 
-> Per ora l'interfaccia è in italiano.
+> L'interfaccia web supporta 6 lingue (inglese, italiano, tedesco, spagnolo, francese, russo, cinese). La voce e i comandi di Jarvis sono ottimizzati in italiano.
 
 ### Tecnologie
 

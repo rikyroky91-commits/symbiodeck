@@ -91,14 +91,40 @@ def radici():
 
 
 # ------------------------------------------------------------------ permessi
+# la cartella server/ del progetto contiene chiavi, certificati e dati personali (config.json, casa-login.json, ...)
+_PROGETTO = Path(__file__).resolve().parents[1]
+_FILE_VIETATI = {"config.json", "jarvis.json", "casa-login.json", "modello-locale.json", "muse.json", "gemini.json",
+                 "permessi.json"}
+_ESTENSIONI_VIETATE = {".key", ".pem", ".pfx", ".p12", ".kdbx"}
+
+
+def _disco_locale(drive):
+    """Su Windows: False per unità di rete (DRIVE_REMOTE = 4) o sconosciute."""
+    if not WINDOWS:
+        return True
+    try:
+        import ctypes
+        return ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") in (2, 3)
+    except (AttributeError, OSError):
+        return False
+
+
 def consentito(percorso):
     """Il percorso (già esistente) si può mostrare nel visore?"""
+    raw = os.path.expandvars(str(percorso or "")).strip()
+    # UNC e simili si rifiutano sulla stringa grezza: realpath su Windows aprirebbe subito la connessione SMB
+    if not raw or raw.startswith(("\\\\", "//")) or raw.upper().startswith("\\\\?\\UNC\\"):
+        return False
     try:
-        p = Path(os.path.realpath(os.path.expandvars(str(percorso))))
+        p = Path(os.path.realpath(raw))
     except (OSError, ValueError):
         return False
     s = str(p)
-    if _VIETATE.search(s) or any(part.startswith(".") for part in p.parts[1:]):
+    if s.startswith(("\\\\", "//")) or _VIETATE.search(s) or any(part.startswith(".") for part in p.parts[1:]):
+        return False
+    if p.suffix.lower() in _ESTENSIONI_VIETATE or p.name.lower() in _FILE_VIETATI:
+        return False
+    if p == _PROGETTO or _PROGETTO in p.parents:
         return False
     casa = Path(os.path.realpath(Path.home()))
     if p == casa or casa in p.parents:
@@ -106,7 +132,7 @@ def consentito(percorso):
     if not WINDOWS:
         return False
     sistema = (os.environ.get("SystemDrive") or "C:").upper()
-    return p.drive.upper() != sistema and bool(p.drive)
+    return p.drive.upper() != sistema and bool(p.drive) and _disco_locale(p.drive)
 
 
 def _nascosto(voce):

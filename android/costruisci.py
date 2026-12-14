@@ -27,6 +27,8 @@ MIN_SDK, TARGET_SDK = 26, 28  # 26: requestDismissKeyguard
 
 def esegui(cmd, **kw):
     cmd = [str(c) for c in cmd]
+    if os.name == "nt" and cmd and cmd[0].lower().endswith((".bat", ".cmd")):
+        cmd = ["cmd.exe", "/c"] + cmd
     r = subprocess.run(cmd, capture_output=True, text=True, **kw)
     if r.returncode != 0:
         sys.exit(f"Errore in {' '.join(cmd[:3])}…\n{r.stdout}\n{r.stderr}")
@@ -158,8 +160,7 @@ def main():
                 "-alias", "pannello", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
                 "-dname", "CN=Pannello PC"])
     finale = COSTRUZIONE / "PannelloPC.apk"
-    esegui([t["apksigner"], "sign", "--ks", FIRMA, "--ks-pass", f"pass:{PASSWORD}", "--out", finale, allineato],
-           shell=True)
+    esegui([t["apksigner"], "sign", "--ks", FIRMA, "--ks-pass", f"pass:{PASSWORD}", "--out", finale, allineato])
     print(f"APK: {finale}  " + ("(generico: si abbina da solo)" if generico else f"(PC {ip}:{porta})"))
 
     if "--installa" in sys.argv:

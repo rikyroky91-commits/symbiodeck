@@ -33,6 +33,8 @@ except ImportError:  # il pannello funziona lo stesso, con meno dati
     psutil = None
 
 import abitudini
+import backup
+from http_comune import TAILSCALE, rete_locale
 import carica
 import casa as casa_alexa
 import configura
@@ -43,6 +45,7 @@ import modello_locale
 import rileva
 import risveglio
 import sequenze
+import sessione_gioco
 import uso_app
 from rivatuner import RivaTuner
 from sentinella import Sentinella, cartella_desktop, descrivi as descrivi_sentinella
@@ -452,6 +455,8 @@ class Campionatore(threading.Thread):
         self.sensori = Sensori()
         self.ultima = None
         self.cond = threading.Condition()
+        self.gioco = sessione_gioco.TracciatoreGioco()
+        self.su_fine_gioco = None
 
     stato_pc = "acceso"   # "spegnimento" o "sospensione": il tablet spegne lo schermo
     versione_config = 1   # cambia a ogni salvataggio: il pannello ricarica app e scorciatoie
@@ -527,6 +532,10 @@ class Campionatore(threading.Thread):
             except Exception as e:  # un sensore che sbaglia non deve fermare il pannello
                 log("errore sensori:", repr(e))
                 dati = {"errore": str(e), "t": time.time()}
+            if "errore" not in dati:
+                finita = self.gioco.campiona(dati)
+                if finita and self.su_fine_gioco:
+                    threading.Thread(target=self.su_fine_gioco, args=(finita,), daemon=True).start()
             dati["pc"] = self.stato_pc
             dati["config"] = self.versione_config
             dati["pagina"] = IMPRONTA_PAGINA
@@ -1548,7 +1557,7 @@ TIPI = {".html": "text/html; charset=utf-8", ".js": "application/javascript; cha
         ".webmanifest": "application/manifest+json"}
 
 
-TAILSCALE = ipaddress.ip_network("100.64.0.0/10")   # rete privata di Tailscale (iPhone e Watch da fuori casa)
+# rete_locale e TAILSCALE importati da http_comune
 
 
 def indirizzi_del_pc():
@@ -1579,12 +1588,7 @@ def schede_per_tablet(ip):
         return []
 
 
-def rete_locale(ip):
-    try:
-        a = ipaddress.ip_address(ip)
-        return a.is_private or a.is_loopback or a in TAILSCALE
-    except ValueError:
-        return False
+# rete_locale importata da http_comune
 
 
 class Gestore(BaseHTTPRequestHandler):
@@ -1720,7 +1724,7 @@ class Gestore(BaseHTTPRequestHandler):
             salva_config(self.server.cfg)
             return {"nascosti": nascosti}
         if azione == "jarvis":                        # microfono, casse, cervello: anche a Jarvis spento
-            return configura.imposta_jarvis(dati, self.server.cfg["token"], PORTA_JARVIS, jarvis_risponde())
+            return configura.imposta_jarvis(dati, self.server.cfg["token_pc"], PORTA_JARVIS, jarvis_risponde())
         if azione == "jarvis/dispositivi":            # microfoni e casse del PC (da Jarvis, che ha sounddevice)
             import urllib.request
             q = urllib.request.Request(f"http://127.0.0.1:{PORTA_JARVIS}/jarvis/dispositivi",
@@ -1753,9 +1757,9 @@ class Gestore(BaseHTTPRequestHandler):
             return self.inoltra_jarvis("OPTIONS")
         self.manda(204)
 
-    def corpo_json(self):
+    def corpo_json(self, limite=64 * 1024):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 64 * 1024:
+        if n > limite:
             raise ValueError("richiesta troppo grande")
         return json.loads(self.rfile.read(n) or b"{}")
 
@@ -1795,6 +1799,8 @@ class Gestore(BaseHTTPRequestHandler):
         cfg = self.server.cfg
         if u.path == "/api/stato":
             return self.manda(200, self.server.campionatore.ultima or {})
+        if u.path == "/api/gioco/ultimo":
+            return self.manda(200, {"ultimo": self.server.campionatore.gioco.ultimo})
         if u.path == "/api/flusso":
             return self.flusso(self.headers.get("X-Token") or (q.get("t") or [""])[0], livello)
         if u.path == "/api/abitudini":
@@ -1985,7 +1991,8 @@ class Gestore(BaseHTTPRequestHandler):
         if u.path == "/api/gesti/fotogramma":
             return self.fotogramma_gesti(q)
         try:
-            dati = self.corpo_json()
+            limite = 8 * 1024 * 1024 if (livello == "pc" and u.path == "/api/pc/backup/importa") else 64 * 1024
+            dati = self.corpo_json(limite)
             if u.path == "/api/azione":
                 return self.manda(200, self.azione(dati))
             if livello == "pc" and u.path == "/api/xr/consenti":
@@ -2062,6 +2069,18 @@ class Gestore(BaseHTTPRequestHandler):
                         log("prova della scorciatoia:", e)
                 threading.Timer(3, prova).start()
                 return self.manda(200, {"ok": True})
+            if livello == "pc" and u.path == "/api/pc/backup/esporta":
+                inv = backup.esporta(QUI, str(dati.get("password") or ""), bool(dati.get("includi_segreti", False)))
+                return self.manda(200, {"backup": inv})
+            if livello == "pc" and u.path == "/api/pc/backup/importa":
+                esito = backup.importa(QUI, dati.get("backup"), str(dati.get("password") or ""),
+                                       bool(dati.get("includi_segreti", False)))
+                nuova_cfg = carica_config()
+                self.server.cfg.clear()
+                self.server.cfg.update(nuova_cfg)
+                self.server.campionatore.config_cambiata()
+                log("backup ripristinato:", ", ".join(esito["ripristinati"]))
+                return self.manda(200, esito)
         except ValueError as e:
             return self.manda(400, {"errore": str(e)})
         except Exception as e:
@@ -2247,8 +2266,12 @@ class Gestore(BaseHTTPRequestHandler):
             for i, s in enumerate(d["scorciatoie"][:18]):
                 tasti = sequenze.normalizza(s.get("tasti", ""))
                 sequenze.leggi(tasti, leggi_tasti, casa_alexa.pulisci_comando)   # ValueError se un passo non va
-                nuove.append({"id": f"s{i}", "nome": str(s.get("nome") or tasti)[:30],
-                              "tasti": tasti, "icona": str(s.get("icona") or "⌨️")[:4]})
+                elem = {"id": f"s{i}", "nome": str(s.get("nome") or tasti)[:30],
+                        "tasti": tasti, "icona": str(s.get("icona") or "⌨️")[:4]}
+                voce = sequenze.pulisci_voce(s.get("voce", ""))
+                if voce:
+                    elem["voce"] = voce
+                nuove.append(elem)
             cfg["scorciatoie"] = nuove
         if "casa" in d:
             cfg["casa"] = casa_alexa.pulsanti_validi(d["casa"])
@@ -2488,6 +2511,18 @@ def a_jarvis(cfg, percorso, corpo, chi="sentinella"):
     r = urllib.request.Request(f"http://127.0.0.1:{PORTA_JARVIS}{percorso}", method="POST",
                                data=json.dumps(corpo).encode("utf-8"),
                                headers={"X-Token": cfg["token"], "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r, timeout=10) as risposta:
+            risposta.read()
+    except OSError as e:
+        log(f"{chi}: Jarvis non avvisato:", repr(e))
+
+
+def a_jarvis_pc(cfg, percorso, corpo, chi="gioco"):
+    import urllib.request
+    r = urllib.request.Request(f"http://127.0.0.1:{PORTA_JARVIS}{percorso}", method="POST",
+                               data=json.dumps(corpo).encode("utf-8"),
+                               headers={"X-Token": cfg["token_pc"], "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(r, timeout=10) as risposta:
             risposta.read()
@@ -3014,6 +3049,7 @@ def main():
                              if cfg.get("jarvis") is not False else None)
     camp.gesti = gesti
     camp.portal = PortalBoost(cfg.get("portal_boost") or Path.home() / "Downloads" / "ps5-portal-relay")
+    camp.su_fine_gioco = lambda r: a_jarvis_pc(cfg, "/jarvis/scheda-gioco", r) if cfg.get("jarvis") is not False else None
     camp.start()
     threading.Thread(target=pulizia_sentinella, daemon=True, name="pulizia-sentinella").start()
     threading.Thread(target=guardia_sentinella, daemon=True, name="guardia-sentinella").start()

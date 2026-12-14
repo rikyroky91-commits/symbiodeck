@@ -163,7 +163,7 @@ def test_voce_pronta_per_le_frasi_brevi():
     j.voce_pronta = {}
     j.emergenza = types.SimpleNamespace(attiva=False)
     sintesi = []
-    j.tts = types.SimpleNamespace(pcm=lambda f: (sintesi.append(f), b"pcm-online")[1])
+    j.tts = types.SimpleNamespace(pcm=lambda f, **_: (sintesi.append(f), b"pcm-online")[1])
     j.tts_locale = types.SimpleNamespace(pcm=lambda f: b"pcm-piper")
     assert Jarvis._sintetizza(j, "Procedo.") == b"pcm-online"
     assert Jarvis._sintetizza(j, "Procedo.") == b"pcm-online" and sintesi == ["Procedo."]   # la seconda è pronta

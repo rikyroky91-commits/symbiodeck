@@ -1,9 +1,45 @@
 // Parte comune a iPhone e Apple Watch: impostazioni, chiamate al server di Jarvis sul PC, conversazione e voce.
 import AVFoundation
+import CryptoKit
 import Foundation
+import Security
 import WatchConnectivity
 
 // MARK: - Impostazioni (indirizzo del PC e chiave del pannello)
+
+private enum Portachiavi {
+    private static let servizio = "it.rikyr.jarvis"
+    private static let conto = "chiave"
+
+    static func leggi() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: servizio,
+            kSecAttrAccount as String: conto,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var esito: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &esito) == errSecSuccess,
+              let dati = esito as? Data else { return nil }
+        return String(data: dati, encoding: .utf8)
+    }
+
+    static func salva(_ valore: String) {
+        let dati = Data(valore.utf8)
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: servizio,
+            kSecAttrAccount as String: conto
+        ]
+        SecItemDelete(base as CFDictionary)
+        guard !valore.isEmpty else { return }
+        var nuovo = base
+        nuovo[kSecValueData as String] = dati
+        nuovo[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(nuovo as CFDictionary, nil)
+    }
+}
 
 enum Impostazioni {
     private static let archivio = UserDefaults.standard
@@ -14,10 +50,32 @@ enum Impostazioni {
         set { archivio.set(newValue, forKey: "indirizzo") }
     }
 
-    /// La chiave del pannello del tablet (la stessa del tablet: impostazioni sul PC > Jarvis).
+    /// La chiave del pannello del tablet, salvata nel Keychain (migra in automatico da UserDefaults).
     static var chiave: String {
-        get { archivio.string(forKey: "chiave") ?? "" }
-        set { archivio.set(newValue, forKey: "chiave") }
+        get {
+            // Priorità all'argomento CLI (-chiave <val>, es. workflow screenshot)
+            let args = ProcessInfo.processInfo.arguments
+            if let i = args.firstIndex(of: "-chiave"), i + 1 < args.count {
+                return args[i + 1]
+            }
+            if let k = Portachiavi.leggi(), !k.isEmpty { return k }
+            if let vecchia = archivio.string(forKey: "chiave"), !vecchia.isEmpty {
+                Portachiavi.salva(vecchia)
+                archivio.removeObject(forKey: "chiave")
+                return vecchia
+            }
+            return ""
+        }
+        set {
+            Portachiavi.salva(newValue)
+            archivio.removeObject(forKey: "chiave")
+        }
+    }
+
+    /// Impronta SHA-256 (esadecimale) della chiave pubblica del PC per connessioni HTTPS locali (facoltativa).
+    static var impronta: String {
+        get { archivio.string(forKey: "impronta") ?? "" }
+        set { archivio.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), forKey: "impronta") }
     }
 
     /// Se le risposte si leggono anche dal tablet a casa (di solito no: sei fuori e ti risponde il telefono).
@@ -181,20 +239,65 @@ enum ErroreJarvis: LocalizedError {
     }
 }
 
+private final class DelegatoPinning: NSObject, URLSessionDelegate {
+    private let improntaAttesa: String
+
+    init(impronta: String) {
+        self.improntaAttesa = impronta.lowercased()
+    }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        if !improntaAttesa.isEmpty,
+           let catena = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+           let foglia = catena.first,
+           let chiave = SecCertificateCopyKey(foglia),
+           let raw = SecKeyCopyExternalRepresentation(chiave, nil) as Data? {
+            // Confronto SHA-256 sulla rappresentazione della chiave pubblica (SubjectPublicKeyInfo / raw key)
+            let spkiHeaderRSA2048 = Data([
+                0x30, 0x82, 0x01, 0x22, 0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86,
+                0xF7, 0x0D, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x82, 0x01, 0x0F, 0x00
+            ])
+            let spki = raw.count == 270 ? (spkiHeaderRSA2048 + raw) : raw
+            let hash = SHA256.hash(data: spki).map { String(format: "%02x", $0) }.joined()
+            if hash == improntaAttesa {
+                completionHandler(.useCredential, URLCredential(trust: trust))
+                return
+            }
+        }
+        completionHandler(.performDefaultHandling, nil)
+    }
+}
+
 struct ServerJarvis {
     let indirizzo: String
     let chiave: String
+    let impronta: String
 
-    static var configurato: ServerJarvis { ServerJarvis(indirizzo: Impostazioni.indirizzo, chiave: Impostazioni.chiave) }
+    init(indirizzo: String, chiave: String, impronta: String = Impostazioni.impronta) {
+        self.indirizzo = indirizzo
+        self.chiave = chiave
+        self.impronta = impronta
+    }
 
-    /// "192.168.1.50" -> "http://192.168.1.50:47802"
+    static var configurato: ServerJarvis {
+        ServerJarvis(indirizzo: Impostazioni.indirizzo, chiave: Impostazioni.chiave, impronta: Impostazioni.impronta)
+    }
+
+    /// "192.168.1.50" -> "http://192.168.1.50:47802" (oppure "https://192.168.1.50:47443" se c'è l'impronta).
     func url(_ percorso: String) throws -> URL {
         var base = indirizzo.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !base.isEmpty, !chiave.isEmpty else { throw ErroreJarvis.daConfigurare }
         if let sbagliato = ServerJarvis.controlla(base) { throw ErroreJarvis.indirizzoNonValido(sbagliato) }
-        if !base.contains("://") { base = "http://" + base }
+        let usaHttps = !impronta.isEmpty && !base.contains("://")
+        if !base.contains("://") { base = (usaHttps ? "https://" : "http://") + base }
         if var componenti = URLComponents(string: base) {
-            if componenti.port == nil { componenti.port = 47802 }
+            if componenti.port == nil { componenti.port = (componenti.scheme == "https") ? 47443 : 47802 }
             componenti.path = percorso
             if let url = componenti.url { return url }
         }
@@ -218,7 +321,14 @@ struct ServerJarvis {
     private func esegui(_ richiesta: URLRequest) async throws -> Data {
         var r = richiesta
         r.setValue(chiave, forHTTPHeaderField: "X-Token")
-        let (dati, risposta) = try await URLSession.shared.data(for: r)
+        let sessione: URLSession
+        if r.url?.scheme == "https", !impronta.isEmpty {
+            sessione = URLSession(configuration: .ephemeral, delegate: DelegatoPinning(impronta: impronta), delegateQueue: nil)
+        } else {
+            sessione = .shared
+        }
+        defer { if sessione !== URLSession.shared { sessione.finishTasksAndInvalidate() } }
+        let (dati, risposta) = try await sessione.data(for: r)
         let codice = (risposta as? HTTPURLResponse)?.statusCode ?? 0
         guard codice == 200 else {
             throw ErroreJarvis.risposta(codice, String(data: dati, encoding: .utf8) ?? "")

@@ -93,6 +93,49 @@ def normalizza(testo):
     return "; ".join(fuori)
 
 
+_PREFISSI_VOCE = re.compile(r"^(?:(?:hey|ehi|ok)\s+)?jarvis\b\s*", re.I)
+_VERBI_VOCE = re.compile(r"^(?:attiva|avvia|esegui|lancia|fai|metti|apri)\s+", re.I)
+
+
+def _norm_voce(testo):
+    t = re.sub(r"[^\w\s]", " ", str(testo or "").lower())
+    t = " ".join(t.split())
+    t = _PREFISSI_VOCE.sub("", t).strip()
+    return t
+
+
+def pulisci_voce(testo):
+    """Frase (o più frasi separate da ',' o '|') che attiva la scorciatoia a voce con Jarvis."""
+    parti = [" ".join(p.split()) for p in re.split(r"[,|]", str(testo or ""))]
+    parti = [p for p in parti if len(_norm_voce(p)) >= 2]
+    return ", ".join(parti)[:80]
+
+
+def cerca_vocale(frase, scorciatoie):
+    """Restituisce la scorciatoia configurata la cui frase vocale corrisponde a `frase`, oppure None."""
+    norm = _norm_voce(frase)
+    if len(norm) < 2:
+        return None
+    senza_verbo = _VERBI_VOCE.sub("", norm).strip()
+    candidati = {norm}
+    if len(senza_verbo) >= 2:
+        candidati.add(senza_verbo)
+    migliore, lunghezza = None, 0
+    for s in scorciatoie or ():
+        voce = s.get("voce")
+        if not voce:
+            continue
+        for alias in re.split(r"[,|]", str(voce)):
+            a = _norm_voce(alias)
+            if len(a) < 2:
+                continue
+            a_sv = _VERBI_VOCE.sub("", a).strip()
+            if a in candidati or (len(a_sv) >= 2 and a_sv in candidati):
+                if len(a) > lunghezza:
+                    migliore, lunghezza = s, len(a)
+    return migliore
+
+
 def esegui(passi, azioni, dormi):
     """Esegue i passi in ordine. `azioni` = {"tasti": f(codici), "apri": f(nome), "scrivi": f(testo),
     "alexa": f(comando), "davanti": f(nome), "jarvis": f(cosa)}; `dormi(secondi)`. Si ferma al primo errore (ValueError con il numero del passo)."""

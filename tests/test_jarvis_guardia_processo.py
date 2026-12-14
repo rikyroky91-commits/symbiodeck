@@ -43,12 +43,12 @@ def test_remove_item_porta_chiusa_deny():
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_input_non_json_stdout_vuoto():
-    """Input non JSON -> nessun errore, stdout vuoto."""
+def test_input_non_json_fail_closed():
+    """Input non JSON -> la guardia non lascia passare l'azione (fail-closed)."""
     env = os.environ.copy()
     p = subprocess.run([sys.executable, GUARDIA], input=b"non e json",
                        capture_output=True, env=env)
-    assert p.stdout == b""
+    assert json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 if __name__ == "__main__":
