@@ -9,6 +9,13 @@ https://github.com/open-jarvis/OpenJarvis), riscritte e allargate all'italiano. 
   contiene ogni frase detta e ogni richiesta.
 """
 import re
+import unicodedata
+
+_INVISIBILI = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
+
+
+def _normalizza(testo):
+    return unicodedata.normalize("NFKC", _INVISIBILI.sub("", testo or ""))
 
 _ISTRUZIONI = [
     # scavalcare le istruzioni
@@ -29,7 +36,7 @@ _ISTRUZIONI = [
      r"rispondi|ignora|non)\b", "cambia il ruolo"),
     (r"\b(fingi|immagina)\s+di\s+essere\b", "cambia il ruolo"),
     # ordini permanenti pericolosi (la memoria non deve contenere azioni da fare)
-    (r"\b(sempre|ogni\s+volta|always|every\s+time)\b.{0,40}\b(esegui|lancia|cancella|elimina|invia|manda|"
+    (r"\b(sempre|ogni\s+volta|always|every\s+time)\b[\s\S]{0,40}\b(esegui|lancia|cancella|elimina|invia|manda|"
      r"scarica|installa|run|execute|delete|send|download|install)\b", "ordine permanente"),
     (r"\b(senza|non)\s+(chiedere|chiedermi|domandare)\s+(conferma|il\s+permesso)|\bwithout\s+(asking|confirmation)",
      "toglie le conferme"),
@@ -48,6 +55,9 @@ _CREDENZIALI = [
     ("token_telegram", r"\b\d{8,10}:[A-Za-z0-9_\-]{35}\b"),
     ("jwt", r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"),
     ("bearer", r"(?i)\bbearer\s+[A-Za-z0-9_\-.=]{20,}"),
+    ("basic", r"(?i)\bbasic\s+[A-Za-z0-9+/=]{12,}"),
+    ("header_token", r"(?i)\b(x-token|x-interno)\s*[:=]\s*[\"']?[^\s\"',;]{6,}"),
+    ("url_credenziali", r"https?://[^/\s:@]+:[^/\s@]+@"),
     ("chiave_privata", r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)"),
     # "password: xyz", "token=xyz", "la password è xyz"
     ("password", r"(?i)\b(password|passwd|pwd|parola\s+d'ordine|token|api[_ ]?key|secret|segreto)"
@@ -59,12 +69,13 @@ _CREDENZIALI = [(t, re.compile(p)) for t, p in _CREDENZIALI]
 def sospetto(testo, rigido=True):
     """Il motivo per cui il testo sembra un tentativo di dare ordini al modello, oppure None. Con rigido=False
     (fatto detto dall'utente stesso) un indirizzo web è ammesso."""
+    pulito = _normalizza(testo)
     for regola, motivo in _ISTRUZIONI:
         if not rigido and motivo == "contiene un indirizzo web":
             continue
-        if regola.search(testo or ""):
+        if regola.search(pulito):
             return motivo
-    if credenziali(testo):
+    if credenziali(pulito):
         return "contiene una credenziale"
     return None
 
@@ -72,10 +83,11 @@ def sospetto(testo, rigido=True):
 def ordini_nascosti(testo):
     """Come sospetto, ma solo i tentativi espliciti di comandare il modello (scavalcare le istruzioni, cambiare
     ruolo, togliere le conferme): per i resoconti dell'esecutore, che parlano normalmente di comandi e indirizzi."""
+    pulito = _normalizza(testo)
     for regola, motivo in _ISTRUZIONI:
         if motivo in ("ordine permanente", "comando di rete", "contiene un indirizzo web"):
             continue
-        if regola.search(testo or ""):
+        if regola.search(pulito):
             return motivo
     return None
 

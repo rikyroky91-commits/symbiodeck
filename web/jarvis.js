@@ -506,7 +506,13 @@
     var r = document.createElement("div");
     r.className = "j-riga";
     var t = document.createElement("div");
-    t.innerHTML = titolo + (nota ? '<span class="j-nota">' + nota + "</span>" : "");
+    t.appendChild(document.createTextNode(titolo));
+    if (nota) {
+      var n = document.createElement("span");
+      n.className = "j-nota";
+      n.textContent = nota;
+      t.appendChild(n);
+    }
     r.appendChild(t);
     r.appendChild(controllo);
     return r;

@@ -33,6 +33,7 @@ except ImportError:  # il pannello funziona lo stesso, con meno dati
     psutil = None
 
 import abitudini
+from http_comune import TAILSCALE, rete_locale
 import carica
 import casa as casa_alexa
 import configura
@@ -1548,7 +1549,7 @@ TIPI = {".html": "text/html; charset=utf-8", ".js": "application/javascript; cha
         ".webmanifest": "application/manifest+json"}
 
 
-TAILSCALE = ipaddress.ip_network("100.64.0.0/10")   # rete privata di Tailscale (iPhone e Watch da fuori casa)
+# rete_locale e TAILSCALE importati da http_comune
 
 
 def indirizzi_del_pc():
@@ -1579,12 +1580,7 @@ def schede_per_tablet(ip):
         return []
 
 
-def rete_locale(ip):
-    try:
-        a = ipaddress.ip_address(ip)
-        return a.is_private or a.is_loopback or a in TAILSCALE
-    except ValueError:
-        return False
+# rete_locale importata da http_comune
 
 
 class Gestore(BaseHTTPRequestHandler):

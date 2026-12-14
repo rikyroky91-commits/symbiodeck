@@ -325,8 +325,8 @@ def componi(base: Path, destinazione: Path, voce=True):
     for blocco in (SOLO_VOCE if voce else []) + ALTRI_BLOCCHI:
         try:
             testo += blocco() or ""
-        except Exception:   # noqa: BLE001  (un blocco rotto non deve impedire a Jarvis di partire)
-            pass
+        except Exception as e:   # noqa: BLE001  (un blocco rotto non deve impedire a Jarvis di partire)
+            print("memoria: blocco non caricato:", repr(e), file=sys.stderr)
     destinazione = Path(destinazione)
     destinazione.parent.mkdir(parents=True, exist_ok=True)
     destinazione.write_text(testo, encoding="utf-8")
