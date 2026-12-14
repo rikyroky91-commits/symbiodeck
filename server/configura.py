@@ -184,8 +184,8 @@ def installa_llama(lavoro):
 def scarica_modello(lavoro, repo, file):
     try:                                     # solo un avviso: se non si riesce a misurare si scarica lo stesso
         lavoro.scrivi(modello_locale.misura(repo, file)["testo"])
-    except Exception:
-        pass
+    except Exception as e:
+        print("configura: misura non disponibile:", repr(e), file=sys.stderr)
     modello_locale.scarica_modello(repo, file, lavoro.scrivi)
     if modello_locale.carica().get("modo") in ("", "nessuno"):
         modello_locale.salva({"modo": "gestito"})

@@ -1,0 +1,9 @@
+# Dipendenze per sviluppo, test automatici e CI
+pytest>=8.0
+ruff>=0.6
+numpy>=1.24
+scipy>=1.10
+mcp>=2.0
+cryptography>=42
+pillow>=10.0
+psutil>=5.9

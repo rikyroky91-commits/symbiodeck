@@ -25,11 +25,11 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, lezioni, llm_locale, memoria, muse, schede, \
-    tastiera, ultron, visore
+from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, gemini, lezioni, llm_locale, memoria, muse, \
+    schede, tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale, SintesiMaschile
-from .esecutore import trova_claude
+from .esecutore import cartella_lavoro_valida, claude_valido, trova_claude
 from .memoria import UTENTE, Memoria
 from .allena_parola import Registrazione
 from .permessi import Permessi
@@ -40,6 +40,11 @@ from .trame import Frasi, Interruzione, risposta_conferma
 from .voce_claude import ALLUCINAZIONI, MODELLI_STT, MODELLI_STT_CPU, VOCI, Sintesi, Trascrittore
 
 SERVER = Path(__file__).resolve().parent.parent
+if str(SERVER) not in sys.path:
+    sys.path.insert(0, str(SERVER))
+from http_comune import TAILSCALE, calcola_range, livello_token, origine_cors, rete_locale  # noqa: E402
+import sequenze  # noqa: E402
+import sessione_gioco  # noqa: E402
 CONFIG_PANNELLO = SERVER / "config.json"
 CONFIG = SERVER / "jarvis.json"
 DATI = SERVER / "jarvis-dati"
@@ -51,7 +56,8 @@ PREDEFINITE = {
     # la voce parla e smista (i lavori veri li fa l'esecutore): Haiku risponde prima e consuma meno. L'esecutore resta
     # Opus, che sbaglia meno con schermo, finestre e browser (un lavoro rifatto è la cosa più lenta e più cara), con
     # ragionamento medio: ogni passo pensa meno, e un compito ne fa molti (2026-11-29)
-    "modello_voce": "haiku",       # chi parla: risponde subito (opus | sonnet | haiku)
+    "modello_voce": "haiku",       # chi parla: risponde subito (opus | sonnet | haiku | gemini)
+    "gemini_modello": "gemini-3.8-flash",
     "effort_voce": "low",          # low | medium | high | xhigh | max
     "modello_compiti": "opus",     # l'esecutore dei compiti veri (sotto-agente): come Claude Code nell'app
     "effort_compiti": "medium",
@@ -136,7 +142,7 @@ PREDEFINITE = {
     "ultron_telefoni": [],         # [{"nome": "Marco", "ip": "192.168.1.50", "mac": "aa:bb:cc:dd:ee:ff"}]
 }
 SCELTE = {
-    "modello_voce": ["opus", "sonnet", "haiku"], "modello_compiti": ["opus", "sonnet", "haiku"],
+    "modello_voce": ["opus", "sonnet", "haiku", "gemini"], "modello_compiti": ["opus", "sonnet", "haiku"],
     "effort_voce": ["low", "medium", "high", "xhigh", "max"], "effort_compiti": ["low", "medium", "high", "xhigh", "max"],
     "microfono": ["tablet", "pc"], "casse": ["tablet", "pc"], "conferme": ["irreversibili", "sempre", "mai"],
     "stt": MODELLI_STT, "stt_cpu": MODELLI_STT_CPU, "voce": VOCI, "emergenza": ["auto", "sempre", "mai"],
@@ -174,6 +180,12 @@ _RAPPORTO = re.compile(r"^(?:dammi |fammi )?(?:un |il )?(?:rapporto(?: di stato|
                        r"|stato dei sistemi|diagnostica(?: rapida)?)(?: per favore| grazie)?$")
 _PRIVATA_NO = re.compile(r"^(?:(?:esci|disattiva|spegni|togli|chiudi)\b.*\bmodalit[aà] (?:privata|locale)"
                          r"|torna (?:a|con) claude|modalit[aà] normale)$")
+_SESSIONE_GIOCO = re.compile(
+    r"^(?:com['’]?[eè]\s+andat[ao]\s+(?:la\s+sessione(?:\s+di\s+gioco)?|il\s+gioco)"
+    r"|(?:dimmi|mostra|dammi)\s+(?:il\s+)?(?:riepilogo\s+(?:della\s+)?sessione(?:\s+di\s+gioco)?|l['’]?ultima\s+sessione\s+di\s+gioco)"
+    r"|ultima\s+sessione\s+di\s+gioco)$",
+    re.I,
+)
 
 
 def _riduci_foto(jpeg, lato=1568):
@@ -453,27 +465,33 @@ class Jarvis:
 
     # ------------------------------------------------------------ impostazioni
     def cambia(self, nuove):
+        if nuove.get("claude_exe") and not claude_valido(nuove["claude_exe"]):
+            raise ValueError("percorso di Claude Code non valido")
+        if nuove.get("cartella_lavoro") and not cartella_lavoro_valida(nuove["cartella_lavoro"]):
+            raise ValueError("cartella di lavoro non valida")
+        copia = dict(self.imp)
         for k, v in nuove.items():
             if k not in PREDEFINITE:
                 continue
             if k in SCELTE and v not in SCELTE[k]:
                 raise ValueError(f"valore non valido per {k}: {v}")
             tipo = type(PREDEFINITE[k])
-            self.imp[k] = tipo(v) if tipo is not bool else bool(v)
-        self.imp["volume"] = max(0, min(150, int(self.imp["volume"])))
-        self.imp["sensibilita"] = max(0.1, min(0.95, float(self.imp["sensibilita"])))
-        self.imp["parola_sicura"] = max(0.5, min(1.01, float(self.imp["parola_sicura"])))
-        self.imp["seguito"] = max(0, min(30, int(self.imp["seguito"])))
-        self.imp["pausa"] = max(0.6, min(4.0, float(self.imp["pausa"])))
-        self.imp["pausa_rapida"] = max(0.5, min(self.imp["pausa"], float(self.imp["pausa_rapida"])))
-        self.imp["soglia_fine_turno"] = max(0.5, min(0.99, float(self.imp["soglia_fine_turno"])))
-        self.imp["rinfresca_voce"] = max(0, min(240, int(self.imp["rinfresca_voce"])))
-        self.imp["ultron_fronte"] = max(0.3, min(0.95, float(self.imp["ultron_fronte"])))
-        self.imp["ultron_vuota_min"] = max(0, min(240, int(self.imp["ultron_vuota_min"])))
-        soglia = int(self.imp["soglia_quota"])
-        self.imp["soglia_quota"] = 0 if soglia <= 0 else max(50, min(100, soglia))
-        if not all(isinstance(e, dict) and e.get("ip") for e in self.imp["ultron_telefoni"]):
+            copia[k] = tipo(v) if tipo is not bool else bool(v)
+        copia["volume"] = max(0, min(150, int(copia["volume"])))
+        copia["sensibilita"] = max(0.1, min(0.95, float(copia["sensibilita"])))
+        copia["parola_sicura"] = max(0.5, min(1.01, float(copia["parola_sicura"])))
+        copia["seguito"] = max(0, min(30, int(copia["seguito"])))
+        copia["pausa"] = max(0.6, min(4.0, float(copia["pausa"])))
+        copia["pausa_rapida"] = max(0.5, min(copia["pausa"], float(copia["pausa_rapida"])))
+        copia["soglia_fine_turno"] = max(0.5, min(0.99, float(copia["soglia_fine_turno"])))
+        copia["rinfresca_voce"] = max(0, min(240, int(copia["rinfresca_voce"])))
+        copia["ultron_fronte"] = max(0.3, min(0.95, float(copia["ultron_fronte"])))
+        copia["ultron_vuota_min"] = max(0, min(240, int(copia["ultron_vuota_min"])))
+        soglia = int(copia["soglia_quota"])
+        copia["soglia_quota"] = 0 if soglia <= 0 else max(50, min(100, soglia))
+        if not all(isinstance(e, dict) and e.get("ip") for e in copia["ultron_telefoni"]):
             raise ValueError("ultron_telefoni: un elenco di {nome, ip, mac}")
+        self.imp = copia
         salva_impostazioni(self.imp)
         self._applica()
         self.evento(impostazioni=self.impostazioni_pubbliche())
@@ -841,6 +859,18 @@ class Jarvis:
         if dire:
             self._torna_libero()
         return ok, testo
+
+    def esegui_scorciatoia_vocale(self, s):
+        """Esegue una scorciatoia configurata nel pannello tramite frase vocale (0 token)."""
+        log("scorciatoia (locale):", s.get("id"), s.get("nome"))
+        self.evento(azione="Scorciatoia: " + str(s.get("nome") or s.get("id", ""))[:60])
+        r = api_pannello("/api/azione", {"tipo": "scorciatoia", "id": s["id"]})
+        if r is None:
+            self.di("Il pannello sul PC non risponde.")
+        else:
+            self.di(f"Fatto: {s.get('nome') or 'scorciatoia'}.")
+        self._torna_libero()
+        return True
 
     def racconta_sentinella(self):
         r = api_pannello("/api/sentinella/riassunto", {})
@@ -1550,6 +1580,17 @@ class Jarvis:
             else:
                 self.di("Sono già in modalità privata.")
             return True
+        sc = sequenze.cerca_vocale(testo, scorciatoie_pannello())
+        if sc:
+            return self.esegui_scorciatoia_vocale(sc)
+        if _SESSIONE_GIOCO.match(t):
+            d = leggi_pannello("/api/gioco/ultimo") or {}
+            ultimo = d.get("ultimo")
+            if ultimo:
+                self.mostra_scheda(sessione_gioco.scheda(ultimo))
+            self.di(sessione_gioco.frase(ultimo))
+            self._torna_libero()
+            return True
         richiesta = capisci_promemoria(testo)
         if richiesta:
             log("promemoria (locale):", richiesta.get("tipo"), testo)
@@ -1873,8 +1914,9 @@ class Jarvis:
         # finiva in RAM, ogni frase andava oltre i 4 s, Jarvis la annullava e ne accodava un'altra (GPU al 100%).
         worker = False
         # se no Muse Ember (pochi centesimi al mese), se c'è la chiave
+        con_gemini = not worker and self.imp.get("modello_voce") == "gemini" and gemini.pronto(self.imp)
         con_muse = not worker and self.imp.get("muse_leggeri", True) and muse.pronto(self.imp)
-        if worker or con_muse:
+        if worker or con_muse or con_gemini:
             lavoro = getattr(self.claude, "richiesta_lavoro", "") or self.richiesta
             minuti = (time.time() - self.inizio_turno) / 60
             sotto = self.claude.ultime_azioni_esecutore(self.inizio_turno)[-3:]
@@ -1887,8 +1929,10 @@ class Jarvis:
                        "finito, niente nomi di comandi o percorsi. Solo la frase.")
             if worker:
                 frase = llm_locale.frase(sistema, richiesta, max_token=50, attesa=4)
-            else:
+            elif con_muse:
                 frase = muse.frase(sistema, richiesta, self.imp, max_token=50, attesa=5)
+            else:
+                frase = gemini.frase(sistema, richiesta, self.imp, max_token=50, attesa=5)
             if frase and 3 < len(frase) < 160:
                 return frase
         return frase_dall_azione(nuove[-1] if nuove else "", self.detti)
@@ -2074,12 +2118,17 @@ class Jarvis:
         return nota + (f" [lezioni appena imparate: {nuove}]" if nuove else "")
 
     def _leggero(self, sistema, testo, attesa=40, max_token=400):
-        """Un lavoro leggero (fatti, lezioni, riassunti): Muse Ember se c'è la chiave, se no Haiku. None se non va."""
+        """Un lavoro leggero (fatti, lezioni, riassunti): Muse Ember, oppure Gemini Flash se voce=gemini, se no Haiku."""
         if self.imp.get("muse_leggeri", True) and muse.pronto(self.imp):
             r = muse.frase(sistema, testo, self.imp, max_token=max_token, attesa=attesa)
             if r:
                 return r
             log("muse non ha risposto, uso Haiku:", muse.ULTIMO_ERRORE[0][:120])
+        if self.imp.get("modello_voce") == "gemini" and gemini.pronto(self.imp):
+            r = gemini.frase(sistema, testo, self.imp, max_token=max_token, attesa=attesa)
+            if r:
+                return r
+            log("gemini non ha risposto, uso Haiku:", gemini.ULTIMO_ERRORE[0][:120])
         return self._haiku(sistema, testo, attesa)
 
     def _preavvia(self, esecutore=True):
@@ -2117,6 +2166,10 @@ class Jarvis:
                 return muse.frase("Riassumi in italiano, in massimo 4 frasi brevi, di cosa parlavano l'utente e "
                                   "Jarvis e cosa è rimasto in sospeso. Solo il riassunto.", testo, self.imp,
                                   max_token=200, attesa=30)
+            if self.imp.get("modello_voce") == "gemini" and gemini.pronto(self.imp):
+                return gemini.frase("Riassumi in italiano, in massimo 4 frasi brevi, di cosa parlavano l'utente e "
+                                    "Jarvis e cosa è rimasto in sospeso. Solo il riassunto.", testo, self.imp,
+                                    max_token=200, attesa=30)
             return None
         return llm_locale.frase("Riassumi in italiano, in massimo 4 frasi brevi, di cosa parlavano l'utente e "
                                 "Jarvis e cosa è rimasto in sospeso. Solo il riassunto.", testo, max_token=200,
@@ -2727,17 +2780,6 @@ def schermo_intero():
     return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
 
 
-TAILSCALE = ipaddress.ip_network("100.64.0.0/10")   # rete privata di Tailscale: iPhone e Watch da fuori casa
-
-
-def rete_locale(ip):
-    try:
-        a = ipaddress.ip_address(ip)
-        return a.is_private or a.is_loopback or a in TAILSCALE
-    except ValueError:
-        return False
-
-
 ATTESA_DOMANDA = 15   # secondi di ascolto, senza "Hey Jarvis", dopo una risposta che contiene una domanda
 
 
@@ -2757,6 +2799,21 @@ def token_pannello():
         return "", ""
 
 
+_SCORCIATOIE = {"mtime": None, "valori": []}
+
+
+def scorciatoie_pannello():
+    """Elenco delle scorciatoie da config.json del pannello, riletto solo quando cambia."""
+    try:
+        mtime = CONFIG_PANNELLO.stat().st_mtime_ns
+        if mtime != _SCORCIATOIE["mtime"]:
+            cfg = json.loads(CONFIG_PANNELLO.read_text(encoding="utf-8"))
+            _SCORCIATOIE.update(mtime=mtime, valori=list(cfg.get("scorciatoie") or []))
+        return _SCORCIATOIE["valori"]
+    except (OSError, ValueError):
+        return []
+
+
 class Gestore(BaseHTTPRequestHandler):
     server_version = "Jarvis/1"
     protocol_version = "HTTP/1.1"
@@ -2769,9 +2826,12 @@ class Gestore(BaseHTTPRequestHandler):
         return self.server.jarvis
 
     def _cors(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "X-Token, Content-Type")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        orig = origine_cors(self.headers.get("Origin"))
+        if orig:
+            self.send_header("Access-Control-Allow-Origin", orig)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Headers", "X-Token, Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 
     def manda_dati(self, dati, tipo, cache="no-store"):
         self.send_response(200)
@@ -2786,29 +2846,32 @@ class Gestore(BaseHTTPRequestHandler):
         """File così com'è, a pezzi se il browser chiede un intervallo (Range): i video si possono scorrere."""
         p = visore.leggibile(percorso)
         totale = p.stat().st_size
-        inizio, fine = 0, totale - 1
         intervallo = self.headers.get("Range") or ""
-        m = re.match(r"bytes=(\d*)-(\d*)", intervallo)
-        if m and (m.group(1) or m.group(2)):
-            if m.group(1):
-                inizio = int(m.group(1))
-                fine = min(int(m.group(2)), totale - 1) if m.group(2) else min(inizio + 4 * 2**20 - 1, totale - 1)
-            else:
-                inizio = max(0, totale - int(m.group(2)))
-        if visore.tipo_di(p.name) == "testo" and not m:
+        codice, inizio, fine = calcola_range(intervallo, totale, max_blocco=4 * 2**20)
+        if codice == 416:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{totale}")
+            self.send_header("Content-Length", "0")
+            self._cors()
+            self.end_headers()
+            return
+        if visore.tipo_di(p.name) == "testo" and codice == 200 and totale > 0:
             fine = min(fine, 400 * 1024 - 1)   # i testi lunghi si mostrano a metà
-        self.send_response(206 if m else 200)
+        lunghezza = 0 if totale == 0 else (fine - inizio + 1)
+        self.send_response(codice)
         self.send_header("Content-Type", visore.tipo_mime(p))
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Content-Length", str(fine - inizio + 1))
-        if m:
+        self.send_header("Content-Length", str(lunghezza))
+        if codice == 206:
             self.send_header("Content-Range", f"bytes {inizio}-{fine}/{totale}")
         self.send_header("Cache-Control", "private, max-age=300")
         self._cors()
         self.end_headers()
+        if lunghezza == 0:
+            return
         with open(p, "rb") as f:
             f.seek(inizio)
-            resto = fine - inizio + 1
+            resto = lunghezza
             while resto > 0:
                 pezzo = f.read(min(256 * 1024, resto))
                 if not pezzo:
@@ -2826,14 +2889,17 @@ class Gestore(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(dati)
 
-    def autorizzato(self, q):
+    def livello(self, q):
+        """'pc' (chiave del PC, solo da loopback), 'tablet' (chiave del tablet) oppure None."""
         token = self.headers.get("X-Token") or (q.get("t") or [""])[0]
         tablet, pc = token_pannello()
-        if token and tablet and secrets.compare_digest(token, tablet):
+        liv = livello_token(token, self.client_address[0], tablet, pc)
+        if liv == "tablet":
             self._chiave_tablet = token
-            return True
-        return bool(token and pc and secrets.compare_digest(token, pc)
-                    and ipaddress.ip_address(self.client_address[0]).is_loopback)
+        return liv
+
+    def autorizzato(self, q):
+        return bool(self.livello(q))
 
     def origine(self):
         """L'indirizzo di chi scrive: quello vero anche quando la richiesta passa dal pannello (X-Jarvis-Da, creduto
@@ -3028,6 +3094,13 @@ class Gestore(BaseHTTPRequestHandler):
                     if d.get("prova") and muse.chiave() else None
                 return self.manda(200, {"chiave": bool(muse.chiave()), "pronto": muse.pronto(j.imp),
                                         "prova": prova, "errore": muse.ULTIMO_ERRORE[0] if d.get("prova") else ""})
+            if u.path == "/jarvis/gemini":               # dalle impostazioni: chiave API Google Gemini e prova
+                if "chiave" in d:
+                    gemini.salva_chiave(str(d.get("chiave") or "")[:300])
+                prova = gemini.frase("Rispondi solo: ok", "Prova", j.imp, max_token=10, attesa=30) \
+                    if d.get("prova") and gemini.chiave() else None
+                return self.manda(200, {"chiave": bool(gemini.chiave()), "pronto": gemini.pronto(j.imp),
+                                        "prova": prova, "errore": gemini.ULTIMO_ERRORE[0] if d.get("prova") else ""})
             if u.path == "/jarvis/interno/dimentica":
                 return self.manda(200, {"tolto": j.memoria.togli_id(int(d.get("numero", 0)))})
             if u.path == "/jarvis/memoria":
@@ -3051,6 +3124,9 @@ class Gestore(BaseHTTPRequestHandler):
                     j.diario.torna_indietro()
                 return self.manda(200, j.stato_memoria())
             if u.path == "/jarvis/impostazioni":
+                # eseguibile di Claude e cartella di lavoro: solo dal PC (chiave del PC, loopback)
+                if ("claude_exe" in d or "cartella_lavoro" in d) and self.livello(q) != "pc":
+                    return self.manda(403, {"errore": "impostazione riservata al PC"})
                 j.cambia(d)
                 return self.manda(200, j.istantanea())
             if u.path in ("/jarvis/scrivi", "/jarvis/tocca", "/jarvis/prova-voce", "/jarvis/risposta", "/jarvis/rapporto"):
@@ -3077,6 +3153,10 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, j.mostra_nel_visore(d))
             if u.path == "/jarvis/interno/scheda":
                 return self.manda(200, j.mostra_scheda(d))
+            if u.path == "/jarvis/scheda-gioco":
+                if self.livello(q) != "pc":
+                    return self.manda(403, {"errore": "riservato al PC"})
+                return self.manda(200, j.mostra_scheda(sessione_gioco.scheda(d)))
             if u.path == "/jarvis/scheda/chiudi":       # dal tablet o dal visore: la ✕ della scheda
                 ident = d.get("id")
                 return self.manda(200, {"ok": j.chiudi_scheda(int(ident) if ident is not None else None)})

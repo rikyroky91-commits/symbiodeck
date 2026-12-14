@@ -9,9 +9,18 @@ for flusso in (sys.stdout, sys.stderr):
         flusso.reconfigure(errors="replace")
 
 CARTELLA = Path(__file__).resolve().parent
-ok = falliti = 0
+# importano moduli che usano le API di Windows (ctypes.windll, percorsi con la lettera del disco): fuori da Windows
+# non possono girare, e la CI su Linux li salta invece di darli per falliti (su windows-latest girano tutti)
+SOLO_WINDOWS = {"test_abbinamento", "test_configura", "test_custode", "test_jarvis_ultron", "test_mouse_vero",
+                "test_pannello_casa", "test_pannello_gesti", "test_playnite", "test_portal_boost", "test_rivatuner",
+                "test_sentinella"}
+ok = falliti = saltati = 0
 
 for f in sorted(CARTELLA.glob("test_*.py")):
+    if sys.platform != "win32" and f.stem in SOLO_WINDOWS:
+        print(f"SALTATO {f.stem} (solo Windows)")
+        saltati += 1
+        continue
     risultato = subprocess.run([sys.executable, str(f)], capture_output=True, text=True, encoding="utf-8",
                                errors="replace", cwd=str(CARTELLA.parent))
     if risultato.returncode == 0:
@@ -24,5 +33,5 @@ for f in sorted(CARTELLA.glob("test_*.py")):
             print(f"  {riga}")
         falliti += 1
 
-print(f"{ok} ok, {falliti} falliti")
+print(f"{ok} ok, {falliti} falliti" + (f", {saltati} saltati (solo Windows)" if saltati else ""))
 sys.exit(1 if falliti else 0)

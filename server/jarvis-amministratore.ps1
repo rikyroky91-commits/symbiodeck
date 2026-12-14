@@ -35,6 +35,8 @@ if ($Togli) {
 }
 
 $utente = "$env:USERDOMAIN\$env:USERNAME"
+Write-Host "ATTENZIONE: con Jarvis sempre come amministratore ogni azione dell'esecutore ha privilegi alti, quindi una" -ForegroundColor Yellow
+Write-Host "istruzione nascosta in una pagina o in un file avrebbe un impatto molto maggiore. Sconsigliato per l'uso quotidiano." -ForegroundColor Yellow
 $azione = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$(Join-Path $qui 'avvia-jarvis.vbs')`"" -WorkingDirectory $qui
 $quando = New-ScheduledTaskTrigger -AtLogOn -User $utente
 $chi = New-ScheduledTaskPrincipal -UserId $utente -LogonType Interactive -RunLevel Highest

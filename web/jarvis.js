@@ -500,13 +500,21 @@
   }
 
   var VOCI = [["it-IT-DiegoNeural", "Diego (uomo)"], ["it-IT-GiuseppeMultilingualNeural", "Giuseppe (uomo)"],
-    ["it-IT-ElsaNeural", "Elsa (donna)"], ["it-IT-IsabellaNeural", "Isabella (donna)"]];
+    ["it-IT-ElsaNeural", "Elsa (donna)"], ["it-IT-IsabellaNeural", "Isabella (donna)"],
+    ["gemini:Charon", "Charon — Gemini (uomo)"], ["gemini:Puck", "Puck — Gemini (uomo, vivace)"],
+    ["gemini:Aoede", "Aoede — Gemini (donna)"], ["gemini:Kore", "Kore — Gemini (donna, decisa)"]];
 
   function riga(titolo, nota, controllo) {
     var r = document.createElement("div");
     r.className = "j-riga";
     var t = document.createElement("div");
-    t.innerHTML = titolo + (nota ? '<span class="j-nota">' + nota + "</span>" : "");
+    t.appendChild(document.createTextNode(titolo));
+    if (nota) {
+      var n = document.createElement("span");
+      n.className = "j-nota";
+      n.textContent = nota;
+      t.appendChild(n);
+    }
     r.appendChild(t);
     r.appendChild(controllo);
     return r;
@@ -734,6 +742,25 @@
     if (d.lezioni.length) box.appendChild(riga("Dimentica le lezioni", "", pulsante("Svuota", togli({ azzera: true }))));
   }
 
+  function disegnaGemini(d) {
+    var box = $("j-gemini");
+    if (!box) return;
+    if (!d) return api("/jarvis/gemini", {}).then(disegnaGemini, function () {});
+    box.innerHTML = "";
+    var chiave = document.createElement("input");
+    chiave.type = "password"; chiave.placeholder = d.chiave ? "chiave salvata (scrivi per cambiarla)" : "incolla la chiave AIza…";
+    chiave.style.cssText = "width:230px;padding:6px 8px;border-radius:8px;border:1px solid var(--bordo);background:rgba(255,255,255,.06);color:inherit";
+    chiave.onchange = function () {
+      api("/jarvis/gemini", { chiave: chiave.value.trim(), prova: true }).then(disegnaGemini, function (e) { avviso(e.message); });
+    };
+    box.appendChild(riga("Chiave API Gemini", d.chiave ? (d.pronto ? "pronta (gemini-3.8-flash)" : "salvata, ma sei in privata")
+      : "da aistudio.google.com", chiave));
+    var esito = d.prova ? "Risposta: " + d.prova : (d.errore || "");
+    box.appendChild(riga("Prova Gemini", esito, pulsante("▶ Prova Gemini", function () {
+      api("/jarvis/gemini", { prova: true }).then(disegnaGemini, function (e) { avviso(e.message); });
+    })));
+  }
+
   function disegnaImpostazioni() {
     var c = $("j-imp");
     if (!c || imp.attivo === undefined) return;
@@ -742,11 +769,15 @@
     gruppo(c, "Generale");
     c.appendChild(riga("Jarvis attivo", "spento: non ascolta e non risponde", interruttore("attivo")));
     var MODELLI = [["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
+    var MODELLI_VOCE = MODELLI.concat([["gemini", "Gemini 3.8 Flash"]]);
     var LIVELLI = [["low", "Basso"], ["medium", "Medio"], ["high", "Alto"], ["xhigh", "Molto"], ["max", "Max"]];
     gruppo(c, "Voce: chi ti risponde");
-    c.appendChild(riga("Modello della voce", "risponde subito e conversa · Sonnet o Haiku per la velocità",
-      scelte("modello_voce", MODELLI)));
+    c.appendChild(riga("Modello della voce", "risponde subito e conversa · Gemini 3.8 Flash non consuma quota Claude",
+      scelte("modello_voce", MODELLI_VOCE)));
     c.appendChild(riga("Ragionamento della voce", "basso: risposte più rapide", scelte("effort_voce", LIVELLI)));
+    if (imp.modello_voce === "gemini" || String(imp.voce || "").indexOf("gemini:") === 0) {
+      var ge = document.createElement("div"); ge.id = "j-gemini"; c.appendChild(ge); disegnaGemini();
+    }
     gruppo(c, "Compiti: chi lavora sul PC");
     c.appendChild(riga("Modello dei compiti", "esegue tutto sul PC · Opus: come Claude Code nell'app",
       scelte("modello_compiti", MODELLI)));

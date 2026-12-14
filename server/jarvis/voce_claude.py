@@ -10,9 +10,12 @@ from pathlib import Path
 
 import numpy as np
 
+from . import gemini
 from .audio import FREQ_OUT
 
-VOCI = ["it-IT-DiegoNeural", "it-IT-GiuseppeMultilingualNeural", "it-IT-ElsaNeural", "it-IT-IsabellaNeural"]
+VOCI = ["it-IT-DiegoNeural", "it-IT-GiuseppeMultilingualNeural", "it-IT-ElsaNeural", "it-IT-IsabellaNeural"] + [
+    v[0] for v in gemini.VOCI_GEMINI
+]
 MODELLI_STT = ["auto", "small", "medium", "large-v3-turbo", "large-v3"]
 MODELLI_STT_CPU = ["parakeet", "medium", "small"]
 PARAKEET = "nemo-parakeet-tdt-0.6b-v3"
@@ -292,6 +295,9 @@ class Sintesi:
         return bytes(dati)
 
     def pcm(self, testo, attesa=20):
+        voce = self.imp.get("voce") or VOCI[0]
+        if str(voce).startswith("gemini:"):
+            return gemini.sintetizza_pcm(testo, voce, attesa=attesa)
         import miniaudio
         mp3 = asyncio.run_coroutine_threadsafe(self._mp3(testo), self.ciclo).result(attesa)
         if not mp3:

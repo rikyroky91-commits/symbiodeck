@@ -17,42 +17,101 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Il collegamento con Jarvis e con il pannello del PC, come web/xr.js: stessi indirizzi, stessi eventi. Si parla
- * col pannello in HTTP sulla 47800 (l'app nativa non ha bisogno dell'HTTPS che serviva al browser); le chiamate
- * /jarvis/... il pannello le passa a Jarvis. Lo stato è osservabile da Compose (i pannelli si ridisegnano da soli).
+ * Il collegamento con Jarvis e con il pannello del PC, come web/xr.js: stessi indirizzi, stessi eventi. Quando il PC
+ * espone l'HTTPS con certificato fissato (porta 47443) lo usa sempre con pinning SPKI (SicurezzaXr); resta il
+ * fallback HTTP sulla 47800 solo se non è mai stata fissata un'impronta e il PC non ha HTTPS.
  */
 class Jarvis(context: Context, predefinito: String) {
   private val prefs = context.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
   /** Indirizzo del PC: l'ultimo che ha risposto (salvato), se no [predefinito]; se non risponde si cerca ([trovaPc]). */
   @Volatile var pc: String = prefs.getString("pc", null) ?: predefinito
     private set
-  val base get() = "http://$pc:47800"
+  @Volatile var impronta: String = prefs.getString("impronta", null) ?: ""
+    private set
+  @Volatile var portaHttps: Int = prefs.getInt("porta_https", 47443)
+    private set
+  val base get() = if (impronta.isNotEmpty()) "https://$pc:$portaHttps" else "http://$pc:47800"
   var token: String
     get() = prefs.getString("token", null)
         ?: prefs.all.entries.firstOrNull { it.key.startsWith("token_") && (it.value as? String).orEmpty().isNotEmpty() }
             ?.value as? String ?: ""     // versioni vecchie: la chiave era per indirizzo
     set(v) { prefs.edit().putString("token", v).apply() }
 
-  /**
-   * Il PC risponde all'indirizzo che si conosce? Se no lo si cerca in rete come fa il tablet: broadcast UDP
-   * "PANNELLO-PC?" sulla porta 47801, risponde il pannello del PC. L'indirizzo trovato resta salvato.
-   */
-  fun trovaPc(): Boolean {
-    if (raggiungibile(pc)) return true
-    val trovato = runCatching { cercaInRete() }.onFailure { Log.i(TAG, "ricerca del PC: ${it.message}") }.getOrNull()
-        ?: return false
-    Log.i(TAG, "PC trovato in rete: $trovato (prima $pc)")
-    pc = trovato
-    prefs.edit().putString("pc", trovato).apply()
-    return true
+  init {
+    SicurezzaXr.installaPredefinito { impronta }
   }
 
-  private fun raggiungibile(ip: String) = ip.isNotEmpty() && try {
-    java.net.Socket().use { it.connect(java.net.InetSocketAddress(ip, 47800), 1500) }
+  private fun salvaRete(nuovoPc: String, nuovaImpronta: String? = null, nuovaPorta: Int? = null) {
+    pc = nuovoPc
+    val ed = prefs.edit().putString("pc", nuovoPc)
+    if (!nuovaImpronta.isNullOrEmpty()) {
+      impronta = nuovaImpronta
+      ed.putString("impronta", nuovaImpronta)
+    }
+    if (nuovaPorta != null && nuovaPorta > 0) {
+      portaHttps = nuovaPorta
+      ed.putInt("porta_https", nuovaPorta)
+    }
+    ed.apply()
+  }
+
+  /**
+   * Il PC risponde all'indirizzo che si conosce? Se no lo si cerca in rete come fa il tablet: broadcast UDP
+   * "PANNELLO-PC?" sulla porta 47801. Se l'impronta è già fissata accetta solo il PC con quell'impronta; se c'è
+   * un token senza impronta la verifica prima via HMAC (/api/abbina/conferma) senza inviare il token.
+   */
+  fun trovaPc(): Boolean {
+    val portaAttiva = if (impronta.isNotEmpty()) portaHttps else 47800
+    if (raggiungibile(pc, portaAttiva)) return true
+    val risposta = runCatching { cercaInRete() }.onFailure { Log.i(TAG, "ricerca del PC: ${it.message}") }.getOrNull()
+        ?: return false
+    val ip = risposta.first
+    val info = risposta.second
+    val impRete = info.optString("impronta", "")
+    val pHttps = info.optInt("https", 47443)
+    if (impronta.isNotEmpty()) {
+      if (!SicurezzaXr.uguali(impRete, impronta)) {
+        Log.w(TAG, "risposta UDP da $ip ignorata: impronta diversa da quella fissata")
+        return false
+      }
+      Log.i(TAG, "PC trovato in rete (TLS fissato): $ip:$pHttps")
+      salvaRete(ip, nuovaPorta = pHttps)
+      return true
+    }
+    if (token.isNotEmpty() && impRete.isNotEmpty() && pHttps > 0) {
+      if (!verificaHmac(ip, pHttps, impRete)) {
+        Log.w(TAG, "risposta UDP da $ip non ha superato la verifica HMAC")
+        return false
+      }
+      Log.i(TAG, "PC verificato via HMAC e migrato a HTTPS: $ip:$pHttps")
+      salvaRete(ip, impRete, pHttps)
+      return true
+    }
+    if (token.isNotEmpty() && impRete.isEmpty()) {
+      Log.i(TAG, "PC trovato in rete (HTTP legacy): $ip")
+      salvaRete(ip)
+      return true
+    }
+    return false
+  }
+
+  private fun verificaHmac(ip: String, porta: Int, impCand: String): Boolean = runCatching {
+    val nonce = SicurezzaXr.nuovoNonce()
+    val cli = SicurezzaXr.clientFissato(httpBase, { impCand }, soloQuesta = impCand)
+    val req = Request.Builder().url("https://$ip:$porta/api/abbina/conferma?n=$nonce").build()
+    cli.newCall(req).execute().use { r ->
+      if (!r.isSuccessful) return@runCatching false
+      val firma = JSONObject(r.body?.string() ?: "{}").optString("firma", "")
+      SicurezzaXr.uguali(firma, SicurezzaXr.firmaConferma(token, nonce, impCand))
+    }
+  }.getOrDefault(false)
+
+  private fun raggiungibile(ip: String, porta: Int) = ip.isNotEmpty() && try {
+    java.net.Socket().use { it.connect(java.net.InetSocketAddress(ip, porta), 1500) }
     true
   } catch (e: java.io.IOException) { false }
 
-  private fun cercaInRete(): String? {
+  private fun cercaInRete(): Pair<String, JSONObject>? {
     java.net.DatagramSocket().use { s ->
       s.broadcast = true
       s.soTimeout = 1500
@@ -62,14 +121,15 @@ class Jarvis(context: Context, predefinito: String) {
       val p = java.net.DatagramPacket(buf, buf.size)
       s.receive(p)
       val r = JSONObject(String(buf, 0, p.length, Charsets.UTF_8))
-      return if (r.optInt("pannello") == 1) p.address.hostAddress else null
+      return if (r.optInt("pannello") == 1) (p.address.hostAddress ?: return null) to r else null
     }
   }
 
-  val http: OkHttpClient = OkHttpClient.Builder()
+  private val httpBase: OkHttpClient = OkHttpClient.Builder()
       .connectTimeout(4, TimeUnit.SECONDS)
       .readTimeout(30, TimeUnit.SECONDS)
       .build()
+  val http: OkHttpClient = SicurezzaXr.clientFissato(httpBase, { impronta })
   /** Per i flussi senza fine (eventi, voce): niente scadenza di lettura. */
   val httpFlusso: OkHttpClient = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
 
@@ -152,17 +212,35 @@ class Jarvis(context: Context, predefinito: String) {
       if (ok) return true
       token = ""
     }
-    val r = Request.Builder().url("$base/api/xr/abbina").post(ByteArray(0).toRequestBody(null)).build()
-    val richiesta = http.newCall(r).execute().use { JSONObject(it.body?.string() ?: "{}") }
+    var cli = http
+    var urlBase = base
+    var impCand = ""
+    var portaCand = 47443
+    if (impronta.isEmpty()) {
+      val info = runCatching { cercaInRete() }.getOrNull()
+      if (info != null) {
+        val (ipRete, json) = info
+        impCand = json.optString("impronta", "")
+        portaCand = json.optInt("https", 47443)
+        if (impCand.isNotEmpty() && portaCand > 0) {
+          cli = SicurezzaXr.clientFissato(httpBase, { impCand }, soloQuesta = impCand)
+          urlBase = "https://$ipRete:$portaCand"
+          salvaRete(ipRete)
+        }
+      }
+    }
+    val r = Request.Builder().url("$urlBase/api/xr/abbina").post(ByteArray(0).toRequestBody(null)).build()
+    val richiesta = cli.newCall(r).execute().use { JSONObject(it.body?.string() ?: "{}") }
     val id = richiesta.optString("id")
     if (id.isEmpty()) throw IOException(richiesta.optString("errore", "abbinamento non disponibile"))
     principale.post { codiceAbbinamento.value = richiesta.optString("codice") }
     try {
       while (true) {
         Thread.sleep(1500)
-        val e = http.newCall(Request.Builder().url("$base/api/xr/abbina?id=$id").build()).execute()
+        val e = cli.newCall(Request.Builder().url("$urlBase/api/xr/abbina?id=$id").build()).execute()
             .use { JSONObject(it.body?.string() ?: "{}") }
         if (e.optString("token").isNotEmpty()) {
+          if (impCand.isNotEmpty()) salvaRete(pc, impCand, portaCand)
           token = e.getString("token")
           return true
         }

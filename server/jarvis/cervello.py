@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from .esecutore import QUI, Esecutore
+from .gemini import VoceGemini
 from .memoria import componi
 from .sicurezza import ordini_nascosti
 
@@ -36,6 +37,48 @@ class Voce(Esecutore):
         dati.mkdir(parents=True, exist_ok=True)
         super().__init__(dati, *a, **k)
         self.sessione = None
+        self._gemini = VoceGemini(dati, self.imp, self.porta, self.chiave_interna, self.file_config)
+
+    def _usa_gemini(self):
+        return self.imp.get("modello_voce") == "gemini"
+
+    def ascoltatori(self, testo, azione, fine):
+        super().ascoltatori(testo, azione, fine)
+        self._gemini.ascoltatori(testo, azione, fine)
+
+    @property
+    def occupato(self):
+        return self._gemini.occupato if self._usa_gemini() else self.__dict__.get("_occupato_claude", False)
+
+    @occupato.setter
+    def occupato(self, valore):
+        self.__dict__["_occupato_claude"] = bool(valore)
+
+    def chiedi(self, testo, immagine=None):
+        if self._usa_gemini():
+            if self._vivo():
+                super().ferma()
+            self._gemini._su_strumento = self._su_strumento
+            return self._gemini.chiedi(testo, immagine)
+        return super().chiedi(testo, immagine)
+
+    def prepara(self):
+        if self._usa_gemini():
+            return self._gemini.prepara()
+        return super().prepara()
+
+    def interrompi(self):
+        if self._usa_gemini():
+            return self._gemini.interrompi()
+        return super().interrompi()
+
+    def ferma(self):
+        self._gemini.ferma()
+        return super().ferma()
+
+    def nuova_conversazione(self):
+        self._gemini.nuova_conversazione()
+        return super().nuova_conversazione()
 
     def _cambia_sessione(self, nuova):
         self.sessione = nuova          # niente file: la voce non ha una conversazione da riprendere

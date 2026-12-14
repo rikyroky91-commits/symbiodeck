@@ -39,12 +39,13 @@ class Permessi:
         """True / False se c'è una decisione ricordata valida, None se bisogna chiedere."""
         if not impronta:
             return None
-        v = self.voci.get(impronta)
-        if not v:
-            return None
-        if v["decisione"] == NO:
-            return False
-        return True if sempre_ok else None   # un vecchio "sì" su un'azione ora vietata non vale
+        with self._blocco:
+            v = self.voci.get(impronta)
+            if not v:
+                return None
+            if v["decisione"] == NO:
+                return False
+            return True if sempre_ok else None   # un vecchio "sì" su un'azione ora vietata non vale
 
     def ricorda(self, impronta, ok, descrizione, sempre_ok):
         if not impronta or (ok and not sempre_ok):
@@ -57,7 +58,8 @@ class Permessi:
         return True
 
     def elenco(self):
-        return [{"impronta": k, **v} for k, v in sorted(self.voci.items(), key=lambda kv: kv[1].get("quando", ""))]
+        with self._blocco:
+            return [{"impronta": k, **v} for k, v in sorted(self.voci.items(), key=lambda kv: kv[1].get("quando", ""))]
 
     def togli(self, impronta):
         with self._blocco:
