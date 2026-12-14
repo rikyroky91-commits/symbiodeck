@@ -33,6 +33,7 @@ except ImportError:  # il pannello funziona lo stesso, con meno dati
     psutil = None
 
 import abitudini
+import backup
 from http_comune import TAILSCALE, rete_locale
 import carica
 import casa as casa_alexa
@@ -1749,9 +1750,9 @@ class Gestore(BaseHTTPRequestHandler):
             return self.inoltra_jarvis("OPTIONS")
         self.manda(204)
 
-    def corpo_json(self):
+    def corpo_json(self, limite=64 * 1024):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 64 * 1024:
+        if n > limite:
             raise ValueError("richiesta troppo grande")
         return json.loads(self.rfile.read(n) or b"{}")
 
@@ -1981,7 +1982,8 @@ class Gestore(BaseHTTPRequestHandler):
         if u.path == "/api/gesti/fotogramma":
             return self.fotogramma_gesti(q)
         try:
-            dati = self.corpo_json()
+            limite = 8 * 1024 * 1024 if (livello == "pc" and u.path == "/api/pc/backup/importa") else 64 * 1024
+            dati = self.corpo_json(limite)
             if u.path == "/api/azione":
                 return self.manda(200, self.azione(dati))
             if livello == "pc" and u.path == "/api/xr/consenti":
@@ -2058,6 +2060,18 @@ class Gestore(BaseHTTPRequestHandler):
                         log("prova della scorciatoia:", e)
                 threading.Timer(3, prova).start()
                 return self.manda(200, {"ok": True})
+            if livello == "pc" and u.path == "/api/pc/backup/esporta":
+                inv = backup.esporta(QUI, str(dati.get("password") or ""), bool(dati.get("includi_segreti", False)))
+                return self.manda(200, {"backup": inv})
+            if livello == "pc" and u.path == "/api/pc/backup/importa":
+                esito = backup.importa(QUI, dati.get("backup"), str(dati.get("password") or ""),
+                                       bool(dati.get("includi_segreti", False)))
+                nuova_cfg = carica_config()
+                self.server.cfg.clear()
+                self.server.cfg.update(nuova_cfg)
+                self.server.campionatore.config_cambiata()
+                log("backup ripristinato:", ", ".join(esito["ripristinati"]))
+                return self.manda(200, esito)
         except ValueError as e:
             return self.manda(400, {"errore": str(e)})
         except Exception as e:

@@ -253,6 +253,21 @@
     <div class="lavoro" id="l-casa"></div>
     <div class="lavoro" id="l-gesti"></div>
   </section>
+
+  <section id="s-backup">
+    <h2><span class="num">6</span>🔐 Backup cifrato <span class="etichetta blu">1-click</span></h2>
+    <p class="sotto">Esporta o ripristina impostazioni, scorciatoie e memoria di Jarvis in un file cifrato (AES-256-GCM).</p>
+    <div class="barra" style="margin-left:0;flex-wrap:wrap">
+      <input type="password" id="b-pass" placeholder="Password (min. 8 caratteri)" style="min-width:220px">
+      <label class="tenue" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="b-segreti"> Includi chiavi API e accesso Alexa</label>
+    </div>
+    <div class="barra" style="margin-left:0;flex-wrap:wrap">
+      <button id="b-esporta" class="primario">⬇ Esporta backup (.symbiodeck)</button>
+      <button id="b-importa">⬆ Ripristina da file…</button>
+      <input type="file" id="b-file" accept=".symbiodeck,.json" style="display:none">
+    </div>
+    <div class="tenue" id="b-esito"></div>
+  </section>
 </main>
 <div class="avviso" id="avviso"></div>
 
@@ -676,6 +691,36 @@
         ? "Apri questa pagina dal collegamento \"Pannello PC - Configurazione\" sul Desktop" : e.message;
     });
   }
+  $("b-esporta").onclick = function () {
+    var pw = $("b-pass").value;
+    if (pw.length < 8) { avviso("Inserisci una password di almeno 8 caratteri", true); return; }
+    api("/api/pc/backup/esporta", { password: pw, includi_segreti: $("b-segreti").checked }).then(function (r) {
+      var blob = new Blob([JSON.stringify(r.backup, null, 2)], { type: "application/json" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "symbiodeck-backup-" + new Date().toISOString().slice(0, 10) + ".symbiodeck";
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+      $("b-esito").textContent = "Esportati " + (r.backup.quanti || 0) + " file nel backup cifrato.";
+      avviso("Backup esportato");
+    }, function (e) { avviso(e.message, true); });
+  };
+  $("b-importa").onclick = function () { $("b-file").click(); };
+  $("b-file").onchange = function () {
+    var f = this.files && this.files[0]; this.value = "";
+    if (!f) return;
+    var pw = $("b-pass").value;
+    if (pw.length < 8) { avviso("Inserisci la password del backup (min. 8 caratteri)", true); return; }
+    f.text().then(function (txt) {
+      var inv = JSON.parse(txt);
+      return api("/api/pc/backup/importa", { backup: inv, password: pw, includi_segreti: $("b-segreti").checked });
+    }).then(function (r) {
+      $("b-esito").textContent = "Ripristinati " + (r.ripristinati || []).length + " file: " + (r.ripristinati || []).join(", ");
+      avviso("Backup ripristinato: riavvia Jarvis se hai cambiato le sue impostazioni");
+      carica();
+    }).catch(function (e) { avviso(e.message || "Backup non valido", true); });
+  };
+
   carica();
   setInterval(function () { if (!inCorso && document.visibilityState === "visible") carica(); }, 15000);
 })();
