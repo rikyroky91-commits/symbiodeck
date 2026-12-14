@@ -29,7 +29,15 @@ VOCI_GEMINI = [
 
 ULTIMO_ERRORE = [""]
 
-_THINKING_BUDGET = {"low": 0, "medium": 1024, "high": 4096, "xhigh": 8192, "max": 8192}
+# gemini-3.8-flash: il ragionamento non si spegne e si regola con thinkingLevel (low | medium | high); "minimal"
+# e thinkingBudget non sono documentati per questo modello. I token di ragionamento possono contare nel limite di
+# uscita: alle chiamate brevi si lascia un margine, se no la risposta può arrivare vuota (MAX_TOKENS).
+_LIVELLO_PENSIERO = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}
+_MARGINE_PENSIERO = 1024
+
+
+def _config_breve(max_token):
+    return {"maxOutputTokens": max_token + _MARGINE_PENSIERO, "thinkingConfig": {"thinkingLevel": "low"}}
 
 
 def chiave():
@@ -93,12 +101,12 @@ def _estrai_testo(risposta):
 
 
 def frase(sistema, utente, imp, max_token=400, attesa=30):
-    """Chiamata leggera a gemini-3.8-flash (zero thinking budget)."""
+    """Chiamata leggera a gemini-3.8-flash (ragionamento al minimo consentito: low)."""
     modello = imp.get("gemini_modello") or MODELLO_VOCE
     corpo = {
         "systemInstruction": {"parts": [{"text": sistema}]},
         "contents": [{"role": "user", "parts": [{"text": utente}]}],
-        "generationConfig": {"maxOutputTokens": max_token, "thinkingConfig": {"thinkingBudget": 0}},
+        "generationConfig": _config_breve(max_token),
     }
     return _estrai_testo(_post_json(modello, "generateContent", corpo, attesa=attesa))
 
@@ -111,7 +119,7 @@ def guarda(domanda, imp, jpeg=(), sistema="", max_token=500, attesa=60):
         parti.append({"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(j).decode()}})
     corpo = {
         "contents": [{"role": "user", "parts": parti}],
-        "generationConfig": {"maxOutputTokens": max_token, "thinkingConfig": {"thinkingBudget": 0}},
+        "generationConfig": _config_breve(max_token),
     }
     if sistema:
         corpo["systemInstruction"] = {"parts": [{"text": sistema}]}
@@ -387,10 +395,7 @@ class VoceGemini:
     def _turno(self):
         sistema = componi(QUI / "persona.md", self.dati / "persona-con-memoria.md").read_text(encoding="utf-8")
         effort = self.imp.get("effort_voce") or "low"
-        budget = _THINKING_BUDGET.get(effort, 0)
-        tcfg = {"thinkingBudget": budget}
-        if budget > 0:
-            tcfg["includeThoughts"] = True
+        tcfg = {"thinkingLevel": _LIVELLO_PENSIERO.get(effort, "low")}
         totale_testo = []
         try:
             for _ in range(8):
