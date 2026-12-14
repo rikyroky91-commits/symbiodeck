@@ -44,6 +44,7 @@ if str(SERVER) not in sys.path:
     sys.path.insert(0, str(SERVER))
 from http_comune import TAILSCALE, calcola_range, livello_token, origine_cors, rete_locale  # noqa: E402
 import sequenze  # noqa: E402
+import sessione_gioco  # noqa: E402
 CONFIG_PANNELLO = SERVER / "config.json"
 CONFIG = SERVER / "jarvis.json"
 DATI = SERVER / "jarvis-dati"
@@ -179,6 +180,12 @@ _RAPPORTO = re.compile(r"^(?:dammi |fammi )?(?:un |il )?(?:rapporto(?: di stato|
                        r"|stato dei sistemi|diagnostica(?: rapida)?)(?: per favore| grazie)?$")
 _PRIVATA_NO = re.compile(r"^(?:(?:esci|disattiva|spegni|togli|chiudi)\b.*\bmodalit[aà] (?:privata|locale)"
                          r"|torna (?:a|con) claude|modalit[aà] normale)$")
+_SESSIONE_GIOCO = re.compile(
+    r"^(?:com['’]?[eè]\s+andat[ao]\s+(?:la\s+sessione(?:\s+di\s+gioco)?|il\s+gioco)"
+    r"|(?:dimmi|mostra|dammi)\s+(?:il\s+)?(?:riepilogo\s+(?:della\s+)?sessione(?:\s+di\s+gioco)?|l['’]?ultima\s+sessione\s+di\s+gioco)"
+    r"|ultima\s+sessione\s+di\s+gioco)$",
+    re.I,
+)
 
 
 def _riduci_foto(jpeg, lato=1568):
@@ -1576,6 +1583,14 @@ class Jarvis:
         sc = sequenze.cerca_vocale(testo, scorciatoie_pannello())
         if sc:
             return self.esegui_scorciatoia_vocale(sc)
+        if _SESSIONE_GIOCO.match(t):
+            d = leggi_pannello("/api/gioco/ultimo") or {}
+            ultimo = d.get("ultimo")
+            if ultimo:
+                self.mostra_scheda(sessione_gioco.scheda(ultimo))
+            self.di(sessione_gioco.frase(ultimo))
+            self._torna_libero()
+            return True
         richiesta = capisci_promemoria(testo)
         if richiesta:
             log("promemoria (locale):", richiesta.get("tipo"), testo)
@@ -3138,6 +3153,10 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, j.mostra_nel_visore(d))
             if u.path == "/jarvis/interno/scheda":
                 return self.manda(200, j.mostra_scheda(d))
+            if u.path == "/jarvis/scheda-gioco":
+                if self.livello(q) != "pc":
+                    return self.manda(403, {"errore": "riservato al PC"})
+                return self.manda(200, j.mostra_scheda(sessione_gioco.scheda(d)))
             if u.path == "/jarvis/scheda/chiudi":       # dal tablet o dal visore: la ✕ della scheda
                 ident = d.get("id")
                 return self.manda(200, {"ok": j.chiudi_scheda(int(ident) if ident is not None else None)})
