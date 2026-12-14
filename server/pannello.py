@@ -2243,8 +2243,12 @@ class Gestore(BaseHTTPRequestHandler):
             for i, s in enumerate(d["scorciatoie"][:18]):
                 tasti = sequenze.normalizza(s.get("tasti", ""))
                 sequenze.leggi(tasti, leggi_tasti, casa_alexa.pulisci_comando)   # ValueError se un passo non va
-                nuove.append({"id": f"s{i}", "nome": str(s.get("nome") or tasti)[:30],
-                              "tasti": tasti, "icona": str(s.get("icona") or "⌨️")[:4]})
+                elem = {"id": f"s{i}", "nome": str(s.get("nome") or tasti)[:30],
+                        "tasti": tasti, "icona": str(s.get("icona") or "⌨️")[:4]}
+                voce = sequenze.pulisci_voce(s.get("voce", ""))
+                if voce:
+                    elem["voce"] = voce
+                nuove.append(elem)
             cfg["scorciatoie"] = nuove
         if "casa" in d:
             cfg["casa"] = casa_alexa.pulsanti_validi(d["casa"])
