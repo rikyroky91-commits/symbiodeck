@@ -47,6 +47,32 @@ def test_certificato_e_rinnovo():
     assert crt.read_bytes() != prima                       # IP cambiato: rifatto
 
 
+def test_certificato_rinnovo_scadenza_e_scope_ipv6():
+    import datetime
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.x509.oid import NameOID
+    d = Path(tempfile.mkdtemp())
+    crt, key = xr_https.certificato(["fe80::1%eth0", "non-valido", "192.168.1.50"], d)
+    imp_prima = xr_https.impronta(d)
+    # crea un certificato quasi scaduto (tra 5 giorni) con la stessa chiave: deve rigenerarlo mantenendo l'impronta
+    chiave = serialization.load_pem_private_key(key.read_bytes(), password=None)
+    ora = datetime.datetime.now(datetime.timezone.utc)
+    vecchio = (x509.CertificateBuilder()
+               .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "x")]))
+               .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "x")]))
+               .public_key(chiave.public_key())
+               .serial_number(x509.random_serial_number())
+               .not_valid_before(ora - datetime.timedelta(days=380))
+               .not_valid_after(ora + datetime.timedelta(days=5))
+               .sign(chiave, hashes.SHA256()))
+    crt.write_bytes(vecchio.public_bytes(serialization.Encoding.PEM))
+    xr_https.certificato(["fe80::1%eth0", "non-valido", "192.168.1.50"], d)
+    assert xr_https.impronta(d) == imp_prima
+    nuovo = x509.load_pem_x509_certificate(crt.read_bytes())
+    assert nuovo.not_valid_after_utc > ora + datetime.timedelta(days=300)
+
+
 class _JarvisFinto(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
