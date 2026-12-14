@@ -97,3 +97,7 @@ def test_rifiuta_percorsi_fuori_allowlist_e_json_rotto(tmp_path: Path):
         }
         with pytest.raises(ValueError):
             backup.importa(tmp_path, inv, "password-corretta")
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))

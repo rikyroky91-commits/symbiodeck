@@ -59,3 +59,7 @@ def test_locale_esegue_scorciatoia_vocale_senza_modello():
     post.assert_called_once_with("/api/azione", {"tipo": "scorciatoia", "id": "s0"})
     assert detto == ["Fatto: Cinema."]
     j._torna_libero.assert_called_once()
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))
