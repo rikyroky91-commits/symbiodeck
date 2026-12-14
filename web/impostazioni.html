@@ -216,10 +216,16 @@
     <p class="nota" id="j-quota" style="display:none"></p>
     <div class="barra">
       <span style="min-width:150px">Voce (chi risponde):</span>
-      <button data-chiave="modello_voce" data-valore="opus">Opus</button><button data-chiave="modello_voce" data-valore="sonnet">Sonnet</button><button data-chiave="modello_voce" data-valore="haiku">Haiku</button>
+      <button data-chiave="modello_voce" data-valore="opus">Opus</button><button data-chiave="modello_voce" data-valore="sonnet">Sonnet</button><button data-chiave="modello_voce" data-valore="haiku">Haiku</button><button data-chiave="modello_voce" data-valore="gemini">Gemini 3.8 Flash</button>
       <span>ragionamento</span>
       <button data-chiave="effort_voce" data-valore="low">basso</button><button data-chiave="effort_voce" data-valore="medium">medio</button><button data-chiave="effort_voce" data-valore="high">alto</button>
       <button id="j-prova">▶ Prova la voce</button>
+    </div>
+    <div class="barra" id="j-gemini-bar" style="display:none">
+      <span style="min-width:150px">Chiave API Gemini:</span>
+      <input id="j-gemini-key" type="password" placeholder="AIza…" style="flex:1;max-width:300px">
+      <button id="j-gemini-salva">Salva e prova</button>
+      <span class="nota" id="j-gemini-esito"></span>
     </div>
     <div class="barra">
       <span style="min-width:150px">Compiti (chi lavora):</span>
@@ -748,6 +754,7 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-chiave]"), function (b) {
       b.className = String(i[b.getAttribute("data-chiave")]) === b.getAttribute("data-valore") ? "primario" : "";
     });
+    $("j-gemini-bar").style.display = i.modello_voce === "gemini" ? "" : "none";
     quota(s.quota, i);
   }
   // quota dell'abbonamento Claude (jarvis/quota.py): a che punto sono sessione di 5 ore e settimana. Un pezzo per
@@ -786,6 +793,13 @@
     };
   });
   $("j-prova").onclick = function () { api("/jarvis/prova-voce", {}).catch(errore); };
+  $("j-gemini-salva").onclick = function () {
+    $("j-gemini-esito").textContent = "Provo…";
+    api("/jarvis/gemini", { chiave: $("j-gemini-key").value.trim(), prova: true }).then(function (d) {
+      $("j-gemini-key").value = "";
+      $("j-gemini-esito").textContent = d.prova ? "Pronta: " + d.prova : (d.errore || (d.chiave ? "Salvata" : "Mancante"));
+    }, function (e) { $("j-gemini-esito").textContent = e.message; });
+  };
   function conversazioni() {
     api("/jarvis/conversazioni").then(function (d) {
       var box = $("j-conversazioni"); box.innerHTML = "";

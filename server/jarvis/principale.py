@@ -25,8 +25,8 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, lezioni, llm_locale, memoria, muse, schede, \
-    tastiera, ultron, visore
+from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, gemini, lezioni, llm_locale, memoria, muse, \
+    schede, tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale, SintesiMaschile
 from .esecutore import cartella_lavoro_valida, claude_valido, trova_claude
@@ -54,7 +54,8 @@ PREDEFINITE = {
     # la voce parla e smista (i lavori veri li fa l'esecutore): Haiku risponde prima e consuma meno. L'esecutore resta
     # Opus, che sbaglia meno con schermo, finestre e browser (un lavoro rifatto è la cosa più lenta e più cara), con
     # ragionamento medio: ogni passo pensa meno, e un compito ne fa molti (2026-11-29)
-    "modello_voce": "haiku",       # chi parla: risponde subito (opus | sonnet | haiku)
+    "modello_voce": "haiku",       # chi parla: risponde subito (opus | sonnet | haiku | gemini)
+    "gemini_modello": "gemini-3.8-flash",
     "effort_voce": "low",          # low | medium | high | xhigh | max
     "modello_compiti": "opus",     # l'esecutore dei compiti veri (sotto-agente): come Claude Code nell'app
     "effort_compiti": "medium",
@@ -139,7 +140,7 @@ PREDEFINITE = {
     "ultron_telefoni": [],         # [{"nome": "Marco", "ip": "192.168.1.50", "mac": "aa:bb:cc:dd:ee:ff"}]
 }
 SCELTE = {
-    "modello_voce": ["opus", "sonnet", "haiku"], "modello_compiti": ["opus", "sonnet", "haiku"],
+    "modello_voce": ["opus", "sonnet", "haiku", "gemini"], "modello_compiti": ["opus", "sonnet", "haiku"],
     "effort_voce": ["low", "medium", "high", "xhigh", "max"], "effort_compiti": ["low", "medium", "high", "xhigh", "max"],
     "microfono": ["tablet", "pc"], "casse": ["tablet", "pc"], "conferme": ["irreversibili", "sempre", "mai"],
     "stt": MODELLI_STT, "stt_cpu": MODELLI_STT_CPU, "voce": VOCI, "emergenza": ["auto", "sempre", "mai"],
@@ -1882,8 +1883,9 @@ class Jarvis:
         # finiva in RAM, ogni frase andava oltre i 4 s, Jarvis la annullava e ne accodava un'altra (GPU al 100%).
         worker = False
         # se no Muse Ember (pochi centesimi al mese), se c'è la chiave
+        con_gemini = not worker and self.imp.get("modello_voce") == "gemini" and gemini.pronto(self.imp)
         con_muse = not worker and self.imp.get("muse_leggeri", True) and muse.pronto(self.imp)
-        if worker or con_muse:
+        if worker or con_muse or con_gemini:
             lavoro = getattr(self.claude, "richiesta_lavoro", "") or self.richiesta
             minuti = (time.time() - self.inizio_turno) / 60
             sotto = self.claude.ultime_azioni_esecutore(self.inizio_turno)[-3:]
@@ -1896,8 +1898,10 @@ class Jarvis:
                        "finito, niente nomi di comandi o percorsi. Solo la frase.")
             if worker:
                 frase = llm_locale.frase(sistema, richiesta, max_token=50, attesa=4)
-            else:
+            elif con_muse:
                 frase = muse.frase(sistema, richiesta, self.imp, max_token=50, attesa=5)
+            else:
+                frase = gemini.frase(sistema, richiesta, self.imp, max_token=50, attesa=5)
             if frase and 3 < len(frase) < 160:
                 return frase
         return frase_dall_azione(nuove[-1] if nuove else "", self.detti)
@@ -2083,12 +2087,17 @@ class Jarvis:
         return nota + (f" [lezioni appena imparate: {nuove}]" if nuove else "")
 
     def _leggero(self, sistema, testo, attesa=40, max_token=400):
-        """Un lavoro leggero (fatti, lezioni, riassunti): Muse Ember se c'è la chiave, se no Haiku. None se non va."""
+        """Un lavoro leggero (fatti, lezioni, riassunti): Muse Ember, oppure Gemini Flash se voce=gemini, se no Haiku."""
         if self.imp.get("muse_leggeri", True) and muse.pronto(self.imp):
             r = muse.frase(sistema, testo, self.imp, max_token=max_token, attesa=attesa)
             if r:
                 return r
             log("muse non ha risposto, uso Haiku:", muse.ULTIMO_ERRORE[0][:120])
+        if self.imp.get("modello_voce") == "gemini" and gemini.pronto(self.imp):
+            r = gemini.frase(sistema, testo, self.imp, max_token=max_token, attesa=attesa)
+            if r:
+                return r
+            log("gemini non ha risposto, uso Haiku:", gemini.ULTIMO_ERRORE[0][:120])
         return self._haiku(sistema, testo, attesa)
 
     def _preavvia(self, esecutore=True):
@@ -2126,6 +2135,10 @@ class Jarvis:
                 return muse.frase("Riassumi in italiano, in massimo 4 frasi brevi, di cosa parlavano l'utente e "
                                   "Jarvis e cosa è rimasto in sospeso. Solo il riassunto.", testo, self.imp,
                                   max_token=200, attesa=30)
+            if self.imp.get("modello_voce") == "gemini" and gemini.pronto(self.imp):
+                return gemini.frase("Riassumi in italiano, in massimo 4 frasi brevi, di cosa parlavano l'utente e "
+                                    "Jarvis e cosa è rimasto in sospeso. Solo il riassunto.", testo, self.imp,
+                                    max_token=200, attesa=30)
             return None
         return llm_locale.frase("Riassumi in italiano, in massimo 4 frasi brevi, di cosa parlavano l'utente e "
                                 "Jarvis e cosa è rimasto in sospeso. Solo il riassunto.", testo, max_token=200,
@@ -3035,6 +3048,13 @@ class Gestore(BaseHTTPRequestHandler):
                     if d.get("prova") and muse.chiave() else None
                 return self.manda(200, {"chiave": bool(muse.chiave()), "pronto": muse.pronto(j.imp),
                                         "prova": prova, "errore": muse.ULTIMO_ERRORE[0] if d.get("prova") else ""})
+            if u.path == "/jarvis/gemini":               # dalle impostazioni: chiave API Google Gemini e prova
+                if "chiave" in d:
+                    gemini.salva_chiave(str(d.get("chiave") or "")[:300])
+                prova = gemini.frase("Rispondi solo: ok", "Prova", j.imp, max_token=10, attesa=30) \
+                    if d.get("prova") and gemini.chiave() else None
+                return self.manda(200, {"chiave": bool(gemini.chiave()), "pronto": gemini.pronto(j.imp),
+                                        "prova": prova, "errore": gemini.ULTIMO_ERRORE[0] if d.get("prova") else ""})
             if u.path == "/jarvis/interno/dimentica":
                 return self.manda(200, {"tolto": j.memoria.togli_id(int(d.get("numero", 0)))})
             if u.path == "/jarvis/memoria":
