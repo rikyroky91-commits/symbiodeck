@@ -40,6 +40,9 @@ from .trame import Frasi, Interruzione, risposta_conferma
 from .voce_claude import ALLUCINAZIONI, MODELLI_STT, MODELLI_STT_CPU, VOCI, Sintesi, Trascrittore
 
 SERVER = Path(__file__).resolve().parent.parent
+if str(SERVER) not in sys.path:
+    sys.path.insert(0, str(SERVER))
+from http_comune import TAILSCALE, calcola_range, livello_token, origine_cors, rete_locale  # noqa: E402
 CONFIG_PANNELLO = SERVER / "config.json"
 CONFIG = SERVER / "jarvis.json"
 DATI = SERVER / "jarvis-dati"
@@ -457,27 +460,29 @@ class Jarvis:
             raise ValueError("percorso di Claude Code non valido")
         if nuove.get("cartella_lavoro") and not cartella_lavoro_valida(nuove["cartella_lavoro"]):
             raise ValueError("cartella di lavoro non valida")
+        copia = dict(self.imp)
         for k, v in nuove.items():
             if k not in PREDEFINITE:
                 continue
             if k in SCELTE and v not in SCELTE[k]:
                 raise ValueError(f"valore non valido per {k}: {v}")
             tipo = type(PREDEFINITE[k])
-            self.imp[k] = tipo(v) if tipo is not bool else bool(v)
-        self.imp["volume"] = max(0, min(150, int(self.imp["volume"])))
-        self.imp["sensibilita"] = max(0.1, min(0.95, float(self.imp["sensibilita"])))
-        self.imp["parola_sicura"] = max(0.5, min(1.01, float(self.imp["parola_sicura"])))
-        self.imp["seguito"] = max(0, min(30, int(self.imp["seguito"])))
-        self.imp["pausa"] = max(0.6, min(4.0, float(self.imp["pausa"])))
-        self.imp["pausa_rapida"] = max(0.5, min(self.imp["pausa"], float(self.imp["pausa_rapida"])))
-        self.imp["soglia_fine_turno"] = max(0.5, min(0.99, float(self.imp["soglia_fine_turno"])))
-        self.imp["rinfresca_voce"] = max(0, min(240, int(self.imp["rinfresca_voce"])))
-        self.imp["ultron_fronte"] = max(0.3, min(0.95, float(self.imp["ultron_fronte"])))
-        self.imp["ultron_vuota_min"] = max(0, min(240, int(self.imp["ultron_vuota_min"])))
-        soglia = int(self.imp["soglia_quota"])
-        self.imp["soglia_quota"] = 0 if soglia <= 0 else max(50, min(100, soglia))
-        if not all(isinstance(e, dict) and e.get("ip") for e in self.imp["ultron_telefoni"]):
+            copia[k] = tipo(v) if tipo is not bool else bool(v)
+        copia["volume"] = max(0, min(150, int(copia["volume"])))
+        copia["sensibilita"] = max(0.1, min(0.95, float(copia["sensibilita"])))
+        copia["parola_sicura"] = max(0.5, min(1.01, float(copia["parola_sicura"])))
+        copia["seguito"] = max(0, min(30, int(copia["seguito"])))
+        copia["pausa"] = max(0.6, min(4.0, float(copia["pausa"])))
+        copia["pausa_rapida"] = max(0.5, min(copia["pausa"], float(copia["pausa_rapida"])))
+        copia["soglia_fine_turno"] = max(0.5, min(0.99, float(copia["soglia_fine_turno"])))
+        copia["rinfresca_voce"] = max(0, min(240, int(copia["rinfresca_voce"])))
+        copia["ultron_fronte"] = max(0.3, min(0.95, float(copia["ultron_fronte"])))
+        copia["ultron_vuota_min"] = max(0, min(240, int(copia["ultron_vuota_min"])))
+        soglia = int(copia["soglia_quota"])
+        copia["soglia_quota"] = 0 if soglia <= 0 else max(50, min(100, soglia))
+        if not all(isinstance(e, dict) and e.get("ip") for e in copia["ultron_telefoni"]):
             raise ValueError("ultron_telefoni: un elenco di {nome, ip, mac}")
+        self.imp = copia
         salva_impostazioni(self.imp)
         self._applica()
         self.evento(impostazioni=self.impostazioni_pubbliche())
@@ -2731,17 +2736,6 @@ def schermo_intero():
     return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
 
 
-TAILSCALE = ipaddress.ip_network("100.64.0.0/10")   # rete privata di Tailscale: iPhone e Watch da fuori casa
-
-
-def rete_locale(ip):
-    try:
-        a = ipaddress.ip_address(ip)
-        return a.is_private or a.is_loopback or a in TAILSCALE
-    except ValueError:
-        return False
-
-
 ATTESA_DOMANDA = 15   # secondi di ascolto, senza "Hey Jarvis", dopo una risposta che contiene una domanda
 
 
@@ -2773,9 +2767,12 @@ class Gestore(BaseHTTPRequestHandler):
         return self.server.jarvis
 
     def _cors(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "X-Token, Content-Type")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        orig = origine_cors(self.headers.get("Origin"))
+        if orig:
+            self.send_header("Access-Control-Allow-Origin", orig)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Headers", "X-Token, Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 
     def manda_dati(self, dati, tipo, cache="no-store"):
         self.send_response(200)
@@ -2790,29 +2787,32 @@ class Gestore(BaseHTTPRequestHandler):
         """File così com'è, a pezzi se il browser chiede un intervallo (Range): i video si possono scorrere."""
         p = visore.leggibile(percorso)
         totale = p.stat().st_size
-        inizio, fine = 0, totale - 1
         intervallo = self.headers.get("Range") or ""
-        m = re.match(r"bytes=(\d*)-(\d*)", intervallo)
-        if m and (m.group(1) or m.group(2)):
-            if m.group(1):
-                inizio = int(m.group(1))
-                fine = min(int(m.group(2)), totale - 1) if m.group(2) else min(inizio + 4 * 2**20 - 1, totale - 1)
-            else:
-                inizio = max(0, totale - int(m.group(2)))
-        if visore.tipo_di(p.name) == "testo" and not m:
+        codice, inizio, fine = calcola_range(intervallo, totale, max_blocco=4 * 2**20)
+        if codice == 416:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{totale}")
+            self.send_header("Content-Length", "0")
+            self._cors()
+            self.end_headers()
+            return
+        if visore.tipo_di(p.name) == "testo" and codice == 200 and totale > 0:
             fine = min(fine, 400 * 1024 - 1)   # i testi lunghi si mostrano a metà
-        self.send_response(206 if m else 200)
+        lunghezza = 0 if totale == 0 else (fine - inizio + 1)
+        self.send_response(codice)
         self.send_header("Content-Type", visore.tipo_mime(p))
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Content-Length", str(fine - inizio + 1))
-        if m:
+        self.send_header("Content-Length", str(lunghezza))
+        if codice == 206:
             self.send_header("Content-Range", f"bytes {inizio}-{fine}/{totale}")
         self.send_header("Cache-Control", "private, max-age=300")
         self._cors()
         self.end_headers()
+        if lunghezza == 0:
+            return
         with open(p, "rb") as f:
             f.seek(inizio)
-            resto = fine - inizio + 1
+            resto = lunghezza
             while resto > 0:
                 pezzo = f.read(min(256 * 1024, resto))
                 if not pezzo:
@@ -2834,13 +2834,10 @@ class Gestore(BaseHTTPRequestHandler):
         """'pc' (chiave del PC, solo da loopback), 'tablet' (chiave del tablet) oppure None."""
         token = self.headers.get("X-Token") or (q.get("t") or [""])[0]
         tablet, pc = token_pannello()
-        if token and tablet and secrets.compare_digest(token, tablet):
+        liv = livello_token(token, self.client_address[0], tablet, pc)
+        if liv == "tablet":
             self._chiave_tablet = token
-            return "tablet"
-        if token and pc and secrets.compare_digest(token, pc) \
-                and ipaddress.ip_address(self.client_address[0]).is_loopback:
-            return "pc"
-        return None
+        return liv
 
     def autorizzato(self, q):
         return bool(self.livello(q))

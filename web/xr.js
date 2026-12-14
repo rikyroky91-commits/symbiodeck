@@ -2285,7 +2285,7 @@ async function abbina() {
     r = await fetch(PANNELLO + "/api/xr/abbina", { method: "POST" }).then((x) => x.json().then((j) => {
       if (!x.ok) throw new Error(j.errore || "errore " + x.status); return j; }));
   } catch (e) {
-    nota.innerHTML = "Non riesco a chiedere il collegamento: " + e.message;
+    nota.textContent = "Non riesco a chiedere il collegamento: " + e.message;
     bottone.textContent = "RIPROVA"; bottone.disabled = false; bottone.onclick = () => location.reload();
     return false;
   }
@@ -2303,7 +2303,7 @@ async function abbina() {
     }
     if (e.stato === "no" || e.stato === "scaduta" || e.stato === "sconosciuta") {
       document.getElementById("abbina").classList.remove("visto");
-      nota.innerHTML = e.stato === "no" ? "Collegamento rifiutato." : "Tempo scaduto: nessuno ha confermato.";
+      nota.textContent = e.stato === "no" ? "Collegamento rifiutato." : "Tempo scaduto: nessuno ha confermato.";
       bottone.textContent = "RIPROVA"; bottone.disabled = false; bottone.onclick = () => location.reload();
       return false;
     }

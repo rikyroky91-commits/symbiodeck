@@ -58,8 +58,7 @@ def main():
     if not FIRMA.exists():
         sys.exit(f"Manca la chiave di firma {FIRMA}: costruisci prima l'app del tablet (python android/costruisci.py)")
     finale = COSTRUZIONE / "JarvisXR-Quest.apk"
-    esegui([t["apksigner"], "sign", "--ks", FIRMA, "--ks-pass", f"pass:{PASSWORD}", "--out", finale, allineato],
-           shell=True)
+    esegui([t["apksigner"], "sign", "--ks", FIRMA, "--ks-pass", f"pass:{PASSWORD}", "--out", finale, allineato])
     print(f"APK: {finale}  (apre https://{ip}/)")
     if "--installa" in sys.argv:
         adb = shutil.which("adb") or r"C:\platform-tools\adb.exe"

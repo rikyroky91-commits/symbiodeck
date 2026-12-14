@@ -1,4 +1,4 @@
-# Pannello PC - installazione sul PC Windows (nessun permesso di amministratore richiesto)
+﻿# Pannello PC - installazione sul PC Windows (nessun permesso di amministratore richiesto)
 # Uso:  doppio clic su installa.cmd
 #   oppure:  tasto destro su installa.ps1 > "Esegui con PowerShell"
 #   oppure:  powershell -ExecutionPolicy Bypass -File installa.ps1 [-SoloBase]
@@ -70,13 +70,13 @@ if ($casa -match '^[sSyY]') {
     # aioamazondevices vuole Python 3.12 o piu' nuovo: se python.exe e' piu' vecchio si usa un altro Python (py -3.1x),
     # che casa.py avvia a parte (server\casa_processo.py). Il pannello e Jarvis restano sul loro Python.
     & python.exe -c "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)"
-    if ($LASTEXITCODE -eq 0) { $pyCasa = @("python.exe") } else {
+    if ($LASTEXITCODE -eq 0) { $pyCasa = @("python.exe") } elseif (Get-Command py.exe -ErrorAction SilentlyContinue) {
         $pyCasa = $null
         foreach ($m in 16..12) {
-            & py "-3.$m" -c "pass" 2>$null
-            if ($LASTEXITCODE -eq 0) { $pyCasa = @("py", "-3.$m"); break }
+            & py.exe "-3.$m" -c "pass" 2>$null
+            if ($LASTEXITCODE -eq 0) { $pyCasa = @("py.exe", "-3.$m"); break }
         }
-    }
+    } else { $pyCasa = $null }
     if ($pyCasa) {
         $exe, $resto = $pyCasa
         if ($exe -eq "python.exe") {

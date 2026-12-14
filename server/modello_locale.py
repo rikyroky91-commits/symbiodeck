@@ -259,21 +259,27 @@ def scarica(url, dest, avanzamento=lambda fatto, totale: None, attesa=60):
     intest = dict(AGENTE)
     if gia:
         intest["Range"] = f"bytes={gia}-"
-    with urllib.request.urlopen(urllib.request.Request(url, headers=intest), timeout=attesa) as r:
-        if gia and r.status != 206:      # il server non riprende: da capo
-            gia = 0
-        totale = gia + int(r.headers.get("Content-Length") or 0)
-        with open(parte, "ab" if gia else "wb") as f:
-            fatto, ultimo = gia, 0.0
-            while True:
-                pezzo = r.read(1 << 20)
-                if not pezzo:
-                    break
-                f.write(pezzo)
-                fatto += len(pezzo)
-                if time.time() - ultimo > 0.5:
-                    avanzamento(fatto, totale)
-                    ultimo = time.time()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=intest), timeout=attesa) as r:
+            if gia and r.status != 206:      # il server non riprende: da capo
+                gia = 0
+            totale = gia + int(r.headers.get("Content-Length") or 0)
+            with open(parte, "ab" if gia else "wb") as f:
+                fatto, ultimo = gia, 0.0
+                while True:
+                    pezzo = r.read(1 << 20)
+                    if not pezzo:
+                        break
+                    f.write(pezzo)
+                    fatto += len(pezzo)
+                    if time.time() - ultimo > 0.5:
+                        avanzamento(fatto, totale)
+                        ultimo = time.time()
+    except urllib.error.HTTPError as e:
+        if e.code == 416 and gia > 0:
+            parte.unlink(missing_ok=True)
+            return scarica(url, dest, avanzamento=avanzamento, attesa=attesa)
+        raise
     if totale and parte.stat().st_size < totale:
         raise RuntimeError(f"scaricamento interrotto: {parte.stat().st_size} byte su {totale}")
     avanzamento(totale or parte.stat().st_size, totale or parte.stat().st_size)
@@ -292,6 +298,23 @@ def tipo_gpu(imp=None, sc=False):
     return "cuda" if sc.get("marca") == "nvidia" else "vulkan"
 
 
+def estrai_zip_sicuro(archivio, destinazione):
+    """Estrae uno zip verificando che nessun file esca dalla cartella di destinazione (anti-ZipSlip)."""
+    dest = Path(destinazione).resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+    for info in archivio.infolist():
+        if info.is_dir():
+            (dest / info.filename).resolve().relative_to(dest)
+            (dest / info.filename).mkdir(parents=True, exist_ok=True)
+            continue
+        obiettivo = (dest / info.filename).resolve()
+        if not obiettivo.is_relative_to(dest):
+            raise RuntimeError(f"percorso non sicuro nell'archivio: {info.filename}")
+        obiettivo.parent.mkdir(parents=True, exist_ok=True)
+        with archivio.open(info, "r") as src, open(obiettivo, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+
+
 def installa_llama(avanzamento=lambda testo, fatto=0, totale=0: None):
     """Scarica l'ultima build di llama.cpp per Windows in server/llm/bin. Ritorna la versione."""
     imp = carica()
@@ -308,7 +331,7 @@ def installa_llama(avanzamento=lambda testo, fatto=0, totale=0: None):
         z = scarica(url, temp / nome, lambda f, t, n=nome: avanzamento(f"Scarico {n}", f, t))
         avanzamento(f"Estraggo {nome}…")
         with zipfile.ZipFile(z) as archivio:
-            archivio.extractall(nuova)
+            estrai_zip_sicuro(archivio, nuova)
         z.unlink()
     # alcune build mettono tutto in una sottocartella: si porta su
     exe = next(nuova.rglob("llama-server.exe"), None)
@@ -316,7 +339,10 @@ def installa_llama(avanzamento=lambda testo, fatto=0, totale=0: None):
         raise RuntimeError("llama-server.exe non trovato nell'archivio")
     if exe.parent != nuova:
         for p in exe.parent.iterdir():
-            shutil.move(str(p), str(nuova / p.name))
+            dest_p = nuova / p.name
+            if dest_p.exists():
+                shutil.rmtree(dest_p) if dest_p.is_dir() else dest_p.unlink()
+            shutil.move(str(p), str(dest_p))
     (nuova / "versione.txt").write_text(f"{versione} {tipo}", encoding="utf-8")
     shutil.rmtree(BIN, ignore_errors=True)
     os.replace(nuova, BIN)
