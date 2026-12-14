@@ -42,6 +42,73 @@ _ELENCO = re.compile(r"^\W*(?:jarvis\W+)?(?:che|quali)\s+promemoria\s+(?:ho|ci\s
 _CANCELLA = re.compile(r"^\W*(?:jarvis\W+)?(?:cancella|togli|elimina|annulla)\s+(?:tutti\s+)?"
                        r"(?:i\s+|il\s+)?(?:promemoria|timer)\b", re.I)
 
+_GIORNI_SETTIMANA = {
+    "lunedì": 0, "lunedi": 0, "martedì": 1, "martedi": 1,
+    "mercoledì": 2, "mercoledi": 2, "giovedì": 3, "giovedi": 3,
+    "venerdì": 4, "venerdi": 4, "sabato": 5, "domenica": 6,
+}
+_NOMI_GIORNI = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica")
+_RIC_FERIALI = re.compile(r"\b(?:ogni\s+giorno\s+feriale|nei\s+giorni\s+feriali|dal\s+luned[iì]\s+al\s+venerd[iì])\b", re.I)
+_RIC_GIORNO = re.compile(r"\b(?:ogni\s+giorno|tutti\s+i\s+giorni|ogni\s+(?:mattina|sera))\b", re.I)
+_RIC_SETTIMANA = re.compile(
+    r"\b(?:ogni|tutti\s+i|tutte\s+le)\s+(luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica)\b",
+    re.I,
+)
+
+
+def ricorrenza_da_frase(frase):
+    """Estrae (ricorrenza_dict | None, resto_frase)."""
+    m = _RIC_FERIALI.search(frase)
+    if m:
+        return {"tipo": "feriali"}, frase[:m.start()] + frase[m.end():]
+    m = _RIC_SETTIMANA.search(frase)
+    if m:
+        g = _GIORNI_SETTIMANA[m.group(1).lower()]
+        return {"tipo": "settimana", "giorno": g}, frase[:m.start()] + frase[m.end():]
+    m = _RIC_GIORNO.search(frase)
+    if m:
+        return {"tipo": "giorno"}, frase[:m.start()] + frase[m.end():]
+    return None, frase
+
+
+def etichetta_ricorrenza(ric):
+    if not isinstance(ric, dict):
+        return ""
+    tipo = ric.get("tipo")
+    if tipo == "giorno":
+        return "ogni giorno"
+    if tipo == "feriali":
+        return "nei giorni feriali"
+    if tipo == "settimana":
+        g = ric.get("giorno")
+        if isinstance(g, int) and 0 <= g <= 6:
+            return f"ogni {_NOMI_GIORNI[g]}"
+    return ""
+
+
+def prossima_ricorrenza(quando: datetime, ric: dict, dopo: datetime | None = None) -> datetime:
+    """Calcola la prossima occorrenza strettamente successiva a `dopo`."""
+    limite = dopo or quando
+    tipo = (ric or {}).get("tipo")
+    if tipo == "giorno":
+        prossimo = quando + timedelta(days=1)
+        while prossimo <= limite:
+            prossimo += timedelta(days=1)
+        return prossimo
+    if tipo == "feriali":
+        prossimo = quando + timedelta(days=1)
+        while prossimo <= limite or prossimo.weekday() >= 5:
+            prossimo += timedelta(days=1)
+        return prossimo
+    if tipo == "settimana":
+        giorno = int(ric.get("giorno", quando.weekday())) % 7
+        delta = (giorno - quando.weekday()) % 7
+        prossimo = quando + timedelta(days=delta)
+        while prossimo <= limite:
+            prossimo += timedelta(days=7)
+        return prossimo
+    return quando + timedelta(days=1)
+
 
 def _numero(t):
     t = t.lower().strip()
@@ -122,11 +189,23 @@ def capisci(frase, adesso=None):
     m = _RICORDA.match(frase)
     if not m:
         return None
-    quando, resto = quando_da_frase(m.group(1), adesso)
+    ric, dopo_ric = ricorrenza_da_frase(m.group(1))
+    quando, resto = quando_da_frase(dopo_ric, adesso)
     testo = _pulisci(resto)
     if not quando:
         return None   # "ricordami che il disco dei giochi è J": è memoria, non un promemoria -> a Claude
-    return {"tipo": "nuovo", "quando": quando, "testo": testo or "è l'ora che mi avevi chiesto"}
+    if ric:
+        if ric["tipo"] == "settimana":
+            target = ric["giorno"]
+            while quando.weekday() != target or quando <= adesso:
+                quando += timedelta(days=1)
+        elif ric["tipo"] == "feriali":
+            while quando.weekday() >= 5 or quando <= adesso:
+                quando += timedelta(days=1)
+    ris = {"tipo": "nuovo", "quando": quando, "testo": testo or "è l'ora che mi avevi chiesto"}
+    if ric:
+        ris["ricorrenza"] = ric
+    return ris
 
 
 def ora_parlata(quando, adesso=None):
@@ -160,19 +239,28 @@ class Promemoria:
         except OSError as e:
             self.log("promemoria non salvati:", repr(e))
 
-    def aggiungi(self, quando: datetime, testo):
+    def aggiungi(self, quando: datetime, testo, ricorrenza=None):
         testo = " ".join(str(testo).split())[:200] or "promemoria"
         with self._blocco:
             v = {"id": max([x["id"] for x in self.voci] + [0]) + 1, "quando": quando.timestamp(), "testo": testo}
+            if ricorrenza and etichetta_ricorrenza(ricorrenza):
+                v["ricorrenza"] = ricorrenza
             self.voci.append(v)
             self.voci.sort(key=lambda x: x["quando"])
             self._salva()
-        self.log("promemoria:", quando.strftime("%Y-%m-%d %H:%M:%S"), testo)
+        self.log("promemoria:", quando.strftime("%Y-%m-%d %H:%M:%S"), testo, etichetta_ricorrenza(ricorrenza))
         self.evento(promemoria=self.elenco())
         return v
 
     def elenco(self):
-        return [dict(v, ora=datetime.fromtimestamp(v["quando"]).strftime("%d/%m %H:%M")) for v in self.voci]
+        fuori = []
+        for v in self.voci:
+            elem = dict(v, ora=datetime.fromtimestamp(v["quando"]).strftime("%d/%m %H:%M"))
+            ric = etichetta_ricorrenza(v.get("ricorrenza"))
+            if ric:
+                elem["ricorrenza_testo"] = ric
+            fuori.append(elem)
+        return fuori
 
     def togli(self, id_=None):
         with self._blocco:
@@ -184,11 +272,25 @@ class Promemoria:
         return tolti
 
     def scaduti(self, adesso=None):
-        adesso = (adesso or datetime.now()).timestamp()
+        dt_adesso = adesso or datetime.now()
+        ts_adesso = dt_adesso.timestamp()
         with self._blocco:
-            pronti = [v for v in self.voci if v["quando"] <= adesso]
+            pronti = [dict(v) for v in self.voci if v["quando"] <= ts_adesso]
             if pronti:
-                self.voci = [v for v in self.voci if v["quando"] > adesso]
+                nuove = []
+                for v in self.voci:
+                    if v["quando"] > ts_adesso:
+                        nuove.append(v)
+                    elif v.get("ricorrenza") and etichetta_ricorrenza(v.get("ricorrenza")):
+                        prossimo = prossima_ricorrenza(
+                            datetime.fromtimestamp(v["quando"]),
+                            v["ricorrenza"],
+                            dopo=dt_adesso,
+                        )
+                        v = dict(v, quando=prossimo.timestamp())
+                        nuove.append(v)
+                nuove.sort(key=lambda x: x["quando"])
+                self.voci = nuove
                 self._salva()
         return pronti
 
@@ -211,14 +313,22 @@ class Promemoria:
         if tipo == "elenco":
             if not self.voci:
                 return "Non hai promemoria."
-            parti = [f"{ora_parlata(datetime.fromtimestamp(v['quando']))}: {v['testo']}" for v in self.voci[:5]]
+            parti = []
+            for v in self.voci[:5]:
+                ric = etichetta_ricorrenza(v.get("ricorrenza"))
+                pref = f"{ric} " if ric else ""
+                parti.append(f"{pref}{ora_parlata(datetime.fromtimestamp(v['quando']))}: {v['testo']}")
             altri = f" E altri {len(self.voci) - 5}." if len(self.voci) > 5 else ""
             return "Hai questi promemoria. " + "; ".join(parti) + "." + altri
         if tipo == "cancella":
             n = self.togli()
             return f"Ho cancellato {n} promemoria." if n else "Non c'erano promemoria."
         quando = richiesta["quando"]
-        self.aggiungi(quando, richiesta["testo"])
+        ric = richiesta.get("ricorrenza")
+        self.aggiungi(quando, richiesta["testo"], ricorrenza=ric)
+        et = etichetta_ricorrenza(ric)
+        if et:
+            return f"Fatto, {et} alle {quando.hour}:{quando.minute:02d}."
         mancano = quando - datetime.now()
         if mancano < timedelta(hours=1):
             minuti = round(mancano.total_seconds() / 60)

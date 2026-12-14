@@ -45,6 +45,7 @@ import modello_locale
 import rileva
 import risveglio
 import sequenze
+import sessione_gioco
 import uso_app
 from rivatuner import RivaTuner
 from sentinella import Sentinella, cartella_desktop, descrivi as descrivi_sentinella
@@ -454,6 +455,8 @@ class Campionatore(threading.Thread):
         self.sensori = Sensori()
         self.ultima = None
         self.cond = threading.Condition()
+        self.gioco = sessione_gioco.TracciatoreGioco()
+        self.su_fine_gioco = None
 
     stato_pc = "acceso"   # "spegnimento" o "sospensione": il tablet spegne lo schermo
     versione_config = 1   # cambia a ogni salvataggio: il pannello ricarica app e scorciatoie
@@ -529,6 +532,10 @@ class Campionatore(threading.Thread):
             except Exception as e:  # un sensore che sbaglia non deve fermare il pannello
                 log("errore sensori:", repr(e))
                 dati = {"errore": str(e), "t": time.time()}
+            if "errore" not in dati:
+                finita = self.gioco.campiona(dati)
+                if finita and self.su_fine_gioco:
+                    threading.Thread(target=self.su_fine_gioco, args=(finita,), daemon=True).start()
             dati["pc"] = self.stato_pc
             dati["config"] = self.versione_config
             dati["pagina"] = IMPRONTA_PAGINA
@@ -1792,6 +1799,8 @@ class Gestore(BaseHTTPRequestHandler):
         cfg = self.server.cfg
         if u.path == "/api/stato":
             return self.manda(200, self.server.campionatore.ultima or {})
+        if u.path == "/api/gioco/ultimo":
+            return self.manda(200, {"ultimo": self.server.campionatore.gioco.ultimo})
         if u.path == "/api/flusso":
             return self.flusso(self.headers.get("X-Token") or (q.get("t") or [""])[0], livello)
         if u.path == "/api/abitudini":
@@ -2509,6 +2518,18 @@ def a_jarvis(cfg, percorso, corpo, chi="sentinella"):
         log(f"{chi}: Jarvis non avvisato:", repr(e))
 
 
+def a_jarvis_pc(cfg, percorso, corpo, chi="gioco"):
+    import urllib.request
+    r = urllib.request.Request(f"http://127.0.0.1:{PORTA_JARVIS}{percorso}", method="POST",
+                               data=json.dumps(corpo).encode("utf-8"),
+                               headers={"X-Token": cfg["token_pc"], "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r, timeout=10) as risposta:
+            risposta.read()
+    except OSError as e:
+        log(f"{chi}: Jarvis non avvisato:", repr(e))
+
+
 def stato_sentinella_a_jarvis(cfg, stato):
     """La sentinella si accende, si arma o si spegne: la sfera di Jarvis diventa (o smette di essere) un allarme."""
     if cfg.get("jarvis") is not False:
@@ -3028,6 +3049,7 @@ def main():
                              if cfg.get("jarvis") is not False else None)
     camp.gesti = gesti
     camp.portal = PortalBoost(cfg.get("portal_boost") or Path.home() / "Downloads" / "ps5-portal-relay")
+    camp.su_fine_gioco = lambda r: a_jarvis_pc(cfg, "/jarvis/scheda-gioco", r) if cfg.get("jarvis") is not False else None
     camp.start()
     threading.Thread(target=pulizia_sentinella, daemon=True, name="pulizia-sentinella").start()
     threading.Thread(target=guardia_sentinella, daemon=True, name="guardia-sentinella").start()
