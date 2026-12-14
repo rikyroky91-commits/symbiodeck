@@ -29,7 +29,7 @@ from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, lezioni,
     tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale, SintesiMaschile
-from .esecutore import trova_claude
+from .esecutore import cartella_lavoro_valida, claude_valido, trova_claude
 from .memoria import UTENTE, Memoria
 from .allena_parola import Registrazione
 from .permessi import Permessi
@@ -453,6 +453,10 @@ class Jarvis:
 
     # ------------------------------------------------------------ impostazioni
     def cambia(self, nuove):
+        if nuove.get("claude_exe") and not claude_valido(nuove["claude_exe"]):
+            raise ValueError("percorso di Claude Code non valido")
+        if nuove.get("cartella_lavoro") and not cartella_lavoro_valida(nuove["cartella_lavoro"]):
+            raise ValueError("cartella di lavoro non valida")
         for k, v in nuove.items():
             if k not in PREDEFINITE:
                 continue
@@ -2826,14 +2830,20 @@ class Gestore(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(dati)
 
-    def autorizzato(self, q):
+    def livello(self, q):
+        """'pc' (chiave del PC, solo da loopback), 'tablet' (chiave del tablet) oppure None."""
         token = self.headers.get("X-Token") or (q.get("t") or [""])[0]
         tablet, pc = token_pannello()
         if token and tablet and secrets.compare_digest(token, tablet):
             self._chiave_tablet = token
-            return True
-        return bool(token and pc and secrets.compare_digest(token, pc)
-                    and ipaddress.ip_address(self.client_address[0]).is_loopback)
+            return "tablet"
+        if token and pc and secrets.compare_digest(token, pc) \
+                and ipaddress.ip_address(self.client_address[0]).is_loopback:
+            return "pc"
+        return None
+
+    def autorizzato(self, q):
+        return bool(self.livello(q))
 
     def origine(self):
         """L'indirizzo di chi scrive: quello vero anche quando la richiesta passa dal pannello (X-Jarvis-Da, creduto
@@ -3051,6 +3061,9 @@ class Gestore(BaseHTTPRequestHandler):
                     j.diario.torna_indietro()
                 return self.manda(200, j.stato_memoria())
             if u.path == "/jarvis/impostazioni":
+                # eseguibile di Claude e cartella di lavoro: solo dal PC (chiave del PC, loopback)
+                if ("claude_exe" in d or "cartella_lavoro" in d) and self.livello(q) != "pc":
+                    return self.manda(403, {"errore": "impostazione riservata al PC"})
                 j.cambia(d)
                 return self.manda(200, j.istantanea())
             if u.path in ("/jarvis/scrivi", "/jarvis/tocca", "/jarvis/prova-voce", "/jarvis/risposta", "/jarvis/rapporto"):

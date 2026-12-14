@@ -1720,7 +1720,7 @@ class Gestore(BaseHTTPRequestHandler):
             salva_config(self.server.cfg)
             return {"nascosti": nascosti}
         if azione == "jarvis":                        # microfono, casse, cervello: anche a Jarvis spento
-            return configura.imposta_jarvis(dati, self.server.cfg["token"], PORTA_JARVIS, jarvis_risponde())
+            return configura.imposta_jarvis(dati, self.server.cfg["token_pc"], PORTA_JARVIS, jarvis_risponde())
         if azione == "jarvis/dispositivi":            # microfoni e casse del PC (da Jarvis, che ha sounddevice)
             import urllib.request
             q = urllib.request.Request(f"http://127.0.0.1:{PORTA_JARVIS}/jarvis/dispositivi",
