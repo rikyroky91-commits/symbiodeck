@@ -756,5 +756,15 @@
   "se ne disegni almeno una, scatta solo un movimento che la tocca (la porta, il corridoio). Valgono dalla prossima analisi del tablet, senza riavviare niente.": "si tu en dessines au moins une, seul un mouvement qui la touche déclenche (la porte, le couloir). Elles s'appliquent dès la prochaine analyse de la tablette, sans rien redémarrer.",
   "Chiudi la zona": "Fermer la zone",
   "Togli l'ultima": "Retirer la dernière",
-  "Salva le zone": "Enregistrer les zones"
+  "Salva le zone": "Enregistrer les zones",
+  "Gemini 3.8 Flash": "Gemini 3.8 Flash",
+  "Chiave API Gemini:": "Clé API Gemini :",
+  "Salva e prova": "Enregistrer et tester",
+  "Backup cifrato": "Sauvegarde chiffrée",
+  "1-click": "1 clic",
+  "Esporta o ripristina impostazioni, scorciatoie e memoria di Jarvis in un file cifrato (AES-256-GCM).": "Exportez ou restaurez paramètres, raccourcis et mémoire de Jarvis dans un fichier chiffré (AES-256-GCM).",
+  "Password (min. 8 caratteri)": "Mot de passe (min. 8 car.)",
+  "Includi chiavi API e accesso Alexa": "Inclure clés API et accès Alexa",
+  "Esporta backup (.symbiodeck)": "Exporter sauvegarde (.symbiodeck)",
+  "Ripristina da file…": "Restaurer depuis un fichier…"
 }

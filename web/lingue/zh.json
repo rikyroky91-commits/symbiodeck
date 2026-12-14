@@ -756,5 +756,15 @@
   "se ne disegni almeno una, scatta solo un movimento che la tocca (la porta, il corridoio). Valgono dalla prossima analisi del tablet, senza riavviare niente.": "如果至少画了一个，只有触及它的移动才会触发（门、走廊）。从平板的下一次分析开始生效，无需重启任何东西。",
   "Chiudi la zona": "闭合区域",
   "Togli l'ultima": "删除最后一个",
-  "Salva le zone": "保存区域"
+  "Salva le zone": "保存区域",
+  "Gemini 3.8 Flash": "Gemini 3.8 Flash",
+  "Chiave API Gemini:": "Gemini API 密钥：",
+  "Salva e prova": "保存并测试",
+  "Backup cifrato": "加密备份",
+  "1-click": "一键",
+  "Esporta o ripristina impostazioni, scorciatoie e memoria di Jarvis in un file cifrato (AES-256-GCM).": "将设置、快捷键和 Jarvis 记忆导出或恢复为加密文件（AES-256-GCM）。",
+  "Password (min. 8 caratteri)": "密码（至少 8 位）",
+  "Includi chiavi API e accesso Alexa": "包含 API 密钥和 Alexa 登录",
+  "Esporta backup (.symbiodeck)": "导出备份 (.symbiodeck)",
+  "Ripristina da file…": "从文件恢复…"
 }
