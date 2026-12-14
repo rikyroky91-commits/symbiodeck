@@ -43,6 +43,7 @@ SERVER = Path(__file__).resolve().parent.parent
 if str(SERVER) not in sys.path:
     sys.path.insert(0, str(SERVER))
 from http_comune import TAILSCALE, calcola_range, livello_token, origine_cors, rete_locale  # noqa: E402
+import sequenze  # noqa: E402
 CONFIG_PANNELLO = SERVER / "config.json"
 CONFIG = SERVER / "jarvis.json"
 DATI = SERVER / "jarvis-dati"
@@ -852,6 +853,18 @@ class Jarvis:
             self._torna_libero()
         return ok, testo
 
+    def esegui_scorciatoia_vocale(self, s):
+        """Esegue una scorciatoia configurata nel pannello tramite frase vocale (0 token)."""
+        log("scorciatoia (locale):", s.get("id"), s.get("nome"))
+        self.evento(azione="Scorciatoia: " + str(s.get("nome") or s.get("id", ""))[:60])
+        r = api_pannello("/api/azione", {"tipo": "scorciatoia", "id": s["id"]})
+        if r is None:
+            self.di("Il pannello sul PC non risponde.")
+        else:
+            self.di(f"Fatto: {s.get('nome') or 'scorciatoia'}.")
+        self._torna_libero()
+        return True
+
     def racconta_sentinella(self):
         r = api_pannello("/api/sentinella/riassunto", {})
         if r is None:
@@ -1560,6 +1573,9 @@ class Jarvis:
             else:
                 self.di("Sono già in modalità privata.")
             return True
+        sc = sequenze.cerca_vocale(testo, scorciatoie_pannello())
+        if sc:
+            return self.esegui_scorciatoia_vocale(sc)
         richiesta = capisci_promemoria(testo)
         if richiesta:
             log("promemoria (locale):", richiesta.get("tipo"), testo)
@@ -2766,6 +2782,21 @@ def token_pannello():
         return _CHIAVI["valori"]
     except (OSError, ValueError):
         return "", ""
+
+
+_SCORCIATOIE = {"mtime": None, "valori": []}
+
+
+def scorciatoie_pannello():
+    """Elenco delle scorciatoie da config.json del pannello, riletto solo quando cambia."""
+    try:
+        mtime = CONFIG_PANNELLO.stat().st_mtime_ns
+        if mtime != _SCORCIATOIE["mtime"]:
+            cfg = json.loads(CONFIG_PANNELLO.read_text(encoding="utf-8"))
+            _SCORCIATOIE.update(mtime=mtime, valori=list(cfg.get("scorciatoie") or []))
+        return _SCORCIATOIE["valori"]
+    except (OSError, ValueError):
+        return []
 
 
 class Gestore(BaseHTTPRequestHandler):

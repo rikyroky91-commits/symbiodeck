@@ -39,7 +39,7 @@
                             background: transparent; border: 0; color: var(--tenue); }
   .carta .via:hover, .riga .via:hover { color: var(--ko); }
   .carta .dove { font-size: 10px; color: var(--tenue); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .riga { position: relative; display: grid; grid-template-columns: 44px 1fr 1fr auto auto; gap: 8px; align-items: center;
+  .riga { position: relative; display: grid; grid-template-columns: 44px .9fr 1.1fr 1fr auto auto; gap: 8px; align-items: center;
           padding: 8px 36px 8px 8px; background: var(--scheda); border: 1px solid var(--bordo); border-radius: 12px; margin-bottom: 8px; cursor: grab; }
   .riga.trascina { opacity: .4; } .riga.sopra { border-color: var(--acc); }
   .riga .emoji { font-size: 20px; height: 38px; padding: 0; }
@@ -377,11 +377,15 @@
       }
       lib.onclick = function () { k.dataset.libero = k.dataset.libero === "1" ? "" : "1"; aspettoLibero(); k.focus(); };
       aspettoLibero();
+      var v = document.createElement("input"); v.type = "text"; v.className = "voce-sc"; v.value = s.voce || "";
+      v.placeholder = "Frase vocale (es. modalità cinema)"; v.maxLength = 80;
+      v.title = "Frase per attivarla a voce con Jarvis (0 token, opzionale)";
+      v.oninput = function () { s.voce = v.value.trim(); salva(); };
       var p = document.createElement("button"); p.textContent = "Prova";
       p.onclick = function () { api("/api/pc/prova", { tasti: s.tasti }).then(function () { avviso("Tra 3 secondi premo " + s.tasti); }, function (er) { avviso(er.message, true); }); };
       var x = document.createElement("button"); x.className = "via"; x.textContent = "✕";
       x.onclick = function () { config.scorciatoie.splice(i, 1); disegna(); salva(true); };
-      [e, n, k, p, lib, x].forEach(function (el) { r.appendChild(el); });
+      [e, n, k, v, p, lib, x].forEach(function (el) { r.appendChild(el); });
       trascinabile(r, config.scorciatoie, i);
       sc.appendChild(r);
     });
