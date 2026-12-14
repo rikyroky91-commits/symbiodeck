@@ -49,6 +49,11 @@ _COMANDI = [
     # messaggi e soldi
     (r"\b(send-mailmessage|sendmail|smtplib)\b", "inviare un'email"),
     (r"\b(kill|taskkill|stop-process)\b.*(-force|/f)\b", "chiudere a forza un programma"),
+    # comandi offuscati o scaricati ed eseguiti, e file che controllano la guardia stessa
+    (r"\bpowershell(?:\.exe)?\b.*\s-(?:e|ec|enc|encodedcommand)\b|\bfrombase64string\b|\b(?:iex|invoke-expression)\b|"
+     r"\b(?:certutil|bitsadmin)\b", "eseguire un comando ad alto rischio"),
+    (r"guardia\.py|impostazioni-claude\.json|permessi\.json|jarvis\.json|[\\/]startup[\\/]",
+     "eseguire un comando ad alto rischio su file protetti"),
 ]
 _COMANDI = [(re.compile(p, re.I), d) for p, d in _COMANDI]
 
@@ -58,8 +63,43 @@ _SOLO_LETTURA = {"Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite", "
                  "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "ListMcpResources", "ReadMcpResource"}
 _CARTELLE_SISTEMA = re.compile(r"^[a-z]:\\(windows|program files( \(x86\))?|programdata)\\", re.I)
 
+# cartelle che controllano la guardia e Jarvis: modificarle senza conferma vorrebbe dire spegnere i controlli
+_SERVER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_CARTELLE_PROTETTE = [_SERVER, os.path.join(os.path.expanduser("~"), ".claude"),
+                      os.path.expandvars(r"%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup"),
+                      os.path.expandvars(r"%ProgramData%\Microsoft\Windows\Start Menu\Programs\Startup")]
 
-def valuta(nome, ingresso, livello="irreversibili"):
+
+def _normalizza_percorso(percorso, cwd=""):
+    """Percorso reale senza prefissi \\\\?\\ ; UNC grezzi restano riconoscibili (iniziano con \\\\)."""
+    p = os.path.expandvars(str(percorso or "")).strip()
+    for prefisso in ("\\\\?\\UNC\\", "//?/UNC/"):
+        if p.upper().startswith(prefisso.upper()):
+            return "\\\\" + p[len(prefisso):]
+    for prefisso in ("\\\\?\\", "//?/"):
+        if p.startswith(prefisso):
+            p = p[len(prefisso):]
+    if p.startswith(("\\\\", "//")):
+        return p
+    if cwd and not os.path.isabs(p):
+        p = os.path.join(cwd, p)
+    return os.path.normpath(os.path.realpath(p)) if p else ""
+
+
+def _protetto(normale):
+    if normale.startswith(("\\\\", "//")):
+        return True
+    n = os.path.normcase(normale)
+    for c in _CARTELLE_PROTETTE:
+        if "%" in c:
+            continue
+        base = os.path.normcase(os.path.normpath(os.path.realpath(c)))
+        if n == base or n.startswith(base + os.sep):
+            return True
+    return False
+
+
+def valuta(nome, ingresso, livello="irreversibili", cwd=""):
     """Restituisce la descrizione dell'azione da confermare, oppure None se può procedere da sola."""
     if livello == "mai":
         return None
@@ -72,9 +112,9 @@ def valuta(nome, ingresso, livello="irreversibili"):
         return f"eseguire: {_breve(i.get('description') or comando)}" if livello == "sempre" else None
     if nome in ("Write", "Edit", "NotebookEdit"):
         percorso = str(i.get("file_path") or i.get("notebook_path") or "")
-        normale = os.path.normpath(os.path.expandvars(percorso)) if percorso else ""
-        if _CARTELLE_SISTEMA.match(normale):
-            return f"modificare un file di sistema: {percorso}"
+        normale = _normalizza_percorso(percorso, cwd)
+        if normale and (_CARTELLE_SISTEMA.match(normale) or _protetto(normale)):
+            return f"modificare un file di sistema o protetto: {percorso}"
         if nome == "Write" and normale and os.path.exists(normale):
             return f"sovrascrivere il file {os.path.basename(normale)}"
         return f"scrivere il file {os.path.basename(normale)}" if livello == "sempre" else None
@@ -92,13 +132,15 @@ def valuta(nome, ingresso, livello="irreversibili"):
 # azioni per cui "sì, sempre" non si può dire (troppo gravi o troppo larghe): si chiede ogni volta
 SEMPRE_VIETATO = ("modificare i dischi", "modificare il registro", "cambiare impostazioni di sicurezza",
                   "spegnere o riavviare", "cancellare dei dati in modo definitivo", "disinstallare",
-                  "cambiare servizi", "scartare modifiche", "inviare un'email", "modificare un file di sistema", "usare ")
+                  "cambiare servizi", "scartare modifiche", "inviare un'email", "modificare un file di sistema",
+                  "eseguire un comando ad alto rischio", "usare ")
 
 
 # azioni ad alto rischio: la conferma a voce non basta, serve il tocco sul tablet (impostazione "conferma_alta").
 # Una TV o un'altra persona che dice "sì" non deve poter formattare un disco (idea da jarvis-desktop e jarvis-fr)
 ALTO_RISCHIO = ("modificare i dischi", "modificare il registro", "cambiare impostazioni di sicurezza",
-                "cancellare dei dati in modo definitivo", "cambiare servizi", "modificare un file di sistema")
+                "cancellare dei dati in modo definitivo", "cambiare servizi", "modificare un file di sistema",
+                "eseguire un comando ad alto rischio")
 
 
 def alto_rischio(descrizione):
@@ -197,22 +239,40 @@ def copia_per_annullare(dati):
         annulla.registra(cartella, percorso, str(dati.get("session_id", "")))
 
 
+def _nega(motivo):
+    esito = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                    "permissionDecisionReason": motivo}}
+    os.write(1, json.dumps(esito, ensure_ascii=False).encode("utf-8"))
+
+
 def main():
+    # fail-closed: se la guardia non riesce a leggere o valutare l'azione, l'azione non parte
     try:
         dati = json.loads(_leggi_ingresso().decode("utf-8") or "{}")
-    except (ValueError, OSError):
-        return
+        if not isinstance(dati, dict):
+            raise ValueError("ingresso non valido")
+    except (ValueError, OSError, UnicodeError):
+        return _nega("La guardia non ha potuto leggere l'azione: per prudenza non la eseguo.")
+    try:
+        _valuta_e_rispondi(dati)
+    except Exception as e:  # noqa: BLE001 - qualunque errore imprevisto = niente via libera
+        _nega(f"La guardia ha avuto un errore ({type(e).__name__}): per prudenza non eseguo l'azione.")
+
+
+def _valuta_e_rispondi(dati):
     rifiuto = solo_esecutore(dati)
     if rifiuto:
         os.write(1, json.dumps(rifiuto, ensure_ascii=False).encode("utf-8"))
         return
-    copia_per_annullare(dati)
-    descrizione = valuta(dati.get("tool_name", ""), dati.get("tool_input") or {}, _livello())
+    descrizione = valuta(dati.get("tool_name", ""), dati.get("tool_input") or {}, _livello(), dati.get("cwd", ""))
     if not descrizione:
+        copia_per_annullare(dati)
         return  # nessuna uscita: decide la modalità dei permessi (qui: procede)
     ok = chiedi_a_jarvis(descrizione, impronta_azione=impronta(dati.get("tool_name", ""), dati.get("tool_input"),
                                                                descrizione, dati.get("cwd", "")),
                          sempre_ok=sempre_permesso(descrizione), alto=alto_rischio(descrizione))
+    if ok:
+        copia_per_annullare(dati)   # la copia solo se l'azione parte davvero (altrimenti "annulla" ripristina un fantasma)
     esito = {"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "allow" if ok else "deny",

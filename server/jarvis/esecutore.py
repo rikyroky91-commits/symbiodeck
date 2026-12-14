@@ -22,8 +22,49 @@ PROGETTO = QUI.parent.parent   # la cartella pc-panel: le sessioni di Jarvis sta
 SENZA_FINESTRA = 0x08000000  # CREATE_NO_WINDOW
 
 
+def _e_unc(percorso):
+    t = str(percorso or "").strip()
+    return t.startswith(("\\\\", "//"))
+
+
+def claude_valido(percorso):
+    """Un eseguibile di Claude Code credibile: non UNC, esistente, chiamato claude, e trovato nel PATH o in una
+    cartella di installazione fidata. Impedisce che un'impostazione cambiata da remoto lanci un file qualunque."""
+    if not percorso or _e_unc(percorso):
+        return False
+    try:
+        p = Path(os.path.realpath(os.path.expandvars(str(percorso))))
+    except (OSError, ValueError):
+        return False
+    if not p.is_file() or p.name.lower() not in {"claude", "claude.exe", "claude.cmd"}:
+        return False
+    trovato = shutil.which("claude")
+    if trovato and p == Path(os.path.realpath(trovato)):
+        return True
+    radici = [Path.home() / ".local" / "bin", os.path.expandvars(r"%APPDATA%\npm"), os.environ.get("ProgramFiles"),
+              os.environ.get("ProgramFiles(x86)"), os.path.expandvars(r"%LOCALAPPDATA%\Programs")]
+    for r in radici:
+        if r and "%" not in str(r):
+            base = Path(os.path.realpath(r))
+            if base == p.parent or base in p.parents:
+                return True
+    return False
+
+
+def cartella_lavoro_valida(percorso):
+    if not percorso or _e_unc(percorso):
+        return False
+    try:
+        p = Path(os.path.realpath(os.path.expandvars(str(percorso))))
+    except (OSError, ValueError):
+        return False
+    s = str(p).lower().replace("/", "\\")
+    vietate = re.compile(r"^[a-z]:\\(windows|program files( \(x86\))?|programdata)(\\|$)")
+    return p.is_dir() and not vietate.match(s)
+
+
 def trova_claude(scelto=""):
-    candidati = [scelto] if scelto else []
+    candidati = [scelto] if scelto and claude_valido(scelto) else []
     candidati += [shutil.which("claude"), str(Path.home() / ".local" / "bin" / "claude.exe"),
                   os.path.expandvars(r"%APPDATA%\npm\claude.cmd")]
     return next((c for c in candidati if c and os.path.exists(c)), None)
@@ -41,12 +82,14 @@ def apri_nell_app_claude(exe, sessione, cartella):
     """`claude --desktop --resume <id>`: fa comparire la sessione nell'app Claude per Windows. Se Jarvis gira come
     amministratore il comando parte come utente normale (attività pianificata "limited" usa e getta): l'app Claude non
     deve aprirsi con privilegi elevati. Restituisce True se il comando è partito (e, senza privilegi, è riuscito)."""
+    if not exe or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", str(sessione or "")):
+        return False
     if not amministratore():
         r = subprocess.run([exe, "--desktop", "--resume", sessione], timeout=60, cwd=str(cartella),
                            creationflags=SENZA_FINESTRA)
         return r.returncode == 0
     nome = f"Jarvis apri {sessione[:8]}"
-    comando = f'cmd /c cd /d "{cartella}" && "{exe}" --desktop --resume {sessione}'
+    comando = f'cmd /c cd /d "{cartella}" && "{exe}" --desktop --resume "{sessione}"'
     crea = subprocess.run(["schtasks", "/create", "/tn", nome, "/tr", comando, "/sc", "once", "/st", "00:00",
                            "/rl", "limited", "/it", "/f"], capture_output=True, timeout=30, creationflags=SENZA_FINESTRA)
     if crea.returncode != 0:
@@ -237,6 +280,8 @@ class Esecutore:
                 return None
             self.ferma()
             exe = trova_claude(self.imp.get("claude_exe", ""))
+            if not exe:
+                raise RuntimeError("Claude Code non trovato sul PC")
             if not apri_nell_app_claude(exe, self.sessione, self.cartella()):
                 raise RuntimeError("l'app Claude non ha preso la conversazione")
             self._segna_nell_app(self.sessione)
@@ -336,12 +381,13 @@ class Esecutore:
             return True
 
     def interrompi(self):
-        if self._vivo() and self.occupato:
-            try:
-                self._scrivi({"type": "control_request", "request_id": uuid.uuid4().hex,
-                              "request": {"subtype": "interrupt"}})
-            except OSError:
-                pass
+        with self._blocco:
+            if self._vivo() and self.occupato:
+                try:
+                    self._scrivi({"type": "control_request", "request_id": uuid.uuid4().hex,
+                                  "request": {"subtype": "interrupt"}})
+                except OSError:
+                    pass
 
     # ------------------------------------------------------------ uscita di claude
     def _leggi(self, proc):
