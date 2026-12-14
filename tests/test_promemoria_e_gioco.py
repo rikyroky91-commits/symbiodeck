@@ -112,14 +112,20 @@ def test_endpoint_scheda_gioco_solo_pc():
     g.server.jarvis.mostra_scheda.return_value = {"ok": True, "id": 1}
     g.manda = lambda codice, corpo: risposte.append((codice, corpo))
 
-    with mock.patch.object(principale, "token_pannello", return_value=("tok-tablet", "tok-pc")):
+    with mock.patch.object(principale.Gestore, "j", new=property(lambda self: self.server.jarvis)), \
+            mock.patch.object(principale, "token_pannello", return_value=("tok-tablet", "tok-pc")):
         g.do_POST()
     assert risposte[-1][0] == 403
 
     payload = json.dumps({"gioco": "Hades II", "durata_s": 600, "fps_medi": 144, "fps_low1": 120}).encode("utf-8")
     g.headers = {"X-Token": "tok-pc", "Content-Length": str(len(payload))}
     g.rfile = io.BytesIO(payload)
-    with mock.patch.object(principale, "token_pannello", return_value=("tok-tablet", "tok-pc")):
+    with mock.patch.object(principale.Gestore, "j", new=property(lambda self: self.server.jarvis)), \
+            mock.patch.object(principale, "token_pannello", return_value=("tok-tablet", "tok-pc")):
         g.do_POST()
     assert risposte[-1][0] == 200
     g.server.jarvis.mostra_scheda.assert_called_once()
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))
