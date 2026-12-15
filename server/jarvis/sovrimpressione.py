@@ -450,6 +450,16 @@ def _esegui_processo_windows():
     user32.UpdateLayeredWindow.argtypes = [wt.HWND, wt.HDC, ctypes.c_void_p, ctypes.c_void_p,
                                            wt.HDC, ctypes.c_void_p, wt.COLORREF, ctypes.c_void_p, wt.DWORD]
     user32.UpdateLayeredWindow.restype = wt.BOOL
+    # Senza argtypes ctypes passa gli handle come int a 32 bit: un HDC a 64 bit dava OverflowError al primo disegno
+    # e il processo moriva (la sovrimpressione non ha mai disegnato niente fino al 2026-12-15)
+    gdiplus.GdipCreateFromHDC.argtypes = [wt.HDC, ctypes.POINTER(ctypes.c_void_p)]
+    gdi32.DeleteDC.argtypes = [wt.HDC]
+    gdi32.DeleteObject.argtypes = [wt.HGDIOBJ]
+    user32.ReleaseDC.argtypes = [wt.HWND, wt.HDC]
+    user32.DestroyWindow.argtypes = [wt.HWND]
+    user32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
+    user32.SetWindowDisplayAffinity.argtypes = [wt.HWND, wt.DWORD]
+    user32.SetWindowsHookExW.restype = ctypes.c_void_p
 
     vx = user32.GetSystemMetrics(76)   # SM_XVIRTUALSCREEN
     vy = user32.GetSystemMetrics(77)   # SM_YVIRTUALSCREEN
@@ -530,34 +540,63 @@ def _esegui_processo_windows():
         _fields_ = [("pt", wt.POINT), ("mouseData", wt.DWORD), ("flags", wt.DWORD),
                     ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
 
+    # I ganci su mouse e tastiera (WH_*_LL) fanno aspettare OGNI movimento del mouse e ogni tasto di tutto il PC
+    # finché il thread che li ha messi non risponde. Prima stavano sempre accesi nel ciclo di disegno, che dorme
+    # 20-50 ms: il mouse andava a scatti anche a riposo (provato dall'utente il 2026-12-15). Ora vivono in un thread
+    # tutto loro con GetMessageW (risponde subito) e solo mentre Jarvis lavora: a riposo non c'è nessun gancio.
+    ferma_ev = threading.Event()
+    user32.GetMessageW.argtypes = [ctypes.c_void_p, wt.HWND, wt.UINT, wt.UINT]
+    user32.GetMessageW.restype = wt.BOOL
+    user32.PostThreadMessageW.argtypes = [wt.DWORD, wt.UINT, wt.WPARAM, wt.LPARAM]
+    user32.PostThreadMessageW.restype = wt.BOOL
+    user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
+
     @HOOKPROC
     def _kbd_hook(nCode, wp, lp):
         if nCode >= 0 and lp:
             kb = ctypes.cast(lp, ctypes.POINTER(_KBDLLHOOKSTRUCT)).contents
-            if kb.vkCode == 0x1B:
-                premuto = wp in (0x0100, 0x0104)
-                esito = freno.evento(premuto)
-                if esito:
-                    stato.applica({"tipo": "fermato"})
-                    threading.Thread(target=_chiama_ferma_lavoro,
-                                     args=(jarvis_porta, jarvis_interno), daemon=True).start()
+            if kb.vkCode == 0x1B and freno.evento(wp in (0x0100, 0x0104)):
+                ferma_ev.set()
         return user32.CallNextHookEx(None, nCode, wp, lp)
 
     rect_stop_schermo = rettangolo_tasto_stop(pw_prim, 0, 0)
 
     @HOOKPROC
     def _mouse_hook(nCode, wp, lp):
-        if nCode >= 0 and lp and wp == 0x0201 and stato.visibile and stato.attivo:
+        if nCode >= 0 and lp and wp == 0x0201:   # solo il clic sinistro: i movimenti passano subito
             ms = ctypes.cast(lp, ctypes.POINTER(_MSLLHOOKSTRUCT)).contents
             if punto_in_rettangolo(ms.pt.x, ms.pt.y, rect_stop_schermo):
-                stato.applica({"tipo": "fermato"})
-                threading.Thread(target=_chiama_ferma_lavoro,
-                                 args=(jarvis_porta, jarvis_interno), daemon=True).start()
+                ferma_ev.set()
                 return 1
         return user32.CallNextHookEx(None, nCode, wp, lp)
 
-    hook_kbd = user32.SetWindowsHookExW(13, _kbd_hook, None, 0)
-    hook_mouse = user32.SetWindowsHookExW(14, _mouse_hook, None, 0)
+    ganci = {"thread": None, "tid": 0}
+
+    def _thread_ganci():
+        ganci["tid"] = kernel32.GetCurrentThreadId()
+        hk = user32.SetWindowsHookExW(13, _kbd_hook, None, 0)
+        hm = user32.SetWindowsHookExW(14, _mouse_hook, None, 0)
+        m = wt.MSG()
+        try:
+            while user32.GetMessageW(ctypes.byref(m), None, 0, 0) > 0:   # i ganci girano dentro GetMessageW
+                pass
+        finally:
+            if hk:
+                user32.UnhookWindowsHookEx(hk)
+            if hm:
+                user32.UnhookWindowsHookEx(hm)
+
+    def _ganci(accesi: bool):
+        t = ganci["thread"]
+        vivo = t is not None and t.is_alive()
+        if accesi and not vivo:
+            ganci["tid"] = 0
+            ganci["thread"] = threading.Thread(target=_thread_ganci, daemon=True)
+            ganci["thread"].start()
+        elif not accesi and vivo and ganci["tid"]:
+            user32.PostThreadMessageW(ganci["tid"], 0x0012, 0, 0)   # WM_QUIT
+            t.join(timeout=1.0)
+            ganci["thread"] = None
 
     class _BITMAPINFOHEADER(ctypes.Structure):
         _fields_ = [("biSize", wt.DWORD), ("biWidth", wt.LONG), ("biHeight", wt.LONG), ("biPlanes", wt.WORD),
@@ -920,6 +959,12 @@ def _esegui_processo_windows():
                 if pacchetto:
                     stato.applica(pacchetto)
                     sporco = True
+            _ganci(bool(stato.attivo and not stato.nascosto_gioco))
+            if ferma_ev.is_set():
+                ferma_ev.clear()
+                stato.applica({"tipo": "fermato"})
+                sporco = True
+                threading.Thread(target=_chiama_ferma_lavoro, args=(jarvis_porta, jarvis_interno), daemon=True).start()
             ora = time.monotonic()
             era_vis = stato.visibile
             stato.pota(ora)
@@ -931,10 +976,7 @@ def _esegui_processo_windows():
                 sporco = False
             time.sleep(0.02 if stato.visibile else 0.05)
     finally:
-        if hook_kbd:
-            user32.UnhookWindowsHookEx(hook_kbd)
-        if hook_mouse:
-            user32.UnhookWindowsHookEx(hook_mouse)
+        _ganci(False)
         if font:
             gdiplus.GdipDeleteFont(font)
         if font_small:

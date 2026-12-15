@@ -1940,6 +1940,14 @@ clicca quello rosso» → (3049,400) col centro in (3050,400) dopo 0,75 s sulla 
 (trascrizione, fine turno) in 3,7-4,2 s. REST `gemini-3.8-flash` con gli schemi corretti: accettato, 3,6 s per turno.
 `tests/tutti.py`: 59/60; fallisce solo `test_jarvis_quota` dopo le 22 circa (l'azzeramento cade dopo mezzanotte e il
 messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
+- **Sovrimpressione, provata sul PC di casa (2026-12-16)**: con Jarvis avviato dal ramo l'utente ha sentito il mouse
+  in forte ritardo. I ganci `WH_MOUSE_LL`/`WH_KEYBOARD_LL` erano sempre installati nel ciclo di disegno, che dorme
+  20-50 ms: ogni movimento del mouse di tutto il PC aspettava quel ciclo. Ora i ganci vivono in un thread loro con
+  `GetMessageW` e **solo mentre Jarvis lavora** (a riposo nessun gancio); STOP/Esc arrivano al ciclo con un Event.
+  Trovato anche che la sovrimpressione **moriva al primo disegno** (`GdipCreateFromHDC`: HDC a 64 bit passato senza
+  `argtypes` → OverflowError): non aveva mai disegnato niente. Dichiarati i tipi degli handle; provata in locale con
+  sfera, cursore e tutte e 9 le forme: il processo resta vivo. (Non si può verificare da screenshot: è esclusa dalla
+  cattura.) Le misure del ritardo con `SendInput` non sono risultate affidabili e non vengono riportate.
 **Non ancora provato dal vivo**: un compito su app vere del PC con mouse vero e sovrimpressione accesa.
 **Ancora da fare**: microfono diretto a Live (oggi la voce passa da STT → modello voce → `pilota`), hook di
 mouse/tastiera della sovrimpressione solo durante il lavoro, misure sui 5 compiti di prova.
