@@ -64,7 +64,7 @@ PREDEFINITE = {
     "effort_compiti": "medium",
     "pilota_attivo": True,         # pilota rapido dedicato alla sola interfaccia grafica (stile Skydive)
     "modello_pilota": "live",      # live | sonnet | haiku | gemini
-    "gemini_live_modello": "gemini-3.8-flash",
+    "gemini_live_modello": "gemini-4-live",   # gemini-3.8-flash non supporta Live; il 4 è il più preciso (provato)
     "effort_pilota": "low",        # low | medium | high
     "velocita_pilota": "normale",  # prudente | normale | razzo
     "sovrimpressione": True,       # finestra trasparente click-through esclusa dagli screenshot

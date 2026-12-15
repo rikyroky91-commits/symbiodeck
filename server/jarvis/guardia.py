@@ -116,7 +116,8 @@ def _valuta_schermo_azione(azione, i, livello):
         return None
     if azione == "tasti":
         combo = str(i.get("combinazione", ""))
-        if _normalizza_tasti(combo) in _TASTI_PERICOLOSI:
+        # anche la lista va normalizzata: "ctrl+alt+delete" diventa "alt+ctrl+delete" e prima sfuggiva
+        if _normalizza_tasti(combo) in {_normalizza_tasti(t) for t in _TASTI_PERICOLOSI}:
             return f"premere la combinazione {combo}"
         return "usare schermo: tasti" if livello == "sempre" else None
     if azione == "scrivi":

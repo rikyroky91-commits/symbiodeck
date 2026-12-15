@@ -1,12 +1,14 @@
 """Motore streaming continuo per il Pilota di Jarvis: Gemini Live API (`BidiGenerateContent` su WebSocket).
 
 Caratteristiche:
-- `WebSocketClient`: client WebSocket RFC 6455 completo in sola libreria standard (`ws://` e `wss://`,
-  handshake con `Sec-WebSocket-Accept`, frame mascherati, frammentazione, risposta automatica Ping->Pong).
-- `StreamSchermo`: invia in memoria frame JPEG 1024 px solo quando lo schermo cambia (`dxcam` GPU su Windows se
-  disponibile, altrimenti `mss`), con cadenza legata a `velocita_pilota`.
-- `PilotaLive`: sessione bidirezionale persistente (`gemini-3.8-flash`) con audio/video continuo e tool calling
-  `NON_BLOCKING` protetto in-process da `guardia.controlla_azione_diretta`.
+- `WebSocketClient`: client WebSocket RFC 6455 in sola libreria standard (`ws://` e `wss://`, handshake con
+  `Sec-WebSocket-Accept`, frame mascherati, frammentazione, Ping->Pong automatico). `ricevi_json(timeout)` aspetta
+  con `select` e legge un frame solo quando è arrivato intero: un'attesa lunga del modello restituisce `IN_ATTESA`
+  e la connessione resta buona (prima il timeout del socket chiudeva la sessione dopo 1 s di silenzio).
+- `StreamSchermo`: invia fotogrammi JPEG da 1024 px quando lo schermo cambia, ricorda la geometria dell'ultimo
+  fotogramma (le coordinate del modello sono in quei pixel) e ne manda uno nuovo subito dopo ogni azione.
+- `PilotaLive`: sessione bidirezionale (`gemini_live_modello`) con video continuo e strumenti bloccanti protetti
+  in-process da `guardia.controlla_azione_diretta`. La connessione resta aperta per i comandi successivi.
 """
 import base64
 import hashlib
@@ -14,6 +16,7 @@ import io
 import json
 import os
 import secrets
+import select
 import socket
 import ssl
 import struct
@@ -34,11 +37,48 @@ ENDPOINT_LIVE = (
     "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 )
 
-_CADENZA_VELOCITA = {
-    "prudente": 0.70,
-    "normale": 0.45,
-    "razzo": 0.25,
-}
+# Pausa tra due catture del flusso e attesa massima perché lo schermo si assesti dopo un'azione
+_CADENZA_VELOCITA = {"prudente": 0.70, "normale": 0.45, "razzo": 0.25}
+_ASSESTAMENTO_VELOCITA = {"prudente": 0.45, "normale": 0.35, "razzo": 0.16}
+
+LATO_FLUSSO = 1024
+SCALA_MODELLO = 1000      # coordinate dei modelli Gemini: 0-1000 su entrambi gli assi
+ATTESA_SETUP = 15.0       # secondi per il setupComplete del server
+RIUSO_MAX = 60.0          # una connessione ferma da più di così si riapre (comandi a raffica = niente handshake)
+ATTESA_DOPO_AZIONE = 8.0  # turno chiuso subito dopo un'azione: aspetta che il modello reagisca all'esito
+SILENZIO_MAX = 60.0       # nessun messaggio dal server per così tanto mentre lavora = bloccato
+MAX_AZIONI = 120
+MAX_RIPETIZIONI = 4       # stessa azione con gli stessi valori di fila = lo schermo non risponde: ci si ferma
+_RIPETIBILI = {"scorri", "tasti", "attendi"}
+
+# Strumenti che non toccano lo schermo: niente fotogramma nuovo dopo
+_SOLO_LETTURA = {"schermi", "finestre", "controlli", "annota", "aggiorna_lista", "pulisci_annotazioni"}
+# Strumenti che accettano guarda=: in Live l'immagine di ritorno non arriva al modello (vede il flusso)
+_CON_GUARDA = {"clic", "trascina", "scorri", "scrivi", "tasti", "passi", "usa_controllo"}
+
+IN_ATTESA = object()   # ricevi_json: nessun messaggio entro il timeout, la connessione è ancora valida
+
+# Solo i modelli "live" / "native-audio" accettano BidiGenerateContent (elenco di Google del 2026-12-15:
+# gemini-3.8-live, gemini-4-live, gemini-3.1-flash-live-preview, gemini-2.5-flash-native-audio-*).
+# gemini-3.8-flash, il primo predefinito, non c'è: il setup sarebbe sempre rifiutato. Provati dal vivo con schermo
+# finto 4K: gemini-4-live clic al pixel giusto in 0,75-1,2 s; gemini-3.8-live meno preciso e ripete i clic
+MODELLO_LIVE = "gemini-4-live"
+
+
+def modello_live(imp) -> str:
+    scelto = str((imp or {}).get("gemini_live_modello") or "").strip()
+    if "live" in scelto or "native-audio" in scelto:
+        return scelto
+    return MODELLO_LIVE
+
+
+def _maschera(dati: bytes, chiave: bytes) -> bytes:
+    """XOR con la chiave di 4 byte ripetuta, su interi grandi: veloce anche per fotogrammi da 150 KB."""
+    n = len(dati)
+    if not n:
+        return b""
+    ripetuta = (chiave * (n // 4 + 1))[:n]
+    return (int.from_bytes(dati, "big") ^ int.from_bytes(ripetuta, "big")).to_bytes(n, "big")
 
 
 class WebSocketErrore(OSError):
@@ -46,7 +86,7 @@ class WebSocketErrore(OSError):
 
 
 class WebSocketClient:
-    """Client WebSocket RFC 6455 minimale e completo in sola libreria standard."""
+    """Client WebSocket RFC 6455 minimale in sola libreria standard."""
 
     def __init__(self, url: str, headers: dict = None, timeout: float = 15.0):
         self.url = url
@@ -54,8 +94,11 @@ class WebSocketClient:
         self.timeout = float(timeout)
         self._sock = None
         self._buf = bytearray()
+        self._frammenti = []
+        self._opcode_msg = None
         self._invio_lock = threading.Lock()
         self._chiuso = False
+        self.motivo_chiusura = ""
         self._connetti()
 
     def _connetti(self):
@@ -67,11 +110,14 @@ class WebSocketClient:
         path = (u.path or "/") + (f"?{u.query}" if u.query else "")
 
         raw_sock = socket.create_connection((host, port), timeout=self.timeout)
+        raw_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         if u.scheme == "wss":
             ctx = ssl.create_default_context()
             self._sock = ctx.wrap_socket(raw_sock, server_hostname=host)
         else:
             self._sock = raw_sock
+        # Il timeout del socket resta questo per sempre (vale anche per sendall dal thread del flusso):
+        # l'attesa dei messaggi la fa select in ricevi_json, così un timeout non lascia mai un frame a metà
         self._sock.settimeout(self.timeout)
 
         key = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
@@ -88,8 +134,7 @@ class WebSocketClient:
         ]
         for k, v in self.headers.items():
             righe.append(f"{k}: {v}")
-        richiesta = ("\r\n".join(righe) + "\r\n\r\n").encode("utf-8")
-        self._sock.sendall(richiesta)
+        self._sock.sendall(("\r\n".join(righe) + "\r\n\r\n").encode("utf-8"))
 
         risposta = bytearray()
         while b"\r\n\r\n" not in risposta:
@@ -114,19 +159,14 @@ class WebSocketClient:
         if hdr_map.get("sec-websocket-accept") != atteso:
             raise WebSocketErrore("Sec-WebSocket-Accept non valido")
 
-    def _leggi_esatti(self, n: int) -> bytes:
-        while len(self._buf) < n:
-            chunk = self._sock.recv(max(4096, n - len(self._buf)))
-            if not chunk:
-                raise WebSocketErrore("connessione chiusa")
-            self._buf.extend(chunk)
-        out = bytes(self._buf[:n])
-        del self._buf[:n]
-        return out
+    @property
+    def aperto(self) -> bool:
+        return not self._chiuso and self._sock is not None
 
     def _invia_frame(self, opcode: int, payload: bytes):
         with self._invio_lock:
-            if self._chiuso or self._sock is None:
+            sock = self._sock
+            if self._chiuso or sock is None:
                 raise WebSocketErrore("socket chiuso")
             b1 = 0x80 | (opcode & 0x0F)
             n = len(payload)
@@ -137,34 +177,89 @@ class WebSocketClient:
                 header = struct.pack("!BBH", b1, 0x80 | 126, n)
             else:
                 header = struct.pack("!BBQ", b1, 0x80 | 127, n)
-            mascherato = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-            self._sock.sendall(header + mask + mascherato)
+            sock.sendall(header + mask + _maschera(payload, mask))
 
     def invia_json(self, obj: dict):
-        dati = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-        self._invia_frame(0x1, dati)
+        self._invia_frame(0x1, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+    def _frame_dal_buffer(self):
+        """(fin, opcode, payload) se nel buffer c'è un frame intero, altrimenti None (il buffer resta com'è)."""
+        buf = self._buf
+        if len(buf) < 2:
+            return None
+        b1, b2 = buf[0], buf[1]
+        pos = 2
+        length = b2 & 0x7F
+        if length == 126:
+            if len(buf) < 4:
+                return None
+            (length,) = struct.unpack_from("!H", buf, 2)
+            pos = 4
+        elif length == 127:
+            if len(buf) < 10:
+                return None
+            (length,) = struct.unpack_from("!Q", buf, 2)
+            pos = 10
+        mask_key = b""
+        if b2 & 0x80:
+            if len(buf) < pos + 4:
+                return None
+            mask_key = bytes(buf[pos:pos + 4])
+            pos += 4
+        if len(buf) < pos + length:
+            return None
+        payload = bytes(buf[pos:pos + length])
+        del buf[:pos + length]
+        if mask_key:
+            payload = _maschera(payload, mask_key)
+        return bool(b1 & 0x80), b1 & 0x0F, payload
+
+    def _dati_pronti(self, attesa) -> bool:
+        sock = self._sock
+        if sock is None:
+            raise WebSocketErrore("socket chiuso")
+        pendenti = getattr(sock, "pending", None)   # TLS: dati già decifrati che select non vede
+        if pendenti is not None and pendenti() > 0:
+            return True
+        try:
+            pronti, _, _ = select.select([sock], [], [], attesa)
+        except (OSError, ValueError):
+            if self._chiuso:
+                raise WebSocketErrore("socket chiuso")
+            raise
+        return bool(pronti)
+
+    def _riempi(self):
+        sock = self._sock
+        if sock is None:
+            raise WebSocketErrore("socket chiuso")
+        try:
+            chunk = sock.recv(65536)
+        except (socket.timeout, ssl.SSLWantReadError):
+            return   # record TLS senza dati applicativi o rete lenta: il buffer è intatto, si riprova
+        if not chunk:
+            self.chiudi()
+            raise WebSocketErrore("connessione chiusa")
+        self._buf.extend(chunk)
 
     def ricevi_json(self, timeout: float = None):
-        if timeout is not None and self._sock is not None:
-            self._sock.settimeout(timeout)
-        frammenti = []
-        opcode_msg = None
+        """Il prossimo messaggio JSON; None se la connessione si è chiusa; IN_ATTESA se entro `timeout` secondi
+        non è arrivato niente (la connessione resta valida). timeout=None aspetta senza limite."""
+        scadenza = None if timeout is None else time.monotonic() + max(0.0, float(timeout))
         while not self._chiuso:
-            b1, b2 = self._leggi_esatti(2)
-            fin = bool(b1 & 0x80)
-            opcode = b1 & 0x0F
-            masked = bool(b2 & 0x80)
-            length = b2 & 0x7F
-            if length == 126:
-                (length,) = struct.unpack("!H", self._leggi_esatti(2))
-            elif length == 127:
-                (length,) = struct.unpack("!Q", self._leggi_esatti(8))
-            mask_key = self._leggi_esatti(4) if masked else b""
-            payload = self._leggi_esatti(length) if length else b""
-            if masked:
-                payload = bytes(b ^ mask_key[i % 4] for i, b in enumerate(payload))
-
-            if opcode == 0x8:  # Close
+            fr = self._frame_dal_buffer()
+            if fr is None:
+                attesa = None if scadenza is None else scadenza - time.monotonic()
+                if attesa is not None and attesa <= 0:
+                    return IN_ATTESA
+                if not self._dati_pronti(attesa):
+                    return IN_ATTESA
+                self._riempi()
+                continue
+            fin, opcode, payload = fr
+            if opcode == 0x8:  # Close: il server spiega il perché (modello sbagliato, chiave non valida…)
+                if len(payload) > 2:
+                    self.motivo_chiusura = payload[2:].decode("utf-8", "replace")[:300]
                 self.chiudi()
                 return None
             if opcode == 0x9:  # Ping -> Pong automatico
@@ -175,40 +270,39 @@ class WebSocketClient:
                 continue
             if opcode == 0xA:  # Pong
                 continue
-
             if opcode != 0x0:
-                opcode_msg = opcode
-                frammenti = [payload]
+                self._opcode_msg = opcode
+                self._frammenti = [payload]
             else:
-                frammenti.append(payload)
+                self._frammenti.append(payload)
             if fin:
-                completo = b"".join(frammenti)
-                if opcode_msg in (0x1, 0x2):
+                completo = b"".join(self._frammenti)
+                op, self._frammenti, self._opcode_msg = self._opcode_msg, [], None
+                if op in (0x1, 0x2):
                     return json.loads(completo.decode("utf-8"))
-                return None
         return None
 
     def chiudi(self):
         if self._chiuso:
             return
         self._chiuso = True
+        sock, self._sock = self._sock, None
+        if sock is None:
+            return
         try:
-            if self._sock is not None:
-                try:
-                    with self._invio_lock:
-                        mask = secrets.token_bytes(4)
-                        self._sock.sendall(struct.pack("!BB", 0x88, 0x80) + mask)
-                except OSError:
-                    pass
-                self._sock.close()
+            with self._invio_lock:
+                sock.sendall(struct.pack("!BB", 0x88, 0x80) + secrets.token_bytes(4))
         except OSError:
             pass
-        finally:
-            self._sock = None
+        try:
+            sock.close()
+        except OSError:
+            pass
 
 
 class StreamSchermo:
-    """Invia frame JPEG leggeri dello schermo solo quando cambia (o come battito ogni 2s)."""
+    """Invia fotogrammi JPEG leggeri dello schermo quando cambia (o come battito ogni 2 s) e subito dopo ogni
+    azione. `geometria` dice come tradurre i pixel dell'ultimo fotogramma in pixel veri dello schermo."""
 
     def __init__(self, invia_frame, velocita_fn=lambda: "normale", cattura_fn=None, diff_fn=None):
         self._invia_frame = invia_frame
@@ -217,6 +311,10 @@ class StreamSchermo:
         self._diff_fn = diff_fn
         self._stop = threading.Event()
         self._thread = None
+        self._lock = threading.Lock()
+        self._prec = None
+        self._ultimo_invio = 0.0
+        self.geometria = None
 
     def avvia(self):
         if self._thread and self._thread.is_alive():
@@ -227,17 +325,21 @@ class StreamSchermo:
 
     def ferma(self):
         self._stop.set()
-        if self._thread and self._thread.is_alive():
+        if self._thread and self._thread.is_alive() and self._thread is not threading.current_thread():
             self._thread.join(timeout=1.5)
 
-    def _cattura_pil(self):
+    def _cattura(self):
+        """(immagine PIL, zona dello schermo che ritrae)."""
         if self._cattura_fn is not None:
-            return self._cattura_fn()
+            img = self._cattura_fn()
+            zona = {"left": 0, "top": 0, "width": img.width, "height": img.height} if img is not None else None
+            return img, zona
         import mss
         with mss.mss() as m:
             mon = m.monitors[1]
             grezza = m.grab(mon)
-        return PILImage.frombytes("RGB", grezza.size, grezza.bgra, "raw", "BGRX")
+        zona = {"left": mon["left"], "top": mon["top"], "width": mon["width"], "height": mon["height"]}
+        return PILImage.frombytes("RGB", grezza.size, grezza.bgra, "raw", "BGRX"), zona
 
     def _diff(self, img_a, img_b) -> float:
         if self._diff_fn is not None:
@@ -246,41 +348,79 @@ class StreamSchermo:
         return differenza_immagini(img_a, img_b)
 
     @staticmethod
-    def _comprimi(img: PILImage.Image, lato_max=1024, qualita=65) -> bytes:
+    def _comprimi(img: PILImage.Image, lato_max=LATO_FLUSSO, qualita=65):
         im = img.copy()
         if max(im.size) > lato_max:
             im.thumbnail((lato_max, lato_max), PILImage.LANCZOS)
         buf = io.BytesIO()
         im.convert("RGB").save(buf, "JPEG", quality=qualita)
-        return buf.getvalue()
+        return buf.getvalue(), im.width, im.height
+
+    def fotogramma(self):
+        """JPEG dello schermo adesso (aggiorna la geometria come un fotogramma del flusso), senza mandarlo."""
+        img, zona = self._cattura()
+        if img is None:
+            return b""
+        jpeg, w, h = self._comprimi(img)
+        with self._lock:
+            self.geometria = {"sinistra": zona["left"], "alto": zona["top"], "scala": w / max(1, zona["width"]),
+                              "larghezza": w, "altezza": h,
+                              "larghezza_vera": zona["width"], "altezza_vera": zona["height"]}
+            self._prec = img
+            self._ultimo_invio = time.monotonic()
+        return jpeg
+
+    def _invia(self, img, zona):
+        jpeg, w, h = self._comprimi(img)
+        with self._lock:
+            self.geometria = {"sinistra": zona["left"], "alto": zona["top"], "scala": w / max(1, zona["width"]),
+                              "larghezza": w, "altezza": h,
+                              "larghezza_vera": zona["width"], "altezza_vera": zona["height"]}
+            self._prec = img
+            self._ultimo_invio = time.monotonic()
+        self._invia_frame(jpeg)
+
+    def invia_dopo_azione(self):
+        """Aspetta che lo schermo si assesti (al massimo il tempo della velocità scelta) e manda subito il
+        fotogramma: il modello vede l'esito dell'azione prima della risposta dello strumento."""
+        vel = str(self._velocita_fn() or "normale").lower()
+        scadenza = time.monotonic() + _ASSESTAMENTO_VELOCITA.get(vel, 0.35)
+        img, zona = self._cattura()
+        if img is None:
+            return
+        cambiato = False
+        while time.monotonic() < scadenza:
+            time.sleep(0.05)
+            curr, zona = self._cattura()
+            d = self._diff(img, curr)
+            img = curr
+            if d >= 2.0:
+                cambiato = True
+            elif cambiato:
+                break
+        self._invia(img, zona)
 
     def _loop(self):
-        prec = None
-        ultimo_invio = 0.0
         while not self._stop.is_set():
             try:
-                img = self._cattura_pil()
-                ora = time.monotonic()
-                cambiato = prec is None or self._diff(prec, img) >= 2.5 or (ora - ultimo_invio) >= 2.0
-                if cambiato and img is not None:
-                    jpeg = self._comprimi(img)
-                    self._invia_frame(jpeg)
-                    prec = img
-                    ultimo_invio = ora
+                img, zona = self._cattura()
+                if img is not None:
+                    ora = time.monotonic()
+                    with self._lock:
+                        prec, ultimo = self._prec, self._ultimo_invio
+                    if prec is None or (ora - ultimo) >= 2.0 or self._diff(prec, img) >= 2.5:
+                        self._invia(img, zona)
             except Exception:
                 pass
             vel = str(self._velocita_fn() or "normale").lower()
-            pausa = _CADENZA_VELOCITA.get(vel, 0.45)
-            self._stop.wait(pausa)
+            self._stop.wait(_CADENZA_VELOCITA.get(vel, 0.45))
 
 
 def _dichiarazioni_live():
+    """Gli strumenti dello schermo senza `screenshot` (in Live lo schermo arriva già nel flusso video) e senza
+    `NON_BLOCKING`: un'azione sullo schermo dipende dall'esito della precedente, il modello deve aspettarla."""
     from .pilota import STRUMENTI_PILOTA_GEMINI
-    decls = []
-    for d in STRUMENTI_PILOTA_GEMINI[0]["functionDeclarations"]:
-        voce = dict(d)
-        voce["behavior"] = "NON_BLOCKING"
-        decls.append(voce)
+    decls = [dict(d) for d in STRUMENTI_PILOTA_GEMINI[0]["functionDeclarations"] if d.get("name") != "screenshot"]
     return [{"functionDeclarations": decls}]
 
 
@@ -303,10 +443,11 @@ class PilotaLive:
         self.progressi = []
         self._overlay_env = {}
         self._ws = None
+        self._ws_scaduta = False
+        self._ultimo_uso = 0.0
         self._stream = None
         self._blocco = threading.Lock()
         self._ferma_ev = threading.Event()
-        self._turn_done_ev = threading.Event()
         self._setup_ev = threading.Event()
 
         self._su_testo = self._su_azione = self._su_fine = lambda *a: None
@@ -319,7 +460,7 @@ class PilotaLive:
         self._turni = 0
         self._errori_consecutivi = 0
         self._testo_turno = []
-        self._tool_in_corso = 0
+        self.riusata = False
 
     def ascoltatori(self, testo, azione, fine, audio=None, interruzione=None):
         self._su_testo, self._su_azione, self._su_fine = testo, azione, fine
@@ -338,24 +479,30 @@ class PilotaLive:
         self.ferma()
 
     def interrompi(self):
-        self._ferma_ev.set()
         self.ferma()
 
-    def ferma(self):
-        self._ferma_ev.set()
+    def _ferma_flusso(self):
         self._setup_ev.clear()
         if self._stream is not None:
             self._stream.ferma()
             self._stream = None
-        if self._ws is not None:
-            self._ws.chiudi()
-            self._ws = None
+
+    def _chiudi_ws(self):
+        ws, self._ws = self._ws, None
+        self._ws_scaduta = False
+        if ws is not None:
+            ws.chiudi()
+
+    def ferma(self):
+        self._ferma_ev.set()
+        self._ferma_flusso()
+        self._chiudi_ws()
         self.occupato = False
 
     def _modulo_schermo(self):
         if self._strumenti_mod is not None:
             return self._strumenti_mod
-        from . import schermo_mcp
+        from . import schermo_mcp   # all'import imposta anche la consapevolezza DPI: pixel veri nelle catture
         return schermo_mcp
 
     def _chiedi_conferma_jarvis(self, descrizione, impronta_azione="", sempre_ok=False, alto=False):
@@ -376,7 +523,7 @@ class PilotaLive:
             return False
 
     def _messaggio_setup(self) -> dict:
-        modello = self.imp.get("gemini_live_modello") or gemini.MODELLO_VOCE
+        modello = modello_live(self.imp)
         voce_raw = str(self.imp.get("voce") or "gemini:Charon")
         voce_nome = voce_raw.split(":", 1)[1] if voce_raw.startswith("gemini:") else "Charon"
         try:
@@ -384,76 +531,67 @@ class PilotaLive:
         except OSError:
             base_sys = "Sei il pilota GUI di Jarvis."
         extra_live = (
-            "\n\n## Modalità Live Streaming\n"
-            "Ricevi lo stream video continuo dello schermo in tempo reale. Puoi chiamare gli strumenti "
-            "mentre parli, disegnare schizzi (`tracciato`), checklist spuntabili (`lista` + `aggiorna_lista`) "
-            "e pillole (`fumetto`) sullo schermo."
+            "\n\n## Modalità Live\n"
+            "Vedi lo schermo principale in un flusso video continuo: non esiste lo strumento screenshot. "
+            "Le coordinate di clic, trascina, scorri, passi e annota sono nella scala 0-1000 dell'ULTIMO "
+            "fotogramma (x=0 bordo sinistro, x=1000 bordo destro, y=0 in alto, y=1000 in basso). Dopo ogni azione ricevi un fotogramma aggiornato prima della risposta "
+            "dello strumento: guardalo prima del passo successivo. Puoi disegnare schizzi (`tracciato`), "
+            "checklist spuntabili (`lista` + `aggiorna_lista`) e pillole (`fumetto`) sullo schermo. "
+            "Quando hai finito rispondi con una o due frasi."
         )
+        # I modelli Live rispondono solo in AUDIO (provato il 2026-12-15: TEXT → «response modalities (TEXT) is
+        # not supported»). L'esito testuale per Jarvis arriva dalla trascrizione di quello che dice
         gen_cfg = {"responseModalities": ["TEXT"] if self._solo_testo else ["AUDIO"]}
+        setup = {
+            "model": f"models/{modello}",
+            "generationConfig": gen_cfg,
+            "systemInstruction": {"parts": [{"text": base_sys + extra_live}]},
+            "tools": _dichiarazioni_live(),
+            # con il video la sessione durerebbe pochi minuti: la finestra scorrevole la tiene viva
+            "contextWindowCompression": {"slidingWindow": {}},
+        }
         if not self._solo_testo:
             gen_cfg["speechConfig"] = {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voce_nome}}}
-        return {
-            "setup": {
-                "model": f"models/{modello}",
-                "generationConfig": gen_cfg,
-                "systemInstruction": {"parts": [{"text": base_sys + extra_live}]},
-                "tools": _dichiarazioni_live(),
-            }
-        }
+            setup["outputAudioTranscription"] = {}
+        return {"setup": setup}
 
     def invia_audio_pcm(self, pcm_16k: bytes):
-        if self._ws is None or not pcm_16k or not self._setup_ev.is_set():
+        ws = self._ws
+        if ws is None or not pcm_16k or not self._setup_ev.is_set():
             return
         try:
-            self._ws.invia_json({
-                "realtimeInput": {
-                    "mediaChunks": [{
-                        "mimeType": "audio/pcm;rate=16000",
-                        "data": base64.b64encode(pcm_16k).decode("ascii"),
-                    }]
-                }
-            })
+            ws.invia_json({"realtimeInput": {"audio": {
+                "mimeType": "audio/pcm;rate=16000", "data": base64.b64encode(pcm_16k).decode("ascii")}}})
         except OSError:
             pass
 
     def _invia_frame(self, jpeg_bytes: bytes):
-        if self._ws is None or not jpeg_bytes or not self._setup_ev.is_set():
+        ws = self._ws
+        if ws is None or not jpeg_bytes or not self._setup_ev.is_set():
             return
         try:
-            self._ws.invia_json({
-                "realtimeInput": {
-                    "mediaChunks": [{
-                        "mimeType": "image/jpeg",
-                        "data": base64.b64encode(jpeg_bytes).decode("ascii"),
-                    }]
-                }
-            })
+            ws.invia_json({"realtimeInput": {"video": {
+                "mimeType": "image/jpeg", "data": base64.b64encode(jpeg_bytes).decode("ascii")}}})
         except OSError:
             pass
 
     def chiedi(self, testo: str):
         with self._blocco:
             if self.occupato and self._ws is not None:
-                # Correzione in corsa mentre lavora!
+                # Correzione in corsa mentre lavora
                 try:
-                    self._ws.invia_json({
-                        "clientContent": {
-                            "turns": [{"role": "user", "parts": [{"text": testo}]}],
-                            "turnComplete": True,
-                        }
-                    })
+                    self._ws.invia_json({"clientContent": {
+                        "turns": [{"role": "user", "parts": [{"text": testo}]}], "turnComplete": True}})
                 except OSError:
                     pass
                 return
             self.occupato = True
             self._ferma_ev.clear()
-            self._setup_ev.clear()
             self._t0 = time.monotonic()
             self._azioni = 0
             self._turni = 0
             self._errori_consecutivi = 0
             self._testo_turno = []
-            self._tool_in_corso = 0
         threading.Thread(target=self._sessione, args=(testo,), daemon=True).start()
 
     def _apri_ws(self):
@@ -464,32 +602,91 @@ class PilotaLive:
             raise RuntimeError("chiave Gemini mancante")
         return WebSocketClient(ENDPOINT_LIVE, headers={"X-Goog-Api-Key": k}, timeout=20.0)
 
+    def _attendi_setup(self):
+        scadenza = time.monotonic() + ATTESA_SETUP
+        while not self._ferma_ev.is_set():
+            resto = scadenza - time.monotonic()
+            if resto <= 0:
+                raise WebSocketErrore("Gemini Live non ha confermato il setup")
+            msg = self._ws.ricevi_json(timeout=min(1.0, resto))
+            if msg is IN_ATTESA:
+                continue
+            if msg is None:
+                motivo = getattr(self._ws, "motivo_chiusura", "") or "modello o chiave non validi?"
+                raise WebSocketErrore(f"Gemini Live ha chiuso la connessione durante il setup: {motivo}")
+            if "setupComplete" in msg:
+                return
+
+    def _svuota_ws(self):
+        """Prima di riusare la connessione: butta i messaggi rimasti dal compito precedente."""
+        for _ in range(200):
+            msg = self._ws.ricevi_json(timeout=0)
+            if msg is IN_ATTESA:
+                return
+            if msg is None or "goAway" in msg:
+                raise WebSocketErrore("connessione Live non più valida")
+        raise WebSocketErrore("troppi messaggi arretrati")
+
+    def _prepara_connessione(self):
+        """Riusa la connessione del comando precedente se è recente, altrimenti ne apre una nuova."""
+        ws = self._ws
+        if (ws is not None and getattr(ws, "aperto", True) and not self._ws_scaduta
+                and time.monotonic() - self._ultimo_uso <= RIUSO_MAX):
+            try:
+                self._svuota_ws()
+                self.riusata = True
+                return
+            except Exception:
+                pass
+        self._chiudi_ws()
+        self.riusata = False
+        self._ws = self._apri_ws()
+        self._ws.invia_json(self._messaggio_setup())
+        self._attendi_setup()
+
     def _applica_env_schermo(self):
         os.environ["JARVIS_VELOCITA_PILOTA"] = str(self.imp.get("velocita_pilota") or "normale")
         os.environ["JARVIS_PRESA_MOUSE"] = "1" if self.imp.get("presa_controllo_mouse", True) else "0"
-        os.environ["JARVIS_LATO_SCHERMO"] = "1024"
+        os.environ["JARVIS_LATO_SCHERMO"] = str(LATO_FLUSSO)
         for k, v in (self._overlay_env or {}).items():
             os.environ[k] = str(v)
 
+    def _allinea_coordinate(self, mod):
+        """I modelli Live danno le posizioni nella scala 0-1000 di Gemini (x da sinistra, y dall'alto), non in
+        pixel del fotogramma: provato il 2026-12-15 con gemini-3.8-live e gemini-4-live (pulsante con centro in
+        (160,485) su 1024x576 → annota in (156,842), anche con il prompt che chiedeva pixel)."""
+        allinea = getattr(mod, "allinea_riferimento", None)
+        geo = self._stream.geometria if self._stream is not None else None
+        if allinea is not None and geo:
+            allinea(geo["sinistra"], geo["alto"], SCALA_MODELLO / max(1, geo["larghezza_vera"]),
+                    SCALA_MODELLO, SCALA_MODELLO, 1, scala_y=SCALA_MODELLO / max(1, geo["altezza_vera"]))
+
     def _esegui_tool_call(self, call_id: str, nome: str, args: dict):
+        """Esegue lo strumento e risponde. False = sessione chiusa (presa di controllo o troppi errori)."""
         mod = self._modulo_schermo()
-        fn = getattr(mod, nome, None)
+        fn = getattr(mod, nome, None) if nome != "screenshot" else None
+        args = dict(args or {})
+        azione_fatta = False
         if fn is None:
             risp = {"errore": f"strumento sconosciuto: {nome}"}
             self._errori_consecutivi += 1
         else:
             livello = self.imp.get("conferme") or "irreversibili"
             ok, motivo = guardia.controlla_azione_diretta(
-                f"mcp__schermo__{nome}", args or {}, livello=livello, chiedi_fn=self._chiedi_conferma_jarvis
+                f"mcp__schermo__{nome}", args, livello=livello, chiedi_fn=self._chiedi_conferma_jarvis
             )
             if not ok:
                 risp = {"errore": motivo}
                 self._errori_consecutivi += 1
             else:
                 self._applica_env_schermo()
+                self._allinea_coordinate(mod)
+                if nome in _CON_GUARDA:
+                    args["guarda"] = False   # l'esito lo vede nel fotogramma mandato subito dopo
                 try:
-                    out = fn(**(args or {}))
+                    out = fn(**args)
                     self._errori_consecutivi = 0
+                    azione_fatta = nome not in _SOLO_LETTURA
                     if isinstance(out, list):
                         testi = [str(x) for x in out if not (hasattr(x, "data") and getattr(x, "format", "") == "jpeg")]
                         risp = {"risultato": " ".join(testi) or "Fatto."}
@@ -498,28 +695,27 @@ class PilotaLive:
                 except Exception as e:
                     if "PRESA_CONTROLLO_UTENTE" in str(e):
                         self._chiudi_con_esito("Ho lasciato il controllo perché hai spostato il mouse.", None, presa=True)
-                        return
+                        return False
                     self._errori_consecutivi += 1
                     risp = {"errore": str(e)}
 
         if self._errori_consecutivi >= 3:
             self._chiudi_con_esito("[PASSA_ESECUTORE] Il pilota Live ha incontrato 3 errori consecutivi.", None,
                                    escalation=True)
-            return
+            return False
 
-        if self._ws is not None and not self._ferma_ev.is_set():
+        if azione_fatta and self._stream is not None:
             try:
-                self._ws.invia_json({
-                    "toolResponse": {
-                        "functionResponses": [{
-                            "id": call_id,
-                            "name": nome,
-                            "response": risp,
-                        }]
-                    }
-                })
+                self._stream.invia_dopo_azione()
+            except Exception:
+                pass
+        ws = self._ws
+        if ws is not None and not self._ferma_ev.is_set():
+            try:
+                ws.invia_json({"toolResponse": {"functionResponses": [{"id": call_id, "name": nome, "response": risp}]}})
             except OSError:
                 pass
+        return True
 
     def _chiudi_con_esito(self, risultato: str, errore, escalation=False, presa=False):
         from .pilota import formatta_metriche
@@ -534,72 +730,128 @@ class PilotaLive:
             esito_lbl,
             escalation=escalation,
             presa_controllo=presa,
-        )
-        self.ferma()
+        ) + f" connessione={'riusata' if self.riusata else 'nuova'}"
+        self._ferma_flusso()
+        if errore or escalation or presa:
+            self._chiudi_ws()   # ripartire puliti la prossima volta
+        else:
+            self._ultimo_uso = time.monotonic()   # resta aperta per il prossimo comando
+        self.occupato = False
         self._su_fine(risultato, errore)
 
     def _sessione(self, testo_iniziale: str):
         try:
-            self._ws = self._apri_ws()
-            self._ws.invia_json(self._messaggio_setup())
+            self._prepara_connessione()
+            if self._ferma_ev.is_set():
+                return
+            self._modulo_schermo()
             self._setup_ev.set()
             self._stream = StreamSchermo(
                 self._invia_frame,
                 velocita_fn=lambda: self.imp.get("velocita_pilota") or "normale",
                 cattura_fn=self._cattura_fn,
             )
+            # Lo schermo va allegato alla richiesta: un fotogramma mandato nel flusso video subito prima il modello
+            # non l'ha ancora "visto" (provato dal vivo il 2026-12-15: primo clic sempre in (500,500), il centro)
+            parti = [{"text": testo_iniziale}]
+            try:
+                jpeg = self._stream.fotogramma()
+                if jpeg:
+                    parti.append({"inlineData": {"mimeType": "image/jpeg",
+                                                 "data": base64.b64encode(jpeg).decode("ascii")}})
+            except Exception:
+                pass
             self._stream.avvia()
-            self._ws.invia_json({
-                "clientContent": {
-                    "turns": [{"role": "user", "parts": [{"text": testo_iniziale}]}],
-                    "turnComplete": True,
-                }
-            })
-
-            while not self._ferma_ev.is_set() and self._ws is not None:
-                msg = self._ws.ricevi_json(timeout=1.0)
-                if msg is None:
-                    break
-                if "setupComplete" in msg:
-                    self._setup_ev.set()
-                    continue
-                if "toolCall" in msg:
-                    calls = (msg["toolCall"] or {}).get("functionCalls") or []
-                    for fc in calls:
-                        nome = fc.get("name", "")
-                        args = fc.get("args") or {}
-                        call_id = fc.get("id", nome)
-                        self._azioni += 1
-                        desc = descrivi_azione(f"mcp__schermo__{nome}", args)
-                        if desc:
-                            self._su_azione(desc)
-                        self._esegui_tool_call(call_id, nome, args)
-                        if self._ferma_ev.is_set():
-                            return
-                if "serverContent" in msg:
-                    sc = msg["serverContent"] or {}
-                    if sc.get("interrupted"):
-                        self._su_interruzione()
-                    mt = sc.get("modelTurn") or {}
-                    for part in mt.get("parts") or []:
-                        if part.get("text"):
-                            self._testo_turno.append(part["text"])
-                            self._su_testo(part["text"])
-                        inl = part.get("inlineData") or {}
-                        if str(inl.get("mimeType", "")).startswith("audio/") and inl.get("data"):
-                            try:
-                                self._su_audio(base64.b64decode(inl["data"]))
-                            except Exception:
-                                pass
-                    if sc.get("turnComplete"):
-                        self._turni += 1
-                        testo_fin = "".join(self._testo_turno).strip() or "Fatto."
-                        esc = testo_fin.startswith("[PASSA_ESECUTORE]")
-                        self._chiudi_con_esito(testo_fin, None, escalation=esc)
-                        return
+            self._ws.invia_json({"clientContent": {"turns": [{"role": "user", "parts": parti}], "turnComplete": True}})
+            self._ciclo()
         except Exception as e:
-            if not self._ferma_ev.is_set():
+            if not self._ferma_ev.is_set() and self.occupato:
                 self._chiudi_con_esito("", f"PilotaLive: {e}")
+
+    def _ciclo(self):
+        ultimo_msg = time.monotonic()
+        ultima_azione, ripetizioni = None, 0
+        dopo_azione = False      # risposta di uno strumento mandata, il modello non ha ancora detto niente dopo
+        turno_chiuso_ts = 0.0    # turnComplete arrivato mentre dopo_azione: si aspetta la continuazione
+        while not self._ferma_ev.is_set() and self.occupato:
+            ws = self._ws
+            if ws is None:
+                break
+            msg = ws.ricevi_json(timeout=0.5)
+            ora = time.monotonic()
+            if msg is IN_ATTESA:
+                if turno_chiuso_ts and ora - turno_chiuso_ts > ATTESA_DOPO_AZIONE:
+                    self._chiudi_con_esito("".join(self._testo_turno).strip() or "Fatto.", None)
+                    return
+                if ora - ultimo_msg > SILENZIO_MAX:
+                    self._chiudi_con_esito("", f"Gemini Live non risponde da {SILENZIO_MAX:.0f} secondi")
+                    return
+                continue
+            if msg is None:
+                if self.occupato and not self._ferma_ev.is_set():
+                    self._chiudi_con_esito("", "la connessione con Gemini Live si è chiusa")
                 return
-        if self.occupato:
-            self._chiudi_con_esito("Operazione terminata.", None)
+            ultimo_msg = ora
+            if "goAway" in msg:
+                self._ws_scaduta = True   # il server chiuderà presto: non la si riusa
+                continue
+            if "toolCall" in msg:
+                turno_chiuso_ts = 0.0
+                self._testo_turno = []    # l'esito finale è quello che dice dopo l'ultima azione
+                for fc in (msg["toolCall"] or {}).get("functionCalls") or []:
+                    nome = fc.get("name", "")
+                    args = fc.get("args") or {}
+                    self._azioni += 1
+                    if self._azioni > MAX_AZIONI:
+                        self._chiudi_con_esito(f"[PASSA_ESECUTORE] Il pilota Live ha superato {MAX_AZIONI} azioni.",
+                                               None, escalation=True)
+                        return
+                    desc = descrivi_azione(f"mcp__schermo__{nome}", args)
+                    chiave = (nome, json.dumps(args, sort_keys=True, ensure_ascii=False))
+                    ripetizioni = ripetizioni + 1 if chiave == ultima_azione else 1
+                    ultima_azione = chiave
+                    if ripetizioni >= MAX_RIPETIZIONI and nome not in _RIPETIBILI:
+                        self._chiudi_con_esito(f"[PASSA_ESECUTORE] Ripeto la stessa azione ({desc or nome}) e lo "
+                                               "schermo non cambia.", None, escalation=True)
+                        return
+                    if desc:
+                        self._su_azione(desc)
+                    if not self._esegui_tool_call(fc.get("id", nome), nome, args):
+                        return
+                    if self._ferma_ev.is_set():
+                        return
+                dopo_azione = True
+                continue
+            if "serverContent" in msg:
+                sc = msg["serverContent"] or {}
+                if sc.get("interrupted"):
+                    self._su_interruzione()
+                trascritto = (sc.get("outputTranscription") or {}).get("text")
+                if trascritto:   # quello che il modello dice a voce, come testo: diventa l'esito
+                    dopo_azione = False
+                    turno_chiuso_ts = 0.0
+                    self._testo_turno.append(trascritto)
+                    self._su_testo(trascritto)
+                for part in (sc.get("modelTurn") or {}).get("parts") or []:
+                    if part.get("text") and not part.get("thought"):
+                        dopo_azione = False
+                        turno_chiuso_ts = 0.0
+                        self._testo_turno.append(part["text"])
+                        self._su_testo(part["text"])
+                    inl = part.get("inlineData") or {}
+                    if str(inl.get("mimeType", "")).startswith("audio/") and inl.get("data"):
+                        dopo_azione = False
+                        try:
+                            self._su_audio(base64.b64decode(inl["data"]))
+                        except Exception:
+                            pass
+                if sc.get("turnComplete"):
+                    self._turni += 1
+                    if dopo_azione:
+                        # turno chiuso senza una parola sull'esito dell'ultima azione: di solito il modello sta
+                        # per continuare. Se entro ATTESA_DOPO_AZIONE non arriva niente, il compito è finito
+                        turno_chiuso_ts = ora
+                        continue
+                    testo_fin = "".join(self._testo_turno).strip() or "Fatto."
+                    self._chiudi_con_esito(testo_fin, None, escalation=testo_fin.startswith("[PASSA_ESECUTORE]"))
+                    return

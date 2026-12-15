@@ -626,7 +626,10 @@ def test_pilota_live_flusso_tool_guardia_bargein_ed_escalation():
     assert schermo_finto.clic_fatti == [(120, 240)]
     inviati = ws_ref[0].inviati
     assert "setup" in inviati[0]
-    assert inviati[0]["setup"]["tools"][0]["functionDeclarations"][0]["behavior"] == "NON_BLOCKING"
+    decls = inviati[0]["setup"]["tools"][0]["functionDeclarations"]
+    # strumenti bloccanti (un'azione dipende dalla precedente) e niente screenshot (lo schermo è nel flusso)
+    assert all("behavior" not in d for d in decls)
+    assert "screenshot" not in [d["name"] for d in decls]
     tool_resps = [m for m in inviati if "toolResponse" in m]
     assert len(tool_resps) == 2
     assert "risultato" in tool_resps[0]["toolResponse"]["functionResponses"][0]["response"]
@@ -691,6 +694,286 @@ def test_stili_attivita_e_configura_portabile():
         finally:
             configura.SERVER = vecchio_srv
             gemini.FILE_CHIAVE = vecchio_file_chiave
+
+
+# ── correzioni del 2026-12-15 (revisione: difetti provati a mano) ──────────────
+
+def _server_ws(copione):
+    """Server WebSocket locale. copione(conn, ricevi, invia) parla col client; ritorna la porta."""
+    import base64
+    import hashlib
+    import struct
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+
+    def ricevi(conn):
+        def esatti(n):
+            d = b""
+            while len(d) < n:
+                c = conn.recv(n - len(d))
+                if not c:
+                    raise OSError("chiuso")
+                d += c
+            return d
+        b1, b2 = esatti(2)
+        n = b2 & 0x7F
+        if n == 126:
+            (n,) = struct.unpack("!H", esatti(2))
+        elif n == 127:
+            (n,) = struct.unpack("!Q", esatti(8))
+        mask = esatti(4)
+        dati = bytes(b ^ mask[i % 4] for i, b in enumerate(esatti(n)))
+        return json.loads(dati) if (b1 & 0x0F) == 1 else None
+
+    def invia(conn, obj):
+        dati = json.dumps(obj).encode("utf-8")
+        if len(dati) < 126:
+            conn.sendall(struct.pack("!BB", 0x81, len(dati)) + dati)
+        else:
+            conn.sendall(struct.pack("!BBH", 0x81, 126, len(dati)) + dati)
+
+    def _accetta():
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            req = b""
+            while b"\r\n\r\n" not in req:
+                req += conn.recv(4096)
+            key = [ln.split(":", 1)[1].strip() for ln in req.decode("latin1").split("\r\n")
+                   if ln.lower().startswith("sec-websocket-key:")][0]
+            acc = base64.b64encode(hashlib.sha1((key + pilota_live._WS_GUID).encode()).digest()).decode()
+            conn.sendall(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                         f"Sec-WebSocket-Accept: {acc}\r\n\r\n".encode())
+            threading.Thread(target=copione, args=(conn, lambda c=conn: ricevi(c), lambda o, c=conn: invia(c, o)),
+                             daemon=True).start()
+
+    threading.Thread(target=_accetta, daemon=True).start()
+    return srv.getsockname()[1], srv
+
+
+def _pilota_live_di_prova(tmp, porta, schermo, cattura=None, conteggio=None):
+    def _fabbrica():
+        if conteggio is not None:
+            conteggio.append(1)
+        return pilota_live.WebSocketClient(f"ws://127.0.0.1:{porta}/", timeout=5.0)
+
+    return pilota_live.PilotaLive(
+        Path(tmp), {"conferme": "irreversibili", "velocita_pilota": "razzo"}, 47802, "k", Path(tmp) / "c.json",
+        ws_factory=_fabbrica, strumenti_mod=schermo,
+        cattura_fn=cattura or (lambda: PILImage.new("RGB", (64, 64), (1, 2, 3))), solo_testo=True)
+
+
+def test_live_regge_un_modello_lento():
+    """Prima: con 1 s di silenzio del modello la sessione finiva con 'PilotaLive: timed out'."""
+    def copione(conn, ricevi, invia):
+        assert "setup" in ricevi()
+        invia({"setupComplete": {}})
+        while True:   # fotogrammi e richiesta
+            m = ricevi()
+            if m and "clientContent" in m:
+                break
+        time.sleep(2.5)   # il modello "pensa"
+        invia({"serverContent": {"modelTurn": {"parts": [{"text": "Fatto."}]}, "turnComplete": True}})
+        time.sleep(1)
+
+    porta, srv = _server_ws(copione)
+    esiti, fine = [], threading.Event()
+    with tempfile.TemporaryDirectory() as tmp:
+        pl = _pilota_live_di_prova(tmp, porta, SimpleNamespace())
+        pl.ascoltatori(lambda t: None, lambda a: None, lambda r, e: (esiti.append((r, e)), fine.set()))
+        pl.chiedi("apri il blocco note")
+        assert fine.wait(10)
+        pl.ferma()
+    srv.close()
+    assert esiti == [("Fatto.", None)], esiti
+
+
+def test_live_coordinate_del_flusso_e_fotogramma_dopo_azione():
+    """Prima: il primo clic usava la scala 1.0 (su un 4K finiva 3,75 volte troppo vicino all'angolo), e ogni azione
+    aspettava e codificava uno screenshot che Live buttava via."""
+    ordine = []
+
+    class _Schermo:
+        def __init__(self):
+            self.allineata = None
+            self.clic_fatti = []
+
+        def allinea_riferimento(self, sinistra, alto, scala, larghezza, altezza, schermo=1, scala_y=None):
+            self.allineata = (sinistra, alto, scala, scala_y or scala)
+
+        def clic(self, x, y, guarda=True):
+            self.clic_fatti.append((x, y, guarda))
+            # coordinate vere con la stessa formula di schermo_mcp._vero
+            _s, _a, scala, scala_y = self.allineata
+            ordine.append(("clic", round(x / scala), round(y / scala_y)))
+            return "clic ok"
+
+    def copione(conn, ricevi, invia):
+        assert "setup" in ricevi()
+        invia({"setupComplete": {}})
+        while True:
+            m = ricevi()
+            if m and "clientContent" in m:
+                break
+        invia({"toolCall": {"functionCalls": [{"id": "c1", "name": "clic", "args": {"x": 500, "y": 520}}]}})
+        while True:
+            m = ricevi()
+            if m and "realtimeInput" in m:
+                ordine.append(("fotogramma",))
+            if m and "toolResponse" in m:
+                ordine.append(("risposta",))
+                break
+        invia({"serverContent": {"modelTurn": {"parts": [{"text": "Cliccato."}]}, "turnComplete": True}})
+        time.sleep(1)
+
+    porta, srv = _server_ws(copione)
+    schermo = _Schermo()
+    fine = threading.Event()
+    with tempfile.TemporaryDirectory() as tmp:
+        pl = _pilota_live_di_prova(tmp, porta, schermo, cattura=lambda: PILImage.new("RGB", (3840, 2160)))
+        pl.ascoltatori(lambda t: None, lambda a: None, lambda r, e: fine.set())
+        pl.chiedi("clicca al centro in alto")
+        assert fine.wait(10)
+        pl.ferma()
+    srv.close()
+    # coordinate 0-1000 di Gemini (provato dal vivo): (500,520) su un 4K = (1920,1123)
+    assert schermo.allineata[2] == 1000 / 3840 and schermo.allineata[3] == 1000 / 2160
+    assert schermo.clic_fatti == [(500, 520, False)]          # guarda=False: niente screenshot buttato
+    assert ("clic", 1920, 1123) in ordine
+    i_clic = ordine.index(("clic", 1920, 1123))
+    assert ("fotogramma",) in ordine[i_clic:ordine.index(("risposta",))]   # esito visibile prima della risposta
+
+    # e schermo_mcp vero: dopo allinea_riferimento il punto del fotogramma va nel punto vero dello schermo
+    vecchio = dict(schermo_mcp._ultima)
+    try:
+        schermo_mcp.allinea_riferimento(0, 0, 1024 / 3840, 1024, 576)
+        assert schermo_mcp._vero(512, 300) == (1920, 1125)
+        schermo_mcp.allinea_riferimento(0, 0, 1000 / 3840, 1000, 1000, 1, scala_y=1000 / 2160)
+        assert schermo_mcp._vero(500, 520) == (1920, 1123)
+        assert schermo_mcp._zona_ultima() == {"left": 0, "top": 0, "width": 3840, "height": 2160}
+        # PilotaGemini (REST): dopo uno screenshot da 1024x576 di un 4K, la scala 0-1000 del modello
+        schermo_mcp._ultima.update(sinistra=0, alto=0, scala=1024 / 3840, scala_y=None, larghezza=1024, altezza=576)
+        schermo_mcp.usa_scala_modello()
+        schermo_mcp.usa_scala_modello()   # idempotente finché non arriva un'immagine nuova
+        assert schermo_mcp._vero(500, 520) == (1920, 1123)
+        assert schermo_mcp._vero(161, 843) == (618, 1821)
+    finally:
+        schermo_mcp._ultima.update(vecchio)
+
+
+def test_live_aspetta_la_continuazione_e_riusa_la_connessione():
+    """turnComplete subito dopo un'azione non chiude il compito; il comando dopo riusa la connessione."""
+    def copione(conn, ricevi, invia):
+        assert "setup" in ricevi()
+        invia({"setupComplete": {}})
+        for giro in range(2):
+            while True:
+                m = ricevi()
+                if m and "clientContent" in m:
+                    break
+            if giro == 0:
+                invia({"toolCall": {"functionCalls": [{"id": "a", "name": "tasti", "args": {"combinazione": "ctrl+s"}}]}})
+                while True:
+                    m = ricevi()
+                    if m and "toolResponse" in m:
+                        break
+                invia({"serverContent": {"turnComplete": True}})   # turno chiuso senza dire niente
+                time.sleep(0.5)
+                invia({"serverContent": {"modelTurn": {"parts": [{"text": "Salvato."}]}, "turnComplete": True}})
+            else:
+                invia({"serverContent": {"modelTurn": {"parts": [{"text": "Chiuso."}]}, "turnComplete": True}})
+        time.sleep(2)
+
+    porta, srv = _server_ws(copione)
+    aperture, esiti = [], []
+    fine = threading.Event()
+    schermo = SimpleNamespace(tasti=lambda combinazione, guarda=True: "premuto")
+    with tempfile.TemporaryDirectory() as tmp:
+        pl = _pilota_live_di_prova(tmp, porta, schermo, conteggio=aperture)
+        pl.ascoltatori(lambda t: None, lambda a: None, lambda r, e: (esiti.append((r, e)), fine.set()))
+        pl.chiedi("salva")
+        assert fine.wait(10)
+        fine.clear()
+        pl.chiedi("ora chiudi")
+        assert fine.wait(10)
+        riusata = pl.riusata
+        pl.ferma()
+    srv.close()
+    assert esiti == [("Salvato.", None), ("Chiuso.", None)], esiti
+    assert len(aperture) == 1 and riusata
+
+
+def test_pilota_senza_chiave_gemini_usa_un_modello_claude_vero():
+    """Prima: 'live' (predefinito) senza chiave finiva in 'claude --model live' e il pilota non partiva mai."""
+    for scelto in ("live", "gemini"):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Pilota(Path(tmp), {"modello_pilota": scelto, "privata": True}, 47802, "k", Path(tmp) / "c.json")
+            assert p.motore == "claude"
+            cmd = p.claude._comando("claude.exe")
+            assert cmd[cmd.index("--model") + 1] == "sonnet"
+
+
+def test_schemi_gemini_hanno_items_e_tasti_pericolosi_normalizzati():
+    from jarvis.pilota import STRUMENTI_PILOTA_GEMINI
+
+    def controlla(schema, dove):
+        if isinstance(schema, dict):
+            if schema.get("type") == "ARRAY":
+                assert "items" in schema, f"ARRAY senza items in {dove}"
+            for k, v in schema.items():
+                controlla(v, f"{dove}.{k}")
+        elif isinstance(schema, list):
+            for i, v in enumerate(schema):
+                controlla(v, f"{dove}[{i}]")
+
+    controlla(STRUMENTI_PILOTA_GEMINI, "strumenti")
+    controlla(pilota_live._dichiarazioni_live(), "live")
+    for combo in ("ctrl+alt+delete", "alt+ctrl+del", "delete+shift"):
+        assert guardia.valuta("mcp__schermo__tasti", {"combinazione": combo}), combo
+
+    # gemini-3.8-flash non accetta Live: anche se salvato, si usa un modello live vero
+    assert pilota_live.modello_live({"gemini_live_modello": "gemini-3.8-flash"}) == "gemini-4-live"
+    assert pilota_live.modello_live({"gemini_live_modello": "gemini-3.8-live"}) == "gemini-3.8-live"
+    assert pilota_live.modello_live({}) == "gemini-4-live"
+    assert principale.PREDEFINITE["gemini_live_modello"] == "gemini-4-live"
+
+
+def test_live_si_ferma_se_ripete_la_stessa_azione():
+    """Provato dal vivo: con uno schermo che non cambia gemini-3.8-live cliccava lo stesso punto all'infinito."""
+    def copione(conn, ricevi, invia):
+        assert "setup" in ricevi()
+        invia({"setupComplete": {}})
+        while True:
+            m = ricevi()
+            if m and "clientContent" in m:
+                assert any("inlineData" in p for p in m["clientContent"]["turns"][0]["parts"])   # schermo allegato
+                break
+        try:
+            for i in range(10):
+                invia({"toolCall": {"functionCalls": [{"id": f"c{i}", "name": "clic", "args": {"x": 10, "y": 10}}]}})
+                while True:
+                    m = ricevi()
+                    if m and "toolResponse" in m:
+                        break
+        except OSError:
+            pass
+
+    porta, srv = _server_ws(copione)
+    clic, esiti, fine = [], [], threading.Event()
+    schermo = SimpleNamespace(clic=lambda x, y, guarda=True: clic.append((x, y)) or "ok")
+    with tempfile.TemporaryDirectory() as tmp:
+        pl = _pilota_live_di_prova(tmp, porta, schermo)
+        pl.ascoltatori(lambda t: None, lambda a: None, lambda r, e: (esiti.append((r, e)), fine.set()))
+        pl.chiedi("clicca")
+        assert fine.wait(10)
+        pl.ferma()
+    srv.close()
+    assert len(clic) == pilota_live.MAX_RIPETIZIONI - 1
+    assert esiti[0][0].startswith("[PASSA_ESECUTORE] Ripeto la stessa azione")
 
 
 if __name__ == "__main__":

@@ -36,7 +36,7 @@ QUALITA_RAPIDA = 72
 MAX_PASSI = 25
 SOGLIA_PRESA_MOUSE = 80
 
-_ultima = {"sinistra": 0, "alto": 0, "scala": 1.0, "larghezza": 0, "altezza": 0, "schermo": 1}
+_ultima = {"sinistra": 0, "alto": 0, "scala": 1.0, "scala_y": None, "larghezza": 0, "altezza": 0, "schermo": 1}
 _ultima_pos_jarvis = {"xy": None, "ts": 0.0}
 
 _VELOCITA = {
@@ -151,11 +151,12 @@ def _zona_monitor(numero=1):
 def _zona_ultima():
     if _ultima["larghezza"] > 0 and _ultima["altezza"] > 0:
         s = _ultima["scala"] or 1.0
+        sy = _ultima.get("scala_y") or s
         return {
             "left": int(_ultima["sinistra"]),
             "top": int(_ultima["alto"]),
-            "width": max(8, int(_ultima["larghezza"] / s)),
-            "height": max(8, int(_ultima["altezza"] / s)),
+            "width": max(8, int(round(_ultima["larghezza"] / s))),
+            "height": max(8, int(round(_ultima["altezza"] / sy))),
         }
     return _zona_monitor(_ultima.get("schermo", 1) or 1)
 
@@ -189,7 +190,8 @@ def _cattura_jpeg(zona, lato_max=LATO_MASSIMO, qualita=80, img=None):
     scala = min(1.0 if zona["width"] >= 600 else 2.0, lato_max / max(1, img.width, img.height))
     if scala != 1.0:
         img = img.resize((max(1, int(img.width * scala)), max(1, int(img.height * scala))), PILImage.LANCZOS)
-    _ultima.update(sinistra=zona["left"], alto=zona["top"], scala=scala, larghezza=img.width, altezza=img.height)
+    _ultima.update(sinistra=zona["left"], alto=zona["top"], scala=scala, scala_y=None, larghezza=img.width,
+                   altezza=img.height)
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=qualita)
     return buf.getvalue(), img.width, img.height, scala
@@ -246,7 +248,29 @@ def screenshot(schermo: int = 1, x0: int = -1, y0: int = -1, x1: int = -1, y1: i
 
 def _vero(x, y):
     s = _ultima["scala"] or 1.0
-    return int(_ultima["sinistra"] + x / s), int(_ultima["alto"] + y / s)
+    sy = _ultima.get("scala_y") or s   # diversa da s solo con le coordinate 0-1000 del pilota Live
+    return int(round(_ultima["sinistra"] + x / s)), int(round(_ultima["alto"] + y / sy))
+
+
+def usa_scala_modello(scala_modello=1000):
+    """Le coordinate delle prossime azioni sono nella scala 0-scala_modello dell'ultima immagine (come le dà
+    Gemini, provato il 2026-12-15: pulsante con centro (160,485) su 1024x576 → clic in (161,843)) invece che in
+    pixel dell'immagine. Idempotente finché non arriva un'immagine nuova (_cattura_jpeg rimette scala_y=None)."""
+    if _ultima.get("scala_y") is not None or not _ultima["larghezza"] or not _ultima["altezza"]:
+        return
+    s = _ultima["scala"] or 1.0
+    vera_l, vera_a = _ultima["larghezza"] / s, _ultima["altezza"] / s
+    _ultima.update(scala=scala_modello / vera_l, scala_y=scala_modello / vera_a,
+                   larghezza=scala_modello, altezza=scala_modello)
+
+
+def allinea_riferimento(sinistra, alto, scala, larghezza, altezza, schermo=1, scala_y=None):
+    """Le coordinate delle prossime azioni sono pixel di un'immagine vista altrove (il fotogramma del flusso del
+    pilota Live), non dell'ultimo screenshot di questo modulo. Senza, il primo clic usa la scala 1.0: su un 4K il
+    punto (512,300) di un fotogramma da 1024 px finiva in (512,300) invece che in (1920,1125)."""
+    _ultima.update(sinistra=int(sinistra), alto=int(alto), scala=float(scala) or 1.0,
+                   scala_y=float(scala_y) if scala_y else None,
+                   larghezza=int(larghezza), altezza=int(altezza), schermo=int(schermo))
 
 
 # ---------------------------------------------------------------- mouse

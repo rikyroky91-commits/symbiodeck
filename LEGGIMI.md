@@ -1889,6 +1889,61 @@ tasto STOP HUD, sessione live reale contro `wss://generativelanguage.googleapis.
 `WDA_EXCLUDEFROMCAPTURE` su cattura reale, hook `WH_KEYBOARD_LL` Esc reale, takeover mouse reale e benchmark sui 5
 compiti di prova.
 
+### Correzioni dopo la revisione (2026-12-15, sera, PC di casa)
+La revisione ha trovato difetti che i test non vedevano. I primi tre sono stati riprodotti a mano prima di correggerli:
+- **Pilota che non partiva senza chiave Gemini** (`pilota.py`): con `modello_pilota="live"` (predefinito) e senza
+  chiave si passava `--model live` a Claude Code, che lo rifiuta. Ora "live" e "gemini" ripiegano su `sonnet`.
+- **Live chiuso dopo 1 s di silenzio** (`pilota_live.py`): il timeout del socket in `ricevi_json` faceva finire la
+  sessione con «timed out» appena il modello pensava più di un secondo. Ora l'attesa la fa `select`, il frame si
+  legge solo quando è intero (`IN_ATTESA` = niente ancora, connessione buona), e il motivo di chiusura del server
+  finisce nel messaggio d'errore.
+- **Primo clic nel posto sbagliato**: il modello vede fotogrammi da 1024 px, ma `schermo_mcp` usava la scala
+  dell'ultimo screenshot (1.0 all'inizio: su 4K il punto (512,300) restava (512,300) invece di (1920,1125)). Ora
+  `StreamSchermo` ricorda la geometria di ogni fotogramma e prima di ogni azione `allinea_riferimento` la applica.
+- **Azioni senza attese inutili**: in Live le azioni partono con `guarda=False` (prima aspettavano fino a 350 ms e
+  codificavano uno screenshot che il modello non riceveva); dopo ogni azione parte subito un fotogramma assestato,
+  prima della risposta dello strumento. Tolto `screenshot` dagli strumenti Live (lo schermo è nel flusso).
+- **Strumenti bloccanti**: tolto `NON_BLOCKING` (un'azione dipende dall'esito della precedente). Un `turnComplete`
+  subito dopo un'azione non chiude più il compito: si aspetta la continuazione fino a 8 s. L'esito finale è il testo
+  dopo l'ultima azione; limiti: 60 s di silenzio del server, 120 azioni.
+- **Connessione riusata**: dopo un compito riuscito la WebSocket resta aperta 60 s, il comando dopo non rifà handshake
+  e setup (e ricorda il contesto: "ora chiudilo"). Setup con `contextWindowCompression` (col video la sessione
+  durerebbe pochi minuti); `setupComplete` atteso prima di mandare richiesta e fotogrammi; audio e video nei campi
+  `realtimeInput.audio` / `realtimeInput.video`; mascheratura dei frame su interi (veloce per 150 KB).
+- **Modello Live predefinito sbagliato**: `gemini-3.8-flash` non supporta `bidiGenerateContent`. Dall'elenco dei
+  modelli dell'API (2026-12-15) quelli Live sono `gemini-3.8-live`, `gemini-4-live`, `gemini-3.1-flash-live-preview`,
+  `gemini-2.5-flash-native-audio-*`: predefinito ora `gemini-4-live` (il più preciso nelle prove dal vivo), e un
+  valore salvato non-live viene ignorato.
+- **Schemi Gemini**: `passi.azioni` e `annota.forme` erano `ARRAY` senza `items` (l'API rifiuta la richiesta
+  intera); ora hanno lo schema degli elementi. Guardia: `ctrl+alt+delete` scritto in altro ordine non sfugge più.
+
+- **Prove dal vivo con Gemini Live (chiave dell'utente, credito ricaricato)** hanno trovato altre tre cose, corrette:
+  1. i modelli `-live` accettano solo `AUDIO` («response modalities (TEXT) is not supported»): il pilota chiede
+     l'audio e prende l'esito dalla trascrizione (`outputAudioTranscription` → `serverContent.outputTranscription`);
+  2. **le posizioni arrivano nella scala 0-1000 di Gemini**, non in pixel, anche col prompt che chiede pixel
+     (pulsante con centro (160,485) su 1024x576 → (156,842) con entrambi i modelli Live, (161,843) con
+     `gemini-3.8-flash` REST). `schermo_mcp` ha ora scale separate per x e y (`scala_y`), `allinea_riferimento` e
+     `usa_scala_modello`; Live e `PilotaGemini` le usano, il prompt parla di scala 0-1000. `PilotaClaude` resta in pixel;
+  3. un fotogramma mandato nel flusso subito prima della richiesta il modello non lo vede ancora (primo clic sempre
+     in (500,500), il centro): lo schermo ora è allegato alla richiesta stessa. Anche `PilotaGemini` parte con lo
+     screenshot allegato (risparmia un turno, ~3,5 s).
+  Freno nuovo: la stessa azione con gli stessi valori 4 volte di fila (esclusi scorri/tasti) passa all'esecutore —
+  `gemini-3.8-live`, con uno schermo che non cambiava, cliccava lo stesso punto all'infinito.
+
+**Provato**: 7 test nuovi in `tests/test_jarvis_skydive.py` con un server WebSocket vero in locale (modello che
+risponde dopo 2,5 s, coordinate 0-1000 su 4K → (1920,1123), fotogramma prima della risposta, continuazione dopo un
+turno vuoto, riuso della connessione, freno sulle ripetizioni con schermo allegato, `--model sonnet` senza chiave,
+`items` in ogni ARRAY, modello live). **Dal vivo** con `PilotaLive` vero, Gemini Live vero e uno schermo finto 4K
+(clic simulati, il mouse non si muove, lo schermo vero non è mai stato mandato a Google): setup in 0,4 s;
+`gemini-4-live` «Clicca il pulsante blu» → clic in (599,1819) col centro vero in (600,1820) dopo 1,2 s, poi «Ora
+clicca quello rosso» → (3049,400) col centro in (3050,400) dopo 0,75 s sulla connessione riusata; esito completo
+(trascrizione, fine turno) in 3,7-4,2 s. REST `gemini-3.8-flash` con gli schemi corretti: accettato, 3,6 s per turno.
+`tests/tutti.py`: 59/60; fallisce solo `test_jarvis_quota` dopo le 22 circa (l'azzeramento cade dopo mezzanotte e il
+messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
+**Non ancora provato dal vivo**: un compito su app vere del PC con mouse vero e sovrimpressione accesa.
+**Ancora da fare**: microfono diretto a Live (oggi la voce passa da STT → modello voce → `pilota`), hook di
+mouse/tastiera della sovrimpressione solo durante il lavoro, misure sui 5 compiti di prova.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

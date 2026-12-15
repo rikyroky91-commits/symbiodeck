@@ -23,6 +23,7 @@ from .esecutore import QUI, Esecutore
 from .trame import descrivi_azione
 
 _IMMAGINE_RIMOSSA = {"type": "text", "text": "[immagine schermo rimossa per privacy]"}
+MODELLI_CLAUDE = ("sonnet", "haiku", "opus")
 
 
 def _sostituisci_immagini(nodo):
@@ -146,8 +147,10 @@ class PilotaClaude(Esecutore):
         return f
 
     def _comando(self, exe):
+        # "live" e "gemini" sono motori Gemini: qui si arriva quando manca la chiave (o in modalità privata),
+        # e Claude Code non li conosce ("--model live" → errore e il pilota non parte mai)
         modello = self.imp.get("modello_pilota") or "sonnet"
-        if modello == "gemini":
+        if modello not in MODELLI_CLAUDE:
             modello = "sonnet"
         return [
             exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -179,6 +182,25 @@ def _decl_schermo():
             out["parameters"] = {"type": "OBJECT", "properties": props, "required": list(req)}
         return out
 
+    # L'API Gemini rifiuta un ARRAY senza "items" (e con lui tutta la richiesta): ogni lista ha il suo schema
+    num, txt, intero, vero = {"type": "NUMBER"}, {"type": "STRING"}, {"type": "INTEGER"}, {"type": "BOOLEAN"}
+    passo = {"type": "OBJECT", "properties": {
+        "azione": {"type": "STRING", "description": "clic, doppio_clic, trascina, scorri, scrivi, tasti, attendi, "
+                                                    "porta_davanti o usa_controllo"},
+        "x": intero, "y": intero, "x0": intero, "y0": intero, "x1": intero, "y1": intero,
+        "pulsante": txt, "doppio": vero, "scatti": intero, "testo": txt, "combinazione": txt, "ms": intero,
+        "titolo": txt, "numero": intero, "tipo_azione": txt,
+    }, "required": ["azione"]}
+    forma = {"type": "OBJECT", "properties": {
+        "tipo": {"type": "STRING", "description": "cerchio, riquadro, freccia, evidenzia, testo, passo, tracciato, "
+                                                  "lista o fumetto"},
+        "x": num, "y": num, "x0": num, "y0": num, "x1": num, "y1": num, "raggio": intero,
+        "testo": txt, "etichetta": txt, "numero": txt, "colore": txt, "titolo": txt, "spessore": intero,
+        "dimensione": intero,
+        "punti": {"type": "ARRAY", "items": {"type": "ARRAY", "items": num}},
+        "voci": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"testo": txt, "fatto": vero}}},
+    }, "required": ["tipo"]}
+
     return [{
         "functionDeclarations": [
             d("schermi", "Elenca i monitor collegati."),
@@ -199,7 +221,7 @@ def _decl_schermo():
             d("tasti", "Preme una combinazione di tasti (es. ctrl+s, enter).",
               {"combinazione": {"type": "STRING"}, "guarda": {"type": "BOOLEAN"}}, ("combinazione",)),
             d("passi", "Esegue più azioni GUI in una sola chiamata.",
-              {"azioni": {"type": "ARRAY"}, "guarda": {"type": "BOOLEAN"}}, ("azioni",)),
+              {"azioni": {"type": "ARRAY", "items": passo}, "guarda": {"type": "BOOLEAN"}}, ("azioni",)),
             d("finestre", "Elenca le finestre aperte."),
             d("porta_davanti", "Porta davanti la finestra il cui titolo contiene `titolo`.",
               {"titolo": {"type": "STRING"}}, ("titolo",)),
@@ -209,7 +231,8 @@ def _decl_schermo():
               {"numero": {"type": "INTEGER"}, "azione": {"type": "STRING"}, "testo": {"type": "STRING"},
                "guarda": {"type": "BOOLEAN"}}, ("numero",)),
             d("annota", "Disegna forme temporanee in sovrimpressione senza cliccare.",
-              {"forme": {"type": "ARRAY"}, "secondi": {"type": "NUMBER"}, "pulisci": {"type": "BOOLEAN"}}, ("forme",)),
+              {"forme": {"type": "ARRAY", "items": forma}, "secondi": {"type": "NUMBER"},
+               "pulisci": {"type": "BOOLEAN"}}, ("forme",)),
             d("aggiorna_lista", "Spunta o deseleziona una voce (indice 0-based) di una checklist `lista`.",
               {"titolo": {"type": "STRING"}, "indice": {"type": "INTEGER"}, "fatto": {"type": "BOOLEAN"}}, ("indice",)),
             d("pulisci_annotazioni", "Rimuove le annotazioni dalla sovrimpressione."),
@@ -323,6 +346,10 @@ class PilotaGemini:
         if not ok:
             return {"errore": motivo}, None
         self._applica_env_schermo()
+        scala = getattr(mod, "usa_scala_modello", None)
+        zoom = nome == "screenshot" and all(int((args or {}).get(k, -1)) >= 0 for k in ("x0", "y0", "x1", "y1"))
+        if scala is not None and (nome != "screenshot" or zoom):
+            scala()   # Gemini dà le posizioni nella scala 0-1000 dell'ultima immagine, non in pixel
         ris = fn(**(args or {}))
         if isinstance(ris, list):
             testi = []
@@ -334,6 +361,22 @@ class PilotaGemini:
                     testi.append(str(item))
             return {"risultato": " ".join(testi) or "Fatto."}, jpeg_b64
         return {"risultato": str(ris)}, None
+
+    def _schermo_iniziale(self):
+        """Screenshot allegato alla richiesta: il modello agisce al primo turno invece di sprecarne uno (~3,5 s)
+        per chiedere lo schermo, e la scala delle coordinate è già nota."""
+        fn = getattr(self._modulo_schermo(), "screenshot", None)
+        if fn is None:
+            return []
+        try:
+            self._applica_env_schermo()
+            ris = fn()
+        except Exception:
+            return []
+        for item in ris if isinstance(ris, list) else []:
+            if hasattr(item, "data") and getattr(item, "format", "") == "jpeg":
+                return [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(item.data).decode("ascii")}}]
+        return []
 
     def _esegui_loop(self, testo_iniziale: str):
         t0 = time.monotonic()
@@ -350,8 +393,11 @@ class PilotaGemini:
             sistema = (QUI / "pilota.md").read_text(encoding="utf-8")
         except OSError:
             sistema = "Sei il pilota GUI di Jarvis. Rispondi in italiano in breve."
+        sistema += ("\n\n## Coordinate\nDai le posizioni (clic, trascina, scorri, passi, annota, zona di screenshot) "
+                    "nella scala 0-1000 dell'ultima immagine: x=0 bordo sinistro, x=1000 destro, y=0 in alto, "
+                    "y=1000 in basso. Con la richiesta ricevi già lo schermo com'è adesso.")
 
-        storia = [{"role": "user", "parts": [{"text": testo_iniziale}]}]
+        storia = [{"role": "user", "parts": [{"text": testo_iniziale}] + self._schermo_iniziale()}]
         try:
             for _ in range(self.MAX_TURNI):
                 if self._ferma_ev.is_set():
@@ -460,7 +506,8 @@ class Pilota:
         self.log = log
         self.claude = PilotaClaude(dati / "claude", impostazioni, porta, chiave_interna, file_config)
         self.gemini = PilotaGemini(dati / "gemini", impostazioni, porta, chiave_interna, file_config)
-        self.live = PilotaLive(dati / "live", impostazioni, porta, chiave_interna, file_config, solo_testo=True)
+        # i modelli Live accettano solo AUDIO: l'esito arriva dalla trascrizione (outputAudioTranscription)
+        self.live = PilotaLive(dati / "live", impostazioni, porta, chiave_interna, file_config, solo_testo=False)
         self._su_testo = self._su_azione = self._su_fine = lambda *a: None
         self._t0 = 0.0
         self._azioni = 0
