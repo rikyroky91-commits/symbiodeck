@@ -976,6 +976,25 @@ def test_live_si_ferma_se_ripete_la_stessa_azione():
     assert esiti[0][0].startswith("[PASSA_ESECUTORE] Ripeto la stessa azione")
 
 
+def test_sovrimpressione_presenza_mostra_la_sfera_senza_lavoro():
+    """Il widget di Jarvis compare quando ascolta, pensa o parla, senza alone/STOP/ganci (attivo resta False)."""
+    from jarvis.sovrimpressione import StatoSovrimpressione
+    st = StatoSovrimpressione()
+    assert not st.visibile and not st.sfera
+    st.applica({"tipo": "presenza", "attivita": "ascolto"})
+    assert st.visibile and st.sfera and not st.attivo
+    assert st.stile_corrente()["etichetta"] == "IN ASCOLTO"
+    st.applica({"tipo": "presenza", "attivita": "pensa"})
+    assert st.stile_corrente()["animazione"] == "orbita_pensa"
+    st.applica({"tipo": "stato", "attivo": True, "testo": "Apro il Blocco note", "attivita": "clicca"})
+    assert st.stile_corrente()["animazione"] == "mirino_clicca", "durante il lavoro vince lo stile del lavoro"
+    st.applica({"tipo": "stato", "attivo": False})
+    assert st.sfera and st.stile_corrente()["animazione"] == "orbita_pensa"
+    st.applica({"tipo": "presenza", "attivita": ""})
+    assert not st.visibile and not st.sfera
+    st.applica({"tipo": "presenza", "attivita": "inventata"})
+    assert not st.visibile
+
 if __name__ == "__main__":
     for nome, f in list(globals().items()):
         if nome.startswith("test_") and callable(f):

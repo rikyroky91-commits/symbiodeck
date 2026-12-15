@@ -1948,6 +1948,10 @@ messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
   `argtypes` → OverflowError): non aveva mai disegnato niente. Dichiarati i tipi degli handle; provata in locale con
   sfera, cursore e tutte e 9 le forme: il processo resta vivo. (Non si può verificare da screenshot: è esclusa dalla
   cattura.) Le misure del ritardo con `SendInput` non sono risultate affidabili e non vengono riportate.
+- **Widget di Jarvis sempre presente (2026-12-16)**: la sfera in alto al centro compariva solo durante i compiti
+  sullo schermo. Ora segue ogni stato di Jarvis (messaggio `presenza`): ascolto, penso, parlo, conferma, seguito, con
+  il colore e l'animazione di ognuno; a riposo sparisce. Alone, STOP e ganci su mouse/tastiera restano solo mentre
+  lavora. Provato il processo vero con tutti gli stati (resta vivo); test `test_sovrimpressione_presenza_...`.
 **Non ancora provato dal vivo**: un compito su app vere del PC con mouse vero e sovrimpressione accesa.
 **Ancora da fare**: microfono diretto a Live (oggi la voce passa da STT → modello voce → `pilota`), hook di
 mouse/tastiera della sovrimpressione solo durante il lavoro, misure sui 5 compiti di prova.

@@ -163,16 +163,26 @@ class StatoSovrimpressione:
         self.annotazioni = []
         self.avviso = None
         self.chiudi_richiesto = False
+        # Presenza: la sfera di Jarvis in alto al centro anche fuori dai compiti sullo schermo (ascolta, pensa, parla,
+        # chiede conferma). Senza alone, senza STOP e senza ganci su mouse e tastiera: quelli solo con attivo=True.
+        self.presenza = None
 
     @property
     def visibile(self) -> bool:
         if self.nascosto_gioco:
             return False
-        return bool(self.attivo or self.annotazioni or self.cursore or self.avviso)
+        return bool(self.attivo or self.presenza or self.annotazioni or self.cursore or self.avviso)
+
+    @property
+    def sfera(self) -> bool:
+        """True se va disegnata la sfera con la pillola (lavoro, presenza o avviso)."""
+        return bool(self.attivo or self.presenza or self.avviso)
 
     def stile_corrente(self) -> dict:
         if self.avviso:
             return stile_attivita("fermato")
+        if not self.attivo and self.presenza:
+            return stile_attivita(self.presenza)
         chiave = self.attivita if self.attivita and self.attivita != "riposo" else (
             self.stato_jarvis if self.stato_jarvis and self.stato_jarvis != "riposo" else self.modalita
         )
@@ -222,6 +232,9 @@ class StatoSovrimpressione:
                 self.cursore_prec = None
                 self.stato_jarvis = "riposo"
                 self.attivita = "riposo"
+        elif tipo == "presenza":
+            a = str(msg.get("attivita", "")).strip().lower()
+            self.presenza = a if a in STILI_ATTIVITA and a != "riposo" else None
         elif tipo == "cursore":
             self.attivita = "clicca"
             nx, ny = int(msg.get("x", 0)), int(msg.get("y", 0))
@@ -392,6 +405,10 @@ class GestoreSovrimpressione:
         if attivita:
             payload["attivita"] = attivita
         self.invia(payload)
+
+    def imposta_presenza(self, attivita: str = ""):
+        """Sfera visibile con lo stile di `attivita` (ascolto, pensa, parlo, conferma…); vuoto = nascosta."""
+        self.invia({"tipo": "presenza", "attivita": str(attivita or "")})
 
     def imposta_gioco(self, in_gioco: bool):
         self.invia({"tipo": "gioco", "attivo": bool(in_gioco)})
@@ -696,7 +713,7 @@ def _esegui_processo_windows():
             gdiplus.GdipDeletePen(p_ang)
 
         # 2. Sfera olografica Jarvis in alto al centro (animazione distinta per attività) + pillola HUD con STOP
-        if stato.attivo or stato.avviso:
+        if stato.sfera:
             stile = stato.stile_corrente()
             anim = stile["animazione"]
             sx = prim_ox + pw_prim // 2
@@ -774,7 +791,8 @@ def _esegui_processo_windows():
                                       ctypes.c_float(pw), ctypes.c_float(ph))
             gdiplus.GdipDeletePen(pb)
 
-            base_txt = stato.avviso["testo"] if stato.avviso else (stato.didascalia or stile["etichetta"])
+            base_txt = stato.avviso["testo"] if stato.avviso else (
+                (stato.didascalia or stile["etichetta"]) if stato.attivo else stile["etichetta"])
             hud_txt = f"{base_txt} ▍" if (anim == "battito_scrive" and int(ora * 3) % 2 == 0) else base_txt
             _testo(hud_txt, px + 14, py + 9, pw - 58, 22, 0xFFE6F7FF, font)
 

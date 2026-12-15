@@ -458,9 +458,11 @@ class Jarvis:
             if musica is not None:
                 musica.attivo(stato not in ("riposo", "spento"))
             if hasattr(self, "overlay") and self.imp.get("sovrimpressione", True):
+                mappa_att = {"penso": "pensa", "lavoro": "pensa", "ascolto": "ascolto",
+                             "seguito": "seguito", "parlo": "parlo", "conferma": "conferma"}
+                # il widget di Jarvis (sfera in alto al centro) segue sempre lo stato: ascolto, penso, parlo...
+                self.overlay.imposta_presenza(mappa_att.get(stato, ""))
                 if getattr(getattr(self, "claude", None), "lavora_in_sottofondo", lambda: False)():
-                    mappa_att = {"penso": "pensa", "lavoro": "pensa", "ascolto": "ascolto",
-                                 "seguito": "ascolto", "parlo": "parlo", "conferma": "conferma"}
                     self.overlay.imposta_attivo(True, self.ultima_azione, stato_jarvis=stato,
                                                 attivita=mappa_att.get(stato, ""))
 
