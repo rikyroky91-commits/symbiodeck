@@ -36,6 +36,7 @@ from .permessi import Permessi
 from .promemoria import Promemoria, capisci as capisci_promemoria
 from .quota import QuotaClaude
 from .sicurezza import oscura
+from .sovrimpressione import GestoreSovrimpressione
 from .trame import Frasi, Interruzione, risposta_conferma
 from .voce_claude import ALLUCINAZIONI, MODELLI_STT, MODELLI_STT_CPU, VOCI, Sintesi, Trascrittore
 
@@ -61,6 +62,14 @@ PREDEFINITE = {
     "effort_voce": "low",          # low | medium | high | xhigh | max
     "modello_compiti": "opus",     # l'esecutore dei compiti veri (sotto-agente): come Claude Code nell'app
     "effort_compiti": "medium",
+    "pilota_attivo": True,         # pilota rapido dedicato alla sola interfaccia grafica (stile Skydive)
+    "modello_pilota": "live",      # live | sonnet | haiku | gemini
+    "gemini_live_modello": "gemini-3.8-flash",
+    "effort_pilota": "low",        # low | medium | high
+    "velocita_pilota": "normale",  # prudente | normale | razzo
+    "sovrimpressione": True,       # finestra trasparente click-through esclusa dagli screenshot
+    "presa_controllo_mouse": True, # se l'utente sposta il mouse, Jarvis si ferma subito
+    "salva_schermo": False,        # False: rimuove gli screenshot base64 dalle sessioni dell'esecutore
     "modelli_scelti": "",          # data dell'ultima scelta di modelli applicata a un jarvis.json già esistente
     "chrome": True,                # Claude in Chrome (--chrome): navigare e usare siti nel Chrome dell'utente
     "microfono": "tablet",         # tablet | pc
@@ -144,6 +153,8 @@ PREDEFINITE = {
 SCELTE = {
     "modello_voce": ["opus", "sonnet", "haiku", "gemini"], "modello_compiti": ["opus", "sonnet", "haiku"],
     "effort_voce": ["low", "medium", "high", "xhigh", "max"], "effort_compiti": ["low", "medium", "high", "xhigh", "max"],
+    "modello_pilota": ["live", "sonnet", "haiku", "gemini"], "effort_pilota": ["low", "medium", "high"],
+    "velocita_pilota": ["prudente", "normale", "razzo"],
     "microfono": ["tablet", "pc"], "casse": ["tablet", "pc"], "conferme": ["irreversibili", "sempre", "mai"],
     "stt": MODELLI_STT, "stt_cpu": MODELLI_STT_CPU, "voce": VOCI, "emergenza": ["auto", "sempre", "mai"],
     "modello_emergenza": ["27b", "27b-mtp"], "conferma_alta": ["tocco", "voce"],
@@ -180,6 +191,9 @@ _RAPPORTO = re.compile(r"^(?:dammi |fammi )?(?:un |il )?(?:rapporto(?: di stato|
                        r"|stato dei sistemi|diagnostica(?: rapida)?)(?: per favore| grazie)?$")
 _PRIVATA_NO = re.compile(r"^(?:(?:esci|disattiva|spegni|togli|chiudi)\b.*\bmodalit[aà] (?:privata|locale)"
                          r"|torna (?:a|con) claude|modalit[aà] normale)$")
+_VELOCITA_RAZZO = re.compile(r"^(?:pilota (?:pi[uù] )?veloce|modalit[aà] razzo|vai (?:pi[uù] )?veloce)$", re.I)
+_VELOCITA_PRUDENTE = re.compile(r"^(?:pilota prudente|vai (?:pi[uù] )?piano|rallenta(?: il pilota)?)$", re.I)
+_VELOCITA_NORMALE = re.compile(r"^(?:velocit[aà] normale|pilota normale)$", re.I)
 _SESSIONE_GIOCO = re.compile(
     r"^(?:com['’]?[eè]\s+andat[ao]\s+(?:la\s+sessione(?:\s+di\s+gioco)?|il\s+gioco)"
     r"|(?:dimmi|mostra|dammi)\s+(?:il\s+)?(?:riepilogo\s+(?:della\s+)?sessione(?:\s+di\s+gioco)?|l['’]?ultima\s+sessione\s+di\s+gioco)"
@@ -392,6 +406,7 @@ class Jarvis:
         self.tts_riserva = SintesiMaschile(log)
         self.claude = None
         self.blocco_cervello = threading.Lock()
+        self.overlay = GestoreSovrimpressione(PORTA, self.chiave_interna, log=log)
         self.cambia_cervello(locale=False)
         self.frasi = Frasi()
         self.da_dire = queue.Queue()
@@ -442,6 +457,12 @@ class Jarvis:
             musica = getattr(self, "musica_echo", None)
             if musica is not None:
                 musica.attivo(stato not in ("riposo", "spento"))
+            if hasattr(self, "overlay") and self.imp.get("sovrimpressione", True):
+                if getattr(getattr(self, "claude", None), "lavora_in_sottofondo", lambda: False)():
+                    mappa_att = {"penso": "pensa", "lavoro": "pensa", "ascolto": "ascolto",
+                                 "seguito": "ascolto", "parlo": "parlo", "conferma": "conferma"}
+                    self.overlay.imposta_attivo(True, self.ultima_azione, stato_jarvis=stato,
+                                                attivita=mappa_att.get(stato, ""))
 
     def istantanea(self):
         return {"stato": self.stato, "impostazioni": self.impostazioni_pubbliche(),
@@ -454,6 +475,11 @@ class Jarvis:
                 "privata": bool(self.imp.get("privata")), "promemoria": self.promemoria.elenco(),
                 "visore": self.visori > 0,
                 "gioco": self.in_gioco,
+                "pilota": {
+                    "attivo": bool(self.imp.get("pilota_attivo", True)),
+                    "velocita": self.imp.get("velocita_pilota", "normale"),
+                    "occupato": bool(getattr(getattr(self.claude, "pilota", None), "occupato", False)),
+                },
                 "allarme": getattr(self, "allarme", None) or {"attiva": False, "armata": False},
                 "ultron": {"attiva": bool(getattr(self, "ultron_attiva", False))},
                 "schede": self._schede().recenti(),
@@ -519,6 +545,7 @@ class Jarvis:
         self._dispositivi_pc()
         self._aec()
         self._aggiorna_microfono()
+        self._sincronizza_overlay()
         if hasattr(self, "stanza"):
             self.stanza.soglia_fronte = self.imp["ultron_fronte"]
             self.telefoni.imposta(self.imp["ultron_telefoni"])
@@ -1580,6 +1607,18 @@ class Jarvis:
             else:
                 self.di("Sono già in modalità privata.")
             return True
+        if _VELOCITA_RAZZO.match(t):
+            self.cambia({"velocita_pilota": "razzo"})
+            self.di("Pilota in modalità razzo.")
+            return True
+        if _VELOCITA_PRUDENTE.match(t):
+            self.cambia({"velocita_pilota": "prudente"})
+            self.di("Pilota in modalità prudente.")
+            return True
+        if _VELOCITA_NORMALE.match(t):
+            self.cambia({"velocita_pilota": "normale"})
+            self.di("Velocità del pilota normale.")
+            return True
         sc = sequenze.cerca_vocale(testo, scorciatoie_pannello())
         if sc:
             return self.esegui_scorciatoia_vocale(sc)
@@ -2030,6 +2069,8 @@ class Jarvis:
         self.in_gioco = gioco
         log("modalità gioco:", "sì" if gioco else "no")
         self.evento(gioco=gioco)
+        if hasattr(self, "overlay"):
+            self.overlay.imposta_gioco(gioco)
         if gioco and self.emergenza.attiva and self.emergenza.server_nostro:
             # il modello locale occupa quasi tutta la scheda video: si spegne, la partita viene prima
             self.emergenza.valuta()
@@ -2105,9 +2146,29 @@ class Jarvis:
             if not locale:
                 nuovo.su_errore = self.emergenza.errore_claude
                 nuovo.di_esito = self._di_esito
+                nuovo.su_stato_schermo = self._stato_schermo
+                if hasattr(self, "overlay") and hasattr(nuovo, "imposta_overlay"):
+                    nuovo.imposta_overlay(self.overlay.env())
             self.claude = nuovo
         self.evento(cervello="muse" if locale == "muse" else "locale" if locale else "claude")
         self._preavvia()
+
+    def _sincronizza_overlay(self):
+        if not hasattr(self, "overlay"):
+            return
+        if self.imp.get("sovrimpressione", True):
+            self.overlay.avvia()
+            self.overlay.imposta_gioco(self.in_gioco)
+            if self.claude is not None and hasattr(self.claude, "imposta_overlay"):
+                self.claude.imposta_overlay(self.overlay.env())
+        else:
+            self.overlay.ferma()
+            if self.claude is not None and hasattr(self.claude, "imposta_overlay"):
+                self.claude.imposta_overlay({})
+
+    def _stato_schermo(self, attivo: bool, didascalia: str = "", modalita: str = "pilota"):
+        if hasattr(self, "overlay") and self.imp.get("sovrimpressione", True):
+            self.overlay.imposta_attivo(attivo, didascalia, modalita)
 
     def _contesto_richiesta(self):
         """Note brevi aggiunte a ogni richiesta: il visore e le lezioni imparate da quando la voce è partita (quelle

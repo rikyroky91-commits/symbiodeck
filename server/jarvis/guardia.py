@@ -60,6 +60,8 @@ _COMANDI = [(re.compile(p, re.I), d) for p, d in _COMANDI]
 
 _MCP_PERICOLOSI = re.compile(r"(send|post|publish|reply|delete|remove|trash|create_event|update_event|purchase|buy|pay|"
                              r"transfer|share|invite|archive|merge|push|upload)", re.I)
+_MCP_LETTURA_SCHERMO = {"schermi", "screenshot", "finestre", "controlli", "annota", "aggiorna_lista", "pulisci_annotazioni"}
+_TASTI_PERICOLOSI = {"alt+f4", "shift+delete", "shift+canc", "ctrl+alt+del", "ctrl+alt+delete", "win+r", "win+x"}
 _SOLO_LETTURA = {"Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite", "Task", "Agent", "ToolSearch",
                  "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "ListMcpResources", "ReadMcpResource"}
 _CARTELLE_SISTEMA = re.compile(r"^[a-z]:\\(windows|program files( \(x86\))?|programdata)\\", re.I)
@@ -102,6 +104,45 @@ def _protetto(normale):
     return False
 
 
+def _normalizza_tasti(combo):
+    parti = [p.strip().lower() for p in str(combo or "").split("+") if p.strip()]
+    mod = sorted(p for p in parti if p in {"ctrl", "alt", "shift", "win"})
+    altri = [p for p in parti if p not in {"ctrl", "alt", "shift", "win"}]
+    return "+".join(mod + altri)
+
+
+def _valuta_schermo_azione(azione, i, livello):
+    if azione in _MCP_LETTURA_SCHERMO:
+        return None
+    if azione == "tasti":
+        combo = str(i.get("combinazione", ""))
+        if _normalizza_tasti(combo) in _TASTI_PERICOLOSI:
+            return f"premere la combinazione {combo}"
+        return "usare schermo: tasti" if livello == "sempre" else None
+    if azione == "scrivi":
+        testo = str(i.get("testo", ""))
+        for regola, descrizione in _COMANDI:
+            if regola.search(testo):
+                return f"scrivere un comando potenzialmente pericoloso sullo schermo ({descrizione}): {_breve(testo, 60)}"
+        return f"scrivere sullo schermo: {_breve(testo, 40)}" if livello == "sempre" else None
+    if azione == "passi":
+        azioni = i.get("azioni")
+        if not isinstance(azioni, list) or not azioni or len(azioni) > 25:
+            return "eseguire una sequenza non valida o troppo lunga sullo schermo"
+        motivi = []
+        for idx, passo in enumerate(azioni, 1):
+            if not isinstance(passo, dict):
+                return f"eseguire {len(azioni)} passi sullo schermo (passo {idx} non valido)"
+            tipo = str(passo.get("azione") or passo.get("tipo") or "").strip().lower()
+            motivo = _valuta_schermo_azione(tipo, passo, livello)
+            if motivo:
+                motivi.append(f"passo {idx}: {motivo}")
+        if motivi:
+            return f"eseguire {len(azioni)} passi sullo schermo ({'; '.join(motivi[:3])})"
+        return f"eseguire {len(azioni)} passi sullo schermo" if livello == "sempre" else None
+    return f"usare schermo: {azione.replace('_', ' ')}" if livello == "sempre" else None
+
+
 def valuta(nome, ingresso, livello="irreversibili", cwd=""):
     """Restituisce la descrizione dell'azione da confermare, oppure None se può procedere da sola."""
     if livello == "mai":
@@ -122,11 +163,14 @@ def valuta(nome, ingresso, livello="irreversibili", cwd=""):
             return f"sovrascrivere il file {os.path.basename(normale)}"
         return f"scrivere il file {os.path.basename(normale)}" if livello == "sempre" else None
     if nome.startswith("mcp__"):
-        azione = nome.split("__")[-1]
+        parti = nome.split("__")
+        azione = parti[-1]
+        if len(parti) >= 3 and parti[1] == "schermo":
+            return _valuta_schermo_azione(azione, i, livello)
         if _MCP_PERICOLOSI.search(azione):
-            return f"usare {nome.split('__')[1]}: {azione.replace('_', ' ')}"
+            return f"usare {parti[1]}: {azione.replace('_', ' ')}"
         return None if livello != "sempre" or re.match(r"(get|list|read|search|find|query)", azione, re.I) \
-            else f"usare {nome.split('__')[1]}: {azione.replace('_', ' ')}"
+            else f"usare {parti[1]}: {azione.replace('_', ' ')}"
     if nome in _SOLO_LETTURA:
         return None
     return f"usare lo strumento {nome}" if livello == "sempre" else None
@@ -188,6 +232,22 @@ def chiedi_a_jarvis(descrizione, attesa=110, impronta_azione="", sempre_ok=False
             return bool(json.loads(r.read()).get("ok"))
     except (OSError, ValueError):
         return False
+
+
+def controlla_azione_diretta(nome, ingresso, livello="irreversibili", chiedi_fn=None, cwd=""):
+    """Controllo in-process fail-closed (usato dal Pilota Gemini): restituisce (ok, motivo)."""
+    descrizione = valuta(nome, ingresso or {}, livello=livello, cwd=cwd)
+    if not descrizione:
+        return True, ""
+    if chiedi_fn is None:
+        return False, f"Conferma richiesta ma non disponibile: {descrizione}"
+    ok = bool(chiedi_fn(
+        descrizione,
+        impronta_azione=impronta(nome, ingresso or {}, descrizione, cwd),
+        sempre_ok=sempre_permesso(descrizione),
+        alto=alto_rischio(descrizione),
+    ))
+    return (True, "") if ok else (False, f"Azione rifiutata dall'utente: {descrizione}")
 
 
 def _livello():

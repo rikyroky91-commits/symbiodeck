@@ -2,6 +2,8 @@
 
 # 🧬 SymbioDeck: Jarvis, un assistente AI multimodale che vede, sente e comanda il PC con la voce
 
+> 📖 **Nuovo qui o vuoi installarlo su un altro PC?** Leggi la **[Guida facile a prova di errore](docs/GUIDA-FACILE.md)** (3 minuti, funziona con Gemini Live, Claude oppure 100% locale offline).
+
 *L'obiettivo: un assistente che percepisce la stanza come una persona, capisce cosa ha davanti, riconosce i problemi
 ed esegue sul PC anche i lavori più difficili **soltanto con la voce**. Il PC Windows è il cervello, un vecchio tablet
 Android diventa i suoi occhi e le sue orecchie, e il Meta Quest 3 lo porta nella realtà mista.*

@@ -136,6 +136,10 @@ class Esecutore:
         self._blocco = threading.Lock()
         self._su_testo = self._su_azione = self._su_fine = self._su_strumento = lambda *a: None
         self._modello_avviato = None
+        self._overlay_env = {}
+
+    def imposta_overlay(self, env_dict):
+        self._overlay_env = dict(env_dict or {})
 
     def ascoltatori(self, testo, azione, fine):
         self._su_testo, self._su_azione, self._su_fine = testo, azione, fine
@@ -153,7 +157,13 @@ class Esecutore:
         """Server MCP in più rispetto al Claude Code normale: "schermo" (vedere lo schermo, mouse e tastiera), che
         la riga di comando su Windows non ha e l'app Claude sì."""
         python = str(Path(sys.executable).with_name("python.exe"))  # stdio: serve la console, non pythonw
-        mcp = {"mcpServers": {"schermo": {"command": python, "args": [str(QUI / "schermo_mcp.py")]},
+        env_schermo = {
+            "JARVIS_VELOCITA_PILOTA": str(self.imp.get("velocita_pilota") or "normale"),
+            "JARVIS_PRESA_MOUSE": "1" if self.imp.get("presa_controllo_mouse", True) else "0",
+        }
+        env_schermo.update({k: str(v) for k, v in (self._overlay_env or {}).items()})
+        mcp = {"mcpServers": {"schermo": {"command": python, "args": [str(QUI / "schermo_mcp.py")],
+                                          "env": env_schermo},
                               "visore": self._mcp_visore(python)}}
         f = self.dati / "mcp-jarvis.json"
         f.write_text(json.dumps(mcp, indent=2), encoding="utf-8")

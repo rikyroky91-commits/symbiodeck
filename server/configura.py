@@ -346,9 +346,24 @@ def controlli(cfg, jarvis_risponde=lambda: False, tablet_visti=0, ultima=None, t
                  "nelle impostazioni, sezione Jarvis; l'app dalle release jarvis-ios", link=RELEASE_APK.rsplit("/", 1)[0]),
         ],
         "nascosti": list(cfg.get("configura_nascosti") or []),
-        "jarvis_imp": {"emergenza": imp_j.get("emergenza", "auto"), "modello_emergenza": imp_j.get("modello_emergenza", "27b"),
-                       "cartella_lavoro": imp_j.get("cartella_lavoro", "")},
+        "jarvis_imp": {
+            "emergenza": imp_j.get("emergenza", "auto"),
+            "modello_emergenza": imp_j.get("modello_emergenza", "27b"),
+            "cartella_lavoro": imp_j.get("cartella_lavoro", ""),
+            "modello_pilota": imp_j.get("modello_pilota", "live"),
+            "modello_voce": imp_j.get("modello_voce", "haiku"),
+            "velocita_pilota": imp_j.get("velocita_pilota", "normale"),
+            "gemini_pronto": _gemini_pronto(),
+        },
     }
+
+
+def _gemini_pronto():
+    try:
+        from jarvis import gemini
+        return bool(gemini.chiave())
+    except Exception:
+        return False
 
 
 # ---------------------------------------------------------------- terminale per le cose interattive
@@ -391,22 +406,36 @@ def nascondi(cfg, id_, nascosto=True):
 
 
 CHIAVI_JARVIS = {"emergenza": ("auto", "sempre", "mai"), "microfono": ("tablet", "pc"), "casse": ("tablet", "pc"),
-                 "modello_emergenza": ("27b", "27b-mtp"), "microfono_pc": None, "casse_pc": None, "cartella_lavoro": None}
+                 "modello_emergenza": ("27b", "27b-mtp"), "microfono_pc": None, "casse_pc": None, "cartella_lavoro": None,
+                 "modello_pilota": ("live", "gemini", "sonnet", "haiku"),
+                 "velocita_pilota": ("prudente", "normale", "razzo"),
+                 "gemini_chiave": None}
 
 
 def imposta_jarvis(dati, token, porta, acceso):
     """Le impostazioni di Jarvis che servono alla configurazione (cervello, microfono e casse, cartella di lavoro).
     Jarvis acceso: gliele manda lui (le salva e le applica subito). Spento: si scrivono in jarvis.json, che legge
-    all'avvio."""
+    all'avvio. La chiave Gemini si salva separatamente in jarvis-dati/gemini.json, mai in jarvis.json."""
     nuove = {}
+    chiave_gemini = None
+    ha_chiave_gemini = False
     for k, v in (dati or {}).items():
         if k not in CHIAVI_JARVIS:
             raise ValueError(f"impostazione di Jarvis non prevista qui: {k}")
+        if k == "gemini_chiave":
+            ha_chiave_gemini = True
+            chiave_gemini = str(v or "").strip()[:300]
+            continue
         if CHIAVI_JARVIS[k] and v not in CHIAVI_JARVIS[k]:
             raise ValueError(f"valore non valido per {k}: {v}")
         if k == "cartella_lavoro" and v and not Path(str(v)).expanduser().is_dir():
             raise ValueError(f"la cartella non esiste: {v}")
         nuove[k] = str(v)
+    if ha_chiave_gemini:
+        from jarvis import gemini
+        gemini.salva_chiave(chiave_gemini)
+    if not nuove:
+        return {"salvate": {"gemini_chiave": bool(chiave_gemini)}, "dove": "jarvis-dati/gemini.json"}
     if acceso:
         import urllib.error
         import urllib.request

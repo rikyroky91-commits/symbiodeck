@@ -1,0 +1,700 @@
+"""Prove per Jarvis "Skydive+": schermo_mcp (passi, annota, presa mouse), guardia, sovrimpressione,
+pilota (Claude/Gemini, privacy .jsonl), cervello e principale. python tests/test_jarvis_skydive.py."""
+import io
+import json
+import os
+import socket
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+from PIL import Image as PILImage
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+
+from jarvis import guardia, pilota_live, principale, schermo_mcp, sovrimpressione  # noqa: E402
+from jarvis.cervello import Cervello  # noqa: E402
+from jarvis.pilota import (  # noqa: E402
+    Pilota,
+    PilotaClaude,
+    PilotaGemini,
+    formatta_metriche,
+    pulisci_immagini_sessione,
+)
+
+
+# ── schermo_mcp ─────────────────────────────────────────────────────────────
+
+def test_passi_esecuzione_e_stop_al_primo_errore():
+    eseguiti_log = []
+    esecutori = {
+        "clic": lambda p: (eseguiti_log.append(("clic", p["x"], p["y"])), "ok")[1],
+        "scrivi": lambda p: (eseguiti_log.append(("scrivi", p["testo"])), "ok")[1],
+        "tasti": lambda p: (_ for _ in ()).throw(ValueError("tasto finto rotto")),
+    }
+    eseguiti, tot, err, presa = schermo_mcp._esegui_passi(
+        [
+            {"azione": "clic", "x": 10, "y": 20},
+            {"azione": "attendi", "ms": 5},
+            {"azione": "scrivi", "testo": "ciao"},
+        ],
+        esecutori,
+    )
+    assert tot == 3 and len(eseguiti) == 3 and not err and not presa
+    assert eseguiti_log == [("clic", 10, 20), ("scrivi", "ciao")]
+
+    eseguiti2, tot2, err2, presa2 = schermo_mcp._esegui_passi(
+        [
+            {"azione": "clic", "x": 1, "y": 2},
+            {"azione": "tasti", "combinazione": "x"},
+            {"azione": "scrivi", "testo": "mai eseguito"},
+        ],
+        esecutori,
+    )
+    assert tot2 == 3 and len(eseguiti2) == 1 and "passo 2/3" in err2 and not presa2
+
+
+def test_passi_limiti_e_presa_controllo():
+    for bad in ([], "non lista", [{"azione": "clic"}] * (schermo_mcp.MAX_PASSI + 1)):
+        try:
+            schermo_mcp._esegui_passi(bad, {"clic": lambda p: "ok"})
+            raise AssertionError("doveva fallire")
+        except ValueError:
+            pass
+
+    def _presa():
+        raise schermo_mcp.PresaControlloUtente("PRESA_CONTROLLO_UTENTE: mouse spostato")
+
+    eseguiti, tot, err, presa = schermo_mcp._esegui_passi(
+        [{"azione": "clic", "x": 1, "y": 1}],
+        {"clic": lambda p: "ok"},
+        controlla_presa=_presa,
+    )
+    assert presa is True and len(eseguiti) == 0 and "PRESA_CONTROLLO_UTENTE" in err
+
+
+def test_rileva_presa_controllo_e_differenza_immagini():
+    assert schermo_mcp.rileva_presa_controllo((100, 100), (120, 110)) is False
+    assert schermo_mcp.rileva_presa_controllo((100, 100), (220, 100)) is True
+    assert schermo_mcp.rileva_presa_controllo(None, (220, 100)) is False
+
+    a = PILImage.new("RGB", (64, 36), (10, 20, 30))
+    b = PILImage.new("RGB", (64, 36), (10, 20, 30))
+    c = PILImage.new("RGB", (64, 36), (250, 250, 250))
+    assert schermo_mcp.differenza_immagini(a, b) == 0.0
+    assert schermo_mcp.differenza_immagini(a, c) > 10.0
+
+
+def test_normalizza_forme_tutti_i_tipi():
+    forme = [
+        {"tipo": "cerchio", "x": 100, "y": 50, "raggio": 24, "etichetta": "Qui"},
+        {"tipo": "riquadro", "x0": 10, "y0": 20, "x1": 60, "y1": 80, "colore": "#FF0000"},
+        {"tipo": "freccia", "x0": 10, "y0": 10, "x1": 90, "y1": 90},
+        {"tipo": "evidenzia", "x0": 5, "y0": 5, "x1": 50, "y1": 30},
+        {"tipo": "testo", "x": 40, "y": 60, "testo": "Nota"},
+        {"tipo": "passo", "x": 70, "y": 80, "numero": "2", "etichetta": "Salva"},
+    ]
+    norm = schermo_mcp.normalizza_forme(forme, lambda x, y: (int(x * 2), int(y * 2)))
+    assert len(norm) == 6
+    assert norm[0]["x"] == 200 and norm[0]["y"] == 100 and norm[0]["raggio"] == 24
+    assert norm[1]["x1"] == 120 and norm[1]["y1"] == 160
+    assert norm[5]["tipo"] == "passo" and norm[5]["numero"] == "2"
+
+    try:
+        schermo_mcp.normalizza_forme([{"tipo": "esagono", "x": 1, "y": 1}])
+        raise AssertionError("doveva rifiutare tipo sconosciuto")
+    except ValueError:
+        pass
+
+
+def test_notifica_overlay_udp_loopback():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.settimeout(1.5)
+    porta = sock.getsockname()[1]
+    vecchia_porta = os.environ.get("JARVIS_OVERLAY_PORTA")
+    vecchio_tok = os.environ.get("JARVIS_OVERLAY_TOKEN")
+    try:
+        os.environ["JARVIS_OVERLAY_PORTA"] = str(porta)
+        os.environ["JARVIS_OVERLAY_TOKEN"] = "tok-prova-123"
+        schermo_mcp._notifica_overlay({"tipo": "stato", "testo": "Test UDP"})
+        raw, _ = sock.recvfrom(4096)
+        dec = sovrimpressione.verifica_pacchetto(raw, "tok-prova-123")
+        assert dec is not None and dec["testo"] == "Test UDP"
+    finally:
+        sock.close()
+        if vecchia_porta is None:
+            os.environ.pop("JARVIS_OVERLAY_PORTA", None)
+        else:
+            os.environ["JARVIS_OVERLAY_PORTA"] = vecchia_porta
+        if vecchio_tok is None:
+            os.environ.pop("JARVIS_OVERLAY_TOKEN", None)
+        else:
+            os.environ["JARVIS_OVERLAY_TOKEN"] = vecchio_tok
+
+
+# ── guardia ─────────────────────────────────────────────────────────────────
+
+def test_guardia_schermo_passi_tasti_e_lettura():
+    # Sequenza sicura consentita in irreversibili, bloccata in sempre
+    safe = {"azioni": [{"azione": "clic", "x": 10, "y": 20}, {"azione": "scrivi", "testo": "ciao"}]}
+    assert guardia.valuta("mcp__schermo__passi", safe, livello="irreversibili") is None
+    assert guardia.valuta("mcp__schermo__passi", safe, livello="sempre") is not None
+
+    # Passi con alt+f4 o comando distruttivo o lista vuota
+    bad_key = {"azioni": [{"azione": "clic", "x": 1, "y": 1}, {"azione": "tasti", "combinazione": "Alt + F4"}]}
+    assert "passo 2" in (guardia.valuta("mcp__schermo__passi", bad_key, livello="irreversibili") or "")
+
+    bad_cmd = {"azioni": [{"azione": "scrivi", "testo": "Remove-Item -Recurse C:\\test"}]}
+    assert "passo 1" in (guardia.valuta("mcp__schermo__passi", bad_cmd, livello="irreversibili") or "")
+
+    assert guardia.valuta("mcp__schermo__passi", {"azioni": []}, livello="irreversibili") is not None
+    assert guardia.valuta("mcp__schermo__passi", {"azioni": [{"azione": "clic"}] * 26}, livello="irreversibili") is not None
+
+    # Tasti pericolosi vs sicuri
+    assert guardia.valuta("mcp__schermo__tasti", {"combinazione": "Alt + F4"}, livello="irreversibili") is not None
+    assert guardia.valuta("mcp__schermo__tasti", {"combinazione": "win+r"}, livello="irreversibili") is not None
+    assert guardia.valuta("mcp__schermo__tasti", {"combinazione": "shift+delete"}, livello="irreversibili") is not None
+    assert guardia.valuta("mcp__schermo__tasti", {"combinazione": "ctrl+s"}, livello="irreversibili") is None
+
+    # Sola lettura esente anche con livello="sempre"
+    for tool in ("annota", "pulisci_annotazioni", "screenshot", "controlli", "finestre", "schermi"):
+        assert guardia.valuta(f"mcp__schermo__{tool}", {}, livello="sempre") is None
+
+
+def test_guardia_controlla_azione_diretta_fail_closed():
+    ok, err = guardia.controlla_azione_diretta("mcp__schermo__tasti", {"combinazione": "alt+f4"},
+                                               livello="irreversibili", chiedi_fn=None)
+    assert ok is False and "Conferma richiesta" in err
+
+    ok2, err2 = guardia.controlla_azione_diretta("mcp__schermo__tasti", {"combinazione": "alt+f4"},
+                                                 livello="irreversibili", chiedi_fn=lambda *a, **k: False)
+    assert ok2 is False and "rifiutata" in err2
+
+    ok3, err3 = guardia.controlla_azione_diretta("mcp__schermo__tasti", {"combinazione": "alt+f4"},
+                                                 livello="irreversibili", chiedi_fn=lambda *a, **k: True)
+    assert ok3 is True and err3 == ""
+
+
+# ── sovrimpressione ─────────────────────────────────────────────────────────
+
+def test_sovrimpressione_pacchetti_freno_e_stato():
+    raw = json.dumps({"token": "segreto", "tipo": "stato"}).encode("utf-8")
+    assert sovrimpressione.verifica_pacchetto(raw, "segreto")["tipo"] == "stato"
+    assert sovrimpressione.verifica_pacchetto(raw, "sbagliato") is None
+    assert sovrimpressione.verifica_pacchetto(b"{rotto", "segreto") is None
+    assert sovrimpressione.verifica_pacchetto(b"x" * (sovrimpressione.MAX_PACCHETTO + 1), "segreto") is None
+
+    freno = sovrimpressione.RilevatoreFreno(finestra_doppio=0.6, durata_tenuto=1.0)
+    assert freno.evento(True, 1.0) is None
+    assert freno.evento(False, 1.1) is None
+    assert freno.evento(True, 2.0) is None   # distante (>0.6s)
+    assert freno.evento(False, 2.1) is None
+    assert freno.evento(True, 2.4) == "doppio_esc"
+
+    freno2 = sovrimpressione.RilevatoreFreno(finestra_doppio=0.6, durata_tenuto=1.0)
+    assert freno2.evento(True, 10.0) is None
+    assert freno2.evento(True, 10.5) is None
+    assert freno2.evento(True, 11.1) == "esc_tenuto"
+
+    st = sovrimpressione.StatoSovrimpressione()
+    assert st.visibile is False
+    st.applica({"tipo": "stato", "attivo": True, "testo": "Apro Chrome", "modalita": "pilota"}, ora=1.0)
+    st.applica({"tipo": "cursore", "x": 100, "y": 200, "durata": 0.5}, ora=1.0)
+    st.applica({"tipo": "annota", "forme": [{"tipo": "cerchio", "x": 10, "y": 10}], "secondi": 2.0}, ora=1.0)
+    assert st.visibile is True
+    st.applica({"tipo": "gioco", "attivo": True}, ora=1.2)
+    assert st.visibile is False
+    st.applica({"tipo": "gioco", "attivo": False}, ora=1.3)
+    st.pota(ora=3.5)
+    assert st.cursore is None and st.annotazioni == []
+    st.applica({"tipo": "presa_controllo"}, ora=4.0)
+    assert st.attivo is False and st.avviso is not None
+
+
+# ── pilota ──────────────────────────────────────────────────────────────────
+
+def test_pilota_claude_comando_e_mcp():
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        imp = {"modello_pilota": "haiku", "effort_pilota": "low", "velocita_pilota": "razzo",
+               "presa_controllo_mouse": True}
+        pc = PilotaClaude(d, imp, 47802, "chiave", d / "jarvis.json")
+        pc.imposta_overlay({"JARVIS_OVERLAY_PORTA": "55555", "JARVIS_OVERLAY_TOKEN": "tok"})
+        cmd = pc._comando("claude.exe")
+        assert "--no-session-persistence" in cmd
+        assert "--strict-mcp-config" in cmd
+        assert "--tools" in cmd and "" in cmd
+        assert any("pilota.md" in c for c in cmd)
+        idx_m = cmd.index("--model")
+        assert cmd[idx_m + 1] == "haiku"
+        mcp = json.loads((d / "mcp-pilota.json").read_text(encoding="utf-8"))
+        assert list(mcp["mcpServers"].keys()) == ["schermo"]
+        assert mcp["mcpServers"]["schermo"]["env"]["JARVIS_VELOCITA_PILOTA"] == "razzo"
+        assert mcp["mcpServers"]["schermo"]["env"]["JARVIS_OVERLAY_PORTA"] == "55555"
+
+
+def test_pilota_gemini_flusso_guardia_presa_ed_escalation():
+    # 1. Flusso multi-step con immagine inline
+    img_buf = io.BytesIO()
+    PILImage.new("RGB", (20, 20), (0, 128, 255)).save(img_buf, "JPEG")
+    finto_jpeg = img_buf.getvalue()
+
+    class _Img:
+        def __init__(self, data):
+            self.data = data
+            self.format = "jpeg"
+
+    class _SchermoFinto:
+        def __init__(self):
+            self.chiamate = []
+
+        def clic(self, x, y, guarda=True):
+            self.chiamate.append(("clic", x, y))
+            return [_Img(finto_jpeg), "clic ok"]
+
+        def tasti(self, combinazione, guarda=True):
+            self.chiamate.append(("tasti", combinazione))
+            return "premuto"
+
+        def screenshot(self, **kw):
+            raise schermo_mcp.PresaControlloUtente("PRESA_CONTROLLO_UTENTE: mouse spostato")
+
+    schermo_finto = _SchermoFinto()
+    turni_api = [
+        {"candidates": [{"content": {"parts": [{"functionCall": {"name": "clic", "args": {"x": 50, "y": 60}}}]}}]},
+        {"candidates": [{"content": {"parts": [{"text": "Ho cliccato sul pulsante."}]}}]},
+    ]
+    corpi_inviati = []
+
+    def finta_api(corpo):
+        corpi_inviati.append(json.loads(json.dumps(corpo)))
+        return turni_api.pop(0)
+
+    fine_ev = threading.Event()
+    risultati = []
+    with tempfile.TemporaryDirectory() as tmp:
+        pg = PilotaGemini(Path(tmp), {"conferme": "irreversibili"}, 47802, "k", Path(tmp) / "cfg.json",
+                          strumenti_mod=schermo_finto, chiama_api=finta_api)
+        pg.ascoltatori(lambda t: None, lambda a: None, lambda r, e: (risultati.append((r, e)), fine_ev.set()))
+        pg.chiedi("Clicca sul pulsante")
+        assert fine_ev.wait(5)
+    assert risultati == [("Ho cliccato sul pulsante.", None)]
+    assert schermo_finto.chiamate == [("clic", 50, 60)]
+    # Nel secondo turno deve esserci l'inlineData dell'immagine restituita dal tool
+    parti_u2 = corpi_inviati[1]["contents"][-1]["parts"]
+    assert any("inlineData" in p for p in parti_u2)
+
+    # 2. Blocco guardia su alt+f4 + escalation automatica dopo 3 errori consecutivi
+    turni_err = [
+        {"candidates": [{"content": {"parts": [{"functionCall": {"name": "tasti", "args": {"combinazione": "alt+f4"}}}]}}]},
+        {"candidates": [{"content": {"parts": [{"functionCall": {"name": "tasti", "args": {"combinazione": "alt+f4"}}}]}}]},
+        {"candidates": [{"content": {"parts": [{"functionCall": {"name": "tasti", "args": {"combinazione": "alt+f4"}}}]}}]},
+    ]
+    fine_ev2 = threading.Event()
+    risultati2 = []
+    with tempfile.TemporaryDirectory() as tmp:
+        pg2 = PilotaGemini(Path(tmp), {"conferme": "irreversibili"}, 47802, "k", Path(tmp) / "cfg.json",
+                           strumenti_mod=schermo_finto, chiama_api=lambda c: turni_err.pop(0))
+        pg2._chiedi_conferma_jarvis = lambda *a, **k: False
+        pg2.ascoltatori(lambda t: None, lambda a: None, lambda r, e: (risultati2.append((r, e)), fine_ev2.set()))
+        pg2.chiedi("Chiudi")
+        assert fine_ev2.wait(5)
+    assert risultati2[0][0].startswith("[PASSA_ESECUTORE]")
+    assert ("tasti", "alt+f4") not in schermo_finto.chiamate
+
+    # 3. Presa controllo utente
+    fine_ev3 = threading.Event()
+    risultati3 = []
+    with tempfile.TemporaryDirectory() as tmp:
+        pg3 = PilotaGemini(Path(tmp), {"conferme": "irreversibili"}, 47802, "k", Path(tmp) / "cfg.json",
+                           strumenti_mod=schermo_finto,
+                           chiama_api=lambda c: {"candidates": [{"content": {"parts": [{"functionCall": {"name": "screenshot", "args": {}}}]}}]})
+        pg3.ascoltatori(lambda t: None, lambda a: None, lambda r, e: (risultati3.append((r, e)), fine_ev3.set()))
+        pg3.chiedi("Guarda")
+        assert fine_ev3.wait(5)
+    assert "spostato il mouse" in risultati3[0][0]
+    assert "motore=gemini" in pg3.ultime_metriche
+
+
+def test_pulisci_immagini_sessione_jsonl():
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "sess.jsonl"
+        righe = [
+            json.dumps({"type": "user", "message": {"content": "ciao"}}),
+            json.dumps({
+                "type": "user",
+                "message": {
+                    "content": [
+                        {"type": "tool_result", "content": [
+                            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "AAAA"}},
+                            {"type": "text", "text": "Immagine 1024x576"},
+                        ]}
+                    ]
+                },
+            }),
+        ]
+        p.write_text("\n".join(righe) + "\n", encoding="utf-8")
+        tolte = pulisci_immagini_sessione(p)
+        assert tolte == 1
+        nuovo = p.read_text(encoding="utf-8")
+        assert "AAAA" not in nuovo
+        assert "[immagine schermo rimossa per privacy]" in nuovo
+        assert "Immagine 1024x576" in nuovo
+        assert pulisci_immagini_sessione(p) == 0
+
+
+def test_formatta_metriche():
+    m = formatta_metriche("gemini", "razzo", 1.25, 3, 4, "ok")
+    assert "[PILOTA_METRICHE]" in m and "motore=gemini" in m and "durata_s=1.25" in m
+
+
+# ── cervello e principale ───────────────────────────────────────────────────
+
+def test_cervello_instradamento_pilota_escalation_e_stop():
+    class _FintoP:
+        def __init__(self):
+            self.occupato = False
+            self.ricevuti = []
+            self.interrotto = False
+
+        def chiedi(self, t):
+            self.ricevuti.append(t)
+
+        def interrompi(self):
+            self.interrotto = True
+
+        def ferma(self):
+            pass
+
+    class _FintoE:
+        def __init__(self):
+            self.occupato = False
+            self.ricevuti = []
+            self.interrotto = False
+
+        def chiedi(self, t):
+            self.ricevuti.append(t)
+
+        def lavora_in_sottofondo(self):
+            return False
+
+        def interrompi(self):
+            self.interrotto = True
+
+    class _FintoV:
+        def __init__(self):
+            self.occupato = False
+            self.ricevuti = []
+
+        def chiedi(self, t):
+            self.ricevuti.append(t)
+
+    c = Cervello.__new__(Cervello)
+    c.log = lambda *a: None
+    c.imp = {"pilota_attivo": True}
+    c.voce = _FintoV()
+    c.esec = _FintoE()
+    c.pilota = _FintoP()
+    c._azione = lambda *a: None
+    c.contesto = lambda: ""
+    c._ultima_frase = "apri il blocco note"
+    c._immagine = ""
+    c.azioni = []
+    c._azioni_pilota = []
+    c.richiesta_lavoro = ""
+    c._richiesta_pilota = ""
+    c.inizio_lavoro = 0.0
+    c._inizio_pilota = 0.0
+    c._affidato_nel_turno = False
+    c.su_errore = lambda t: False
+    c.di_esito = None
+    c.su_stato_schermo = None
+
+    c._v_strumento("mcp__jarvis__pilota", {"richiesta": "apri blocco note"})
+    assert c._affidato_nel_turno is True
+    time.sleep(0.05)
+    assert len(c.pilota.ricevuti) == 1
+
+    # Fallback su esec con pilota_attivo=False
+    c.imp["pilota_attivo"] = False
+    c._v_strumento("mcp__jarvis__pilota", {"richiesta": "fallo comunque"})
+    time.sleep(0.05)
+    assert len(c.esec.ricevuti) == 1
+
+    # Escalation automatica
+    c._p_fine("[PASSA_ESECUTORE] serve PowerShell", None)
+    time.sleep(0.05)
+    assert len(c.esec.ricevuti) == 2 and "serve PowerShell" in c.esec.ricevuti[1]
+
+    # ferma_lavoro ferma entrambi e lavora_in_sottofondo riflette pilota.occupato
+    c.pilota.occupato = True
+    assert c.lavora_in_sottofondo() is True
+    c.ferma_lavoro()
+    assert c.pilota.interrotto is True
+
+
+def test_principale_chiavi_e_comandi_velocita():
+    for k in ("pilota_attivo", "modello_pilota", "gemini_live_modello", "effort_pilota", "velocita_pilota",
+              "sovrimpressione", "presa_controllo_mouse", "salva_schermo"):
+        assert k in principale.PREDEFINITE, k
+    for k in ("modello_pilota", "effort_pilota", "velocita_pilota"):
+        assert k in principale.SCELTE, k
+    assert "live" in principale.SCELTE["modello_pilota"]
+    assert "gemini" in principale.SCELTE["modello_pilota"]
+    assert principale._VELOCITA_RAZZO.match("modalità razzo")
+    assert principale._VELOCITA_PRUDENTE.match("vai più piano")
+    assert principale._VELOCITA_NORMALE.match("velocità normale")
+
+
+def test_nuove_forme_e_sovrimpressione_v2():
+    forme = [
+        {"tipo": "tracciato", "punti": [[10, 10], [30, 40], [60, 20]], "spessore": 4, "etichetta": "Forbici"},
+        {"tipo": "lista", "x": 50, "y": 60, "titolo": "Orologio", "voci": ["Cerchio", {"testo": "Lancette", "fatto": True}]},
+        {"tipo": "fumetto", "x": 20, "y": 30, "testo": "Luke 1", "dimensione": 22},
+    ]
+    norm = schermo_mcp.normalizza_forme(forme, lambda x, y: (int(x * 2), int(y * 2)))
+    assert len(norm) == 3
+    assert norm[0]["punti"] == [[20, 20], [60, 80], [120, 40]]
+    assert norm[1]["voci"][0] == {"testo": "Cerchio", "fatto": False}
+    assert norm[1]["voci"][1] == {"testo": "Lancette", "fatto": True}
+    assert norm[2]["dimensione"] == 22
+
+    # Esenzione aggiorna_lista in guardia
+    assert guardia.valuta("mcp__schermo__aggiorna_lista", {"indice": 0}, livello="sempre") is None
+
+    # Funzioni pure HUD v2
+    r = sovrimpressione.rettangolo_tasto_stop(1920, 0, 0)
+    cx, cy = (r[0] + r[2]) // 2, (r[1] + r[3]) // 2
+    assert sovrimpressione.punto_in_rettangolo(cx, cy, r) is True
+    assert sovrimpressione.punto_in_rettangolo(10, 10, r) is False
+    ix, iy = sovrimpressione.interpola_cursore((0, 0), (100, 200), 1.0)
+    assert abs(ix - 100.0) < 0.01 and abs(iy - 200.0) < 0.01
+
+    st = sovrimpressione.StatoSovrimpressione()
+    st.applica({"tipo": "stato", "attivo": True, "modalita": "live", "stato_jarvis": "parlo", "livello": 0.75}, ora=1.0)
+    assert st.colore_corrente() == sovrimpressione.COLORI_STATO["parlo"]
+    st.applica({"tipo": "cursore", "x": 100, "y": 100}, ora=1.1)
+    st.applica({"tipo": "cursore", "x": 300, "y": 300}, ora=1.2)
+    assert st.cursore_prec == (100, 100)
+    st.applica({"tipo": "annota", "forme": [norm[1]], "secondi": 10.0}, ora=1.3)
+    st.applica({"tipo": "aggiorna_lista", "titolo": "Orologio", "indice": 0, "fatto": True}, ora=1.4)
+    assert st.annotazioni[0]["voci"][0]["fatto"] is True
+
+
+def test_websocket_client_loopback():
+    import base64
+    import hashlib
+    import struct
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    porta = srv.getsockname()[1]
+    ricevuti_srv = []
+    pong_ricevuto = threading.Event()
+
+    def _server():
+        conn, _ = srv.accept()
+        req = b""
+        while b"\r\n\r\n" not in req:
+            req += conn.recv(4096)
+        key = ""
+        for ln in req.decode("latin1").split("\r\n"):
+            if ln.lower().startswith("sec-websocket-key:"):
+                key = ln.split(":", 1)[1].strip()
+        acc = base64.b64encode(hashlib.sha1((key + pilota_live._WS_GUID).encode("ascii")).digest()).decode("ascii")
+        conn.sendall(
+            f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            f"Sec-WebSocket-Accept: {acc}\r\n\r\n".encode("ascii")
+        )
+        # Ricevi un frame JSON dal client
+        b1, b2 = conn.recv(2)
+        n = b2 & 0x7F
+        mask = conn.recv(4)
+        data = bytearray(conn.recv(n))
+        for i in range(n):
+            data[i] ^= mask[i % 4]
+        ricevuti_srv.append(json.loads(data.decode("utf-8")))
+
+        # Invia Ping al client -> deve rispondere Pong automaticamente
+        conn.sendall(struct.pack("!BB", 0x89, 2) + b"hi")
+        pb1, pb2 = conn.recv(2)
+        pn = pb2 & 0x7F
+        pmask = conn.recv(4)
+        pdata = bytearray(conn.recv(pn))
+        for i in range(pn):
+            pdata[i] ^= pmask[i % 4]
+        if (pb1 & 0x0F) == 0xA and bytes(pdata) == b"hi":
+            pong_ricevuto.set()
+
+        # Invia JSON al client e poi chiudi
+        msg = json.dumps({"ok": True}).encode("utf-8")
+        conn.sendall(struct.pack("!BB", 0x81, len(msg)) + msg)
+        conn.sendall(struct.pack("!BB", 0x88, 0))
+        conn.close()
+        srv.close()
+
+    t = threading.Thread(target=_server, daemon=True)
+    t.start()
+
+    ws = pilota_live.WebSocketClient(f"ws://127.0.0.1:{porta}/ws", headers={"X-Test": "1"})
+    ws.invia_json({"ciao": "jarvis"})
+    risp = ws.ricevi_json(timeout=2.0)
+    assert risp == {"ok": True}
+    assert ws.ricevi_json(timeout=2.0) is None
+    assert ricevuti_srv == [{"ciao": "jarvis"}]
+    assert pong_ricevuto.wait(2.0)
+
+
+def test_pilota_live_flusso_tool_guardia_bargein_ed_escalation():
+    class _FakeWS:
+        def __init__(self, coda_in):
+            self.inviati = []
+            self._coda = list(coda_in)
+            self.chiuso = False
+
+        def invia_json(self, obj):
+            self.inviati.append(obj)
+
+        def ricevi_json(self, timeout=1.0):
+            if not self._coda or self.chiuso:
+                time.sleep(0.01)
+                return None
+            return self._coda.pop(0)
+
+        def chiudi(self):
+            self.chiuso = True
+
+    class _SchermoFinto:
+        def __init__(self):
+            self.clic_fatti = []
+
+        def clic(self, x, y, guarda=True):
+            self.clic_fatti.append((x, y))
+            return "clic ok"
+
+        def tasti(self, combinazione, guarda=True):
+            return "premuto"
+
+    schermo_finto = _SchermoFinto()
+    ws_ref = []
+    coda_ws = [
+        {"setupComplete": {}},
+        {"serverContent": {"interrupted": True}},
+        {"toolCall": {"functionCalls": [
+            {"id": "c1", "name": "clic", "args": {"x": 120, "y": 240}},
+            {"id": "c2", "name": "tasti", "args": {"combinazione": "alt+f4"}},
+        ]}},
+        {"serverContent": {"modelTurn": {"parts": [{"text": "Fatto in diretta."}]}, "turnComplete": True}},
+    ]
+    fine_ev = threading.Event()
+    barge_ev = threading.Event()
+    esiti = []
+
+    def _ws_factory():
+        w = _FakeWS(coda_ws)
+        ws_ref.append(w)
+        return w
+
+    with tempfile.TemporaryDirectory() as tmp:
+        pl = pilota_live.PilotaLive(
+            Path(tmp),
+            {"conferme": "irreversibili", "velocita_pilota": "razzo"},
+            47802, "chiave", Path(tmp) / "cfg.json",
+            ws_factory=_ws_factory,
+            strumenti_mod=schermo_finto,
+            cattura_fn=lambda: PILImage.new("RGB", (64, 64), (10, 20, 30)),
+            solo_testo=True,
+        )
+        pl._chiedi_conferma_jarvis = lambda *a, **k: False
+        pl.ascoltatori(
+            lambda t: None,
+            lambda a: None,
+            lambda r, e: (esiti.append((r, e)), fine_ev.set()),
+            interruzione=lambda: barge_ev.set(),
+        )
+        pl.chiedi("Clicca lì")
+        pl.invia_audio_pcm(b"\x00\x01" * 160)
+        assert fine_ev.wait(5)
+
+    assert esiti == [("Fatto in diretta.", None)]
+    assert barge_ev.is_set()
+    assert schermo_finto.clic_fatti == [(120, 240)]
+    inviati = ws_ref[0].inviati
+    assert "setup" in inviati[0]
+    assert inviati[0]["setup"]["tools"][0]["functionDeclarations"][0]["behavior"] == "NON_BLOCKING"
+    tool_resps = [m for m in inviati if "toolResponse" in m]
+    assert len(tool_resps) == 2
+    assert "risultato" in tool_resps[0]["toolResponse"]["functionResponses"][0]["response"]
+    assert "errore" in tool_resps[1]["toolResponse"]["functionResponses"][0]["response"]
+    assert "motore=live" in pl.ultime_metriche
+
+    # Facciata Pilota: live senza chiave Gemini fa fallback automatico su claude
+    with tempfile.TemporaryDirectory() as tmp:
+        old_g = os.environ.pop("GEMINI_API_KEY", None)
+        old_gg = os.environ.pop("GOOGLE_API_KEY", None)
+        try:
+            p = Pilota(Path(tmp), {"modello_pilota": "live", "privata": True}, 47802, "k", Path(tmp) / "cfg.json")
+            assert p.motore == "claude"
+        finally:
+            if old_g is not None:
+                os.environ["GEMINI_API_KEY"] = old_g
+            if old_gg is not None:
+                os.environ["GOOGLE_API_KEY"] = old_gg
+
+
+def test_stili_attivita_e_configura_portabile():
+    attese = {
+        "ascolto": ("#39D5FF", "onda_voce"),
+        "pensa": ("#FFB341", "orbita_pensa"),
+        "scrive": ("#60A5FA", "battito_scrive"),
+        "clicca": ("#39D5FF", "mirino_clicca"),
+        "annota": ("#C084FC", "pennello_annota"),
+        "parlo": ("#4DFFB8", "equalizzatore_parlo"),
+        "conferma": ("#FF5468", "radar_allerta"),
+    }
+    for att, (col, anim) in attese.items():
+        s = sovrimpressione.stile_attivita(att)
+        assert s["colore"] == col and s["animazione"] == anim
+
+    st = sovrimpressione.StatoSovrimpressione()
+    st.applica({"tipo": "stato", "attivo": True, "attivita": "scrive"}, ora=1.0)
+    assert st.colore_corrente() == "#60A5FA" and st.animazione_corrente() == "battito_scrive"
+    st.applica({"tipo": "cursore", "x": 10, "y": 20}, ora=1.1)
+    assert st.animazione_corrente() == "mirino_clicca"
+    st.applica({"tipo": "annota", "forme": [{"tipo": "cerchio", "x": 5, "y": 5}]}, ora=1.2)
+    assert st.colore_corrente() == "#C084FC" and st.animazione_corrente() == "pennello_annota"
+
+    # Configura portabile: gemini_chiave NON deve mai finire in jarvis.json
+    import configura
+    from jarvis import gemini
+
+    with tempfile.TemporaryDirectory() as tmp:
+        srv_dir = Path(tmp)
+        vecchio_srv = configura.SERVER
+        vecchio_file_chiave = gemini.FILE_CHIAVE
+        try:
+            configura.SERVER = srv_dir
+            gemini.FILE_CHIAVE = srv_dir / "jarvis-dati" / "gemini.json"
+            r1 = configura.imposta_jarvis({"modello_pilota": "live", "velocita_pilota": "razzo"}, "", 47802, False)
+            assert r1["salvate"]["modello_pilota"] == "live"
+            r2 = configura.imposta_jarvis({"gemini_chiave": "AIzaTestSegreta123"}, "", 47802, False)
+            assert r2["salvate"]["gemini_chiave"] is True
+            assert gemini.FILE_CHIAVE.exists()
+            jarvis_json = (srv_dir / "jarvis.json").read_text(encoding="utf-8")
+            assert "AIzaTestSegreta123" not in jarvis_json
+            assert "gemini_chiave" not in jarvis_json
+        finally:
+            configura.SERVER = vecchio_srv
+            gemini.FILE_CHIAVE = vecchio_file_chiave
+
+
+if __name__ == "__main__":
+    for nome, f in list(globals().items()):
+        if nome.startswith("test_") and callable(f):
+            f()
+            print("ok", nome)

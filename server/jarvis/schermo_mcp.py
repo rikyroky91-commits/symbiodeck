@@ -1,41 +1,137 @@
-"""Server MCP "schermo" per il Claude Code di Jarvis: vedere lo schermo e usare mouse e tastiera, come il
-computer use dell'app Claude (che il Claude Code a riga di comando non ha).
+"""Server MCP "schermo" per il Claude Code e il Pilota di Jarvis: vedere lo schermo e usare mouse e tastiera.
 
-Strumenti: schermi, screenshot (anche di una zona, per leggere i dettagli), clic, trascina, scorri, scrivi,
-tasti, finestre, porta_davanti, e per le app normali di Windows controlli / usa_controllo: la finestra letta come
-testo (UI Automation: pulsanti, campi, voci di menu con nome e valore) e usata per numero. Idea presa da
-JARVIS-VORNEX (github.com/VORNEX-01/JARVIS-VORNEX): più affidabile dei clic a coordinate e utile al modello locale,
-che non vede le immagini. Le coordinate sono sempre quelle dell'ultimo screenshot: il server le
-converte in pixel veri (schermi in 4K, ridimensionamento di Windows, più monitor).
+Strumenti: schermi, screenshot (anche di una zona o della sola finestra attiva), clic, trascina, scorri, scrivi,
+tasti, passi (più azioni in una chiamata), finestre, porta_davanti, controlli / usa_controllo (UI Automation:
+idea presa da JARVIS-VORNEX, github.com/VORNEX-01/JARVIS-VORNEX), annota e pulisci_annotazioni (sovrimpressione
+trasparente esclusa dalla cattura). Tutte le azioni hanno `guarda=True` per restituire subito lo screenshot
+aggiornato (o i controlli UIA) senza sprecare un turno extra, e rilevano se l'utente sposta il mouse per riprendere
+il controllo (PRESA_CONTROLLO_UTENTE).
 
-Lo avvia Claude Code (vedi esecutore.py, --mcp-config):  python schermo_mcp.py
+Lo avvia Claude Code (vedi esecutore.py / pilota.py, --mcp-config):  python schermo_mcp.py
 """
 import ctypes
 import ctypes.wintypes as wt
 import io
+import json
+import math
+import os
+import socket
 import time
 
 import mss
 from mcp.server.mcpserver import Image, MCPServer
 from PIL import Image as PILImage
+from PIL import ImageChops, ImageStat
 
-user32 = ctypes.windll.user32
-try:
-    user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # pixel veri su tutti i monitor
-except (AttributeError, OSError):
-    pass
+user32 = ctypes.windll.user32 if os.name == "nt" else None
+if user32 is not None:
+    try:
+        user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # pixel veri su tutti i monitor
+    except (AttributeError, OSError):
+        pass
 
-LATO_MASSIMO = 1568   # lato lungo dell'immagine mandata al modello
-_ultima = {"sinistra": 0, "alto": 0, "scala": 1.0, "larghezza": 0, "altezza": 0}
+LATO_MASSIMO = 1568   # lato lungo dell'immagine piena
+LATO_RAPIDO = 1024    # lato lungo per auto-verifica rapida (guarda=True)
+QUALITA_RAPIDA = 72
+MAX_PASSI = 25
+SOGLIA_PRESA_MOUSE = 80
+
+_ultima = {"sinistra": 0, "alto": 0, "scala": 1.0, "larghezza": 0, "altezza": 0, "schermo": 1}
+_ultima_pos_jarvis = {"xy": None, "ts": 0.0}
+
+_VELOCITA = {
+    "prudente": {"anteprima": 0.28, "settle_ms": 450, "intervallo_ms": 70, "pausa_clic": 0.04},
+    "normale": {"anteprima": 0.12, "settle_ms": 350, "intervallo_ms": 60, "pausa_clic": 0.025},
+    "razzo": {"anteprima": 0.0, "settle_ms": 160, "intervallo_ms": 45, "pausa_clic": 0.015},
+}
+
+
+class PresaControlloUtente(RuntimeError):
+    """L'utente ha spostato il mouse manualmente durante il controllo di Jarvis."""
+
+
+def _velocita():
+    nome = os.environ.get("JARVIS_VELOCITA_PILOTA", "normale").strip().lower()
+    return _VELOCITA.get(nome, _VELOCITA["normale"])
+
+
+def _lato_schermo(predefinito=LATO_MASSIMO):
+    try:
+        val = int(os.environ.get("JARVIS_LATO_SCHERMO", "") or 0)
+        if 320 <= val <= 4096:
+            return val
+    except ValueError:
+        pass
+    return predefinito
+
+
+def _notifica_overlay(payload: dict):
+    """Invia un messaggio UDP non bloccante a sovrimpressione.py (se configurato)."""
+    try:
+        porta = int(os.environ.get("JARVIS_OVERLAY_PORTA", "") or 0)
+    except ValueError:
+        return
+    token = os.environ.get("JARVIS_OVERLAY_TOKEN", "")
+    if porta <= 0 or not token or not isinstance(payload, dict):
+        return
+    msg = dict(payload)
+    msg["token"] = token
+    raw = json.dumps(msg, ensure_ascii=False).encode("utf-8")
+    if len(raw) > 8192:
+        if isinstance(msg.get("forme"), list):
+            msg["forme"] = msg["forme"][:12]
+        if isinstance(msg.get("testo"), str):
+            msg["testo"] = msg["testo"][:200]
+        raw = json.dumps(msg, ensure_ascii=False).encode("utf-8")[:8192]
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setblocking(False)
+            sock.sendto(raw, ("127.0.0.1", porta))
+    except OSError:
+        pass
+
+
+def rileva_presa_controllo(atteso, attuale, soglia=SOGLIA_PRESA_MOUSE) -> bool:
+    """True se il cursore reale si è spostato oltre `soglia` pixel dall'ultima posizione impostata da Jarvis."""
+    if not atteso or not attuale:
+        return False
+    return math.hypot(attuale[0] - atteso[0], attuale[1] - atteso[1]) > soglia
+
+
+def _controlla_presa_mouse():
+    if os.environ.get("JARVIS_PRESA_MOUSE", "1") == "0" or user32 is None:
+        return
+    xy = _ultima_pos_jarvis.get("xy")
+    ts = _ultima_pos_jarvis.get("ts", 0.0)
+    if not xy or time.monotonic() - ts >= 12.0:
+        return
+    pt = wt.POINT()
+    if not user32.GetCursorPos(ctypes.byref(pt)):
+        return
+    if rileva_presa_controllo(xy, (pt.x, pt.y)):
+        _ultima_pos_jarvis["xy"] = None
+        _notifica_overlay({"tipo": "presa_controllo"})
+        raise PresaControlloUtente(
+            "PRESA_CONTROLLO_UTENTE: l'utente ha spostato il mouse, mi fermo subito e lascio il controllo."
+        )
+
+
+def differenza_immagini(img_a, img_b) -> float:
+    """Differenza media (0..255) tra due immagini PIL su griglia 64x36 in scala di grigi."""
+    a = img_a.convert("L").resize((64, 36), PILImage.BILINEAR)
+    b = img_b.convert("L").resize((64, 36), PILImage.BILINEAR)
+    diff = ImageChops.difference(a, b)
+    return float(ImageStat.Stat(diff).mean[0])
+
 
 server = MCPServer("schermo", instructions=(
-    "Vedere e controllare lo schermo del PC Windows. Fai sempre uno screenshot prima di cliccare: le coordinate "
-    "di clic, trascina e scorri sono in pixel dell'ULTIMO screenshot. Dopo un'azione rifai lo screenshot per "
-    "controllare. Per i testi piccoli usa screenshot con una zona. Preferisci PowerShell quando basta (aprire "
-    "programmi, file, impostazioni): il mouse è più lento e fragile. Per le app normali di Windows (Esplora file, "
-    "Impostazioni, Blocco note, Office, finestre di dialogo) prova prima controlli + usa_controllo: leggi la "
-    "finestra come testo e agisci per numero, poi richiama controlli per verificare. Vale anche per Chrome, Edge "
-    "e le app Electron (la prima lettura le sveglia). I giochi non espongono i controlli: lì usa screenshot e clic."))
+    "Vedere e controllare lo schermo del PC Windows. Fai uno screenshot prima di cliccare: le coordinate di clic, "
+    "trascina, scorri e annota sono in pixel dell'ULTIMO screenshot. Le azioni (clic, trascina, scorri, scrivi, "
+    "tasti, passi, usa_controllo) hanno guarda=True di default e restituiscono già lo screenshot aggiornato (o i "
+    "controlli UIA aggiornati) del risultato: non fare un screenshot extra se quello ti basta. Usa `passi` per "
+    "eseguire più azioni prevedibili in una sola chiamata. Usa `annota` per evidenziare elementi sullo schermo "
+    "senza cliccare. Per app normali di Windows (Esplora file, Impostazioni, Blocco note, Office) prova prima "
+    "controlli + usa_controllo. Se ricevi PRESA_CONTROLLO_UTENTE fermati subito."))
 
 
 # ---------------------------------------------------------------- schermo
@@ -47,6 +143,73 @@ def _monitor(numero):
         return monitor[numero]
 
 
+def _zona_monitor(numero=1):
+    s = _monitor(numero)
+    return {"left": s["left"], "top": s["top"], "width": s["width"], "height": s["height"]}
+
+
+def _zona_ultima():
+    if _ultima["larghezza"] > 0 and _ultima["altezza"] > 0:
+        s = _ultima["scala"] or 1.0
+        return {
+            "left": int(_ultima["sinistra"]),
+            "top": int(_ultima["alto"]),
+            "width": max(8, int(_ultima["larghezza"] / s)),
+            "height": max(8, int(_ultima["altezza"] / s)),
+        }
+    return _zona_monitor(_ultima.get("schermo", 1) or 1)
+
+
+def _attendi_assestamento(zona, massimo_ms=350, intervallo_ms=60):
+    """Attende brevemente che lo schermo si assesti dopo un'azione e restituisce l'ultima cattura PIL."""
+    scadenza = time.monotonic() + max(0, massimo_ms) / 1000.0
+    intervallo = max(20, intervallo_ms) / 1000.0
+    with mss.mss() as m:
+        grezza = m.grab(zona)
+        prec = PILImage.frombytes("RGB", grezza.size, grezza.bgra, "raw", "BGRX")
+        cambiato = False
+        while time.monotonic() < scadenza:
+            time.sleep(intervallo)
+            grezza = m.grab(zona)
+            curr = PILImage.frombytes("RGB", grezza.size, grezza.bgra, "raw", "BGRX")
+            diff = differenza_immagini(prec, curr)
+            if diff >= 2.0:
+                cambiato = True
+            elif cambiato:
+                return curr
+            prec = curr
+        return prec
+
+
+def _cattura_jpeg(zona, lato_max=LATO_MASSIMO, qualita=80, img=None):
+    if img is None:
+        with mss.mss() as m:
+            grezza = m.grab(zona)
+        img = PILImage.frombytes("RGB", grezza.size, grezza.bgra, "raw", "BGRX")
+    scala = min(1.0 if zona["width"] >= 600 else 2.0, lato_max / max(1, img.width, img.height))
+    if scala != 1.0:
+        img = img.resize((max(1, int(img.width * scala)), max(1, int(img.height * scala))), PILImage.LANCZOS)
+    _ultima.update(sinistra=zona["left"], alto=zona["top"], scala=scala, larghezza=img.width, altezza=img.height)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=qualita)
+    return buf.getvalue(), img.width, img.height, scala
+
+
+def _risposta_con_guarda(esito: str, guarda: bool, schermata_fn=None):
+    if not guarda:
+        return esito
+    if schermata_fn is not None:
+        jpeg, w, h = schermata_fn()
+    else:
+        vel = _velocita()
+        zona = _zona_ultima()
+        img = _attendi_assestamento(zona, vel["settle_ms"], vel["intervallo_ms"])
+        lato = min(LATO_RAPIDO, _lato_schermo(LATO_RAPIDO))
+        jpeg, w, h, _ = _cattura_jpeg(zona, lato_max=lato, qualita=QUALITA_RAPIDA, img=img)
+    return [Image(data=jpeg, format="jpeg"),
+            f"{esito} — Immagine {w}x{h} (coordinate per il prossimo passo)."]
+
+
 @server.tool()
 def schermi() -> str:
     """Elenca i monitor collegati (numero, risoluzione, posizione). Il numero 1 è il principale."""
@@ -56,27 +219,29 @@ def schermi() -> str:
 
 
 @server.tool()
-def screenshot(schermo: int = 1, x0: int = -1, y0: int = -1, x1: int = -1, y1: int = -1) -> list:
+def screenshot(schermo: int = 1, x0: int = -1, y0: int = -1, x1: int = -1, y1: int = -1,
+               finestra_attiva: bool = False) -> list:
     """Fotografa uno schermo (1 = principale). Con x0,y0,x1,y1 (coordinate dell'ultimo screenshot) fotografa solo
-    quella zona, ingrandita: serve per leggere dettagli piccoli. I clic successivi usano le coordinate
-    della NUOVA immagine."""
-    s = _monitor(schermo)
-    zona = {"left": s["left"], "top": s["top"], "width": s["width"], "height": s["height"]}
+    quella zona, ingrandita. Con finestra_attiva=True fotografa solo la finestra in primo piano."""
+    zona = None
+    if finestra_attiva and user32 is not None:
+        hwnd = user32.GetForegroundWindow()
+        rect = wt.RECT()
+        if hwnd and user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            w = rect.right - rect.left
+            h = rect.bottom - rect.top
+            if w >= 20 and h >= 20:
+                zona = {"left": rect.left, "top": rect.top, "width": w, "height": h}
+    if zona is None:
+        zona = _zona_monitor(schermo)
+        _ultima["schermo"] = schermo
     if min(x0, y0, x1, y1) >= 0 and x1 > x0 and y1 > y0:
         rx0, ry0 = _vero(x0, y0)
         rx1, ry1 = _vero(x1, y1)
         zona = {"left": rx0, "top": ry0, "width": max(8, rx1 - rx0), "height": max(8, ry1 - ry0)}
-    with mss.mss() as m:
-        grezza = m.grab(zona)
-    img = PILImage.frombytes("RGB", grezza.size, grezza.bgra, "raw", "BGRX")
-    scala = min(1.0 if zona["width"] >= 600 else 2.0, LATO_MASSIMO / max(img.width, img.height))
-    if scala != 1.0:
-        img = img.resize((max(1, int(img.width * scala)), max(1, int(img.height * scala))), PILImage.LANCZOS)
-    _ultima.update(sinistra=zona["left"], alto=zona["top"], scala=scala, larghezza=img.width, altezza=img.height)
-    buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=80)
-    return [Image(data=buf.getvalue(), format="jpeg"),
-            f"Immagine {img.width}x{img.height}: usa queste coordinate per cliccare."]
+    jpeg, w, h, _ = _cattura_jpeg(zona, lato_max=_lato_schermo(LATO_MASSIMO), qualita=80)
+    return [Image(data=jpeg, format="jpeg"),
+            f"Immagine {w}x{h}: usa queste coordinate per cliccare."]
 
 
 def _vero(x, y):
@@ -88,44 +253,76 @@ def _vero(x, y):
 SU_GIU = {"sinistro": (0x0002, 0x0004), "destro": (0x0008, 0x0010), "centrale": (0x0020, 0x0040)}
 
 
-def _sposta(x, y):
+def _sposta(x, y, attesa=0.025):
     vx, vy = _vero(x, y)
-    user32.SetCursorPos(vx, vy)
-    time.sleep(0.05)
+    if user32 is not None:
+        user32.SetCursorPos(vx, vy)
+    time.sleep(attesa)
+    _ultima_pos_jarvis.update(xy=(vx, vy), ts=time.monotonic())
     return vx, vy
 
 
-@server.tool()
-def clic(x: int, y: int, pulsante: str = "sinistro", doppio: bool = False) -> str:
-    """Clic nel punto (x, y) dell'ultimo screenshot. pulsante: sinistro, destro o centrale."""
+def _clic_interno(x: int, y: int, pulsante: str = "sinistro", doppio: bool = False) -> str:
+    _controlla_presa_mouse()
+    vel = _velocita()
+    vx, vy = _vero(x, y)
+    _notifica_overlay({"tipo": "cursore", "x": vx, "y": vy, "pulsante": pulsante, "doppio": doppio})
+    if vel["anteprima"] > 0:
+        time.sleep(vel["anteprima"])
     giu, su = SU_GIU.get(pulsante, SU_GIU["sinistro"])
-    vx, vy = _sposta(x, y)
+    vx, vy = _sposta(x, y, attesa=vel["pausa_clic"])
     for _ in range(2 if doppio else 1):
         user32.mouse_event(giu, 0, 0, 0, 0)
-        time.sleep(0.03)
+        time.sleep(0.025)
         user32.mouse_event(su, 0, 0, 0, 0)
-        time.sleep(0.08)
+        if doppio:
+            time.sleep(0.05)
     return f"clic {pulsante}{' doppio' if doppio else ''} in ({vx},{vy})"
 
 
 @server.tool()
-def trascina(x0: int, y0: int, x1: int, y1: int) -> str:
-    """Trascina con il tasto sinistro da (x0,y0) a (x1,y1) (coordinate dell'ultimo screenshot)."""
-    _sposta(x0, y0)
+def clic(x: int, y: int, pulsante: str = "sinistro", doppio: bool = False, guarda: bool = True):
+    """Clic nel punto (x, y) dell'ultimo screenshot. pulsante: sinistro, destro o centrale.
+    Con guarda=True (predefinito) restituisce subito lo screenshot aggiornato."""
+    _notifica_overlay({"tipo": "stato", "testo": f"Clic ({x}, {y})", "attivita": "clicca"})
+    esito = _clic_interno(x, y, pulsante=pulsante, doppio=doppio)
+    return _risposta_con_guarda(esito, guarda)
+
+
+def _trascina_interno(x0: int, y0: int, x1: int, y1: int) -> str:
+    _controlla_presa_mouse()
+    vx0, vy0 = _vero(x0, y0)
+    _notifica_overlay({"tipo": "cursore", "x": vx0, "y": vy0, "pulsante": "sinistro", "doppio": False})
+    _sposta(x0, y0, attesa=0.03)
     user32.mouse_event(0x0002, 0, 0, 0, 0)
-    passi = 12
-    for i in range(1, passi + 1):
-        _sposta(x0 + (x1 - x0) * i / passi, y0 + (y1 - y0) * i / passi)
+    passi_n = 10
+    for i in range(1, passi_n + 1):
+        _sposta(x0 + (x1 - x0) * i / passi_n, y0 + (y1 - y0) * i / passi_n, attesa=0.015)
     user32.mouse_event(0x0004, 0, 0, 0, 0)
     return "trascinato"
 
 
 @server.tool()
-def scorri(x: int, y: int, scatti: int = -3) -> str:
-    """Rotellina del mouse sopra (x, y): scatti negativi = giù, positivi = su."""
-    _sposta(x, y)
+def trascina(x0: int, y0: int, x1: int, y1: int, guarda: bool = True):
+    """Trascina con il tasto sinistro da (x0,y0) a (x1,y1) (coordinate dell'ultimo screenshot)."""
+    _notifica_overlay({"tipo": "stato", "testo": f"Trascino ({x0},{y0}) → ({x1},{y1})", "attivita": "clicca"})
+    esito = _trascina_interno(x0, y0, x1, y1)
+    return _risposta_con_guarda(esito, guarda)
+
+
+def _scorri_interno(x: int, y: int, scatti: int = -3) -> str:
+    _controlla_presa_mouse()
+    _sposta(x, y, attesa=0.02)
     user32.mouse_event(0x0800, 0, 0, ctypes.c_uint32(int(scatti) * 120).value, 0)
     return f"scorso di {scatti}"
+
+
+@server.tool()
+def scorri(x: int, y: int, scatti: int = -3, guarda: bool = True):
+    """Rotellina del mouse sopra (x, y): scatti negativi = giù, positivi = su."""
+    _notifica_overlay({"tipo": "stato", "testo": f"Scorro ({scatti})", "attivita": "clicca"})
+    esito = _scorri_interno(x, y, scatti=scatti)
+    return _risposta_con_guarda(esito, guarda)
 
 
 # ---------------------------------------------------------------- tastiera
@@ -147,9 +344,8 @@ def _invia(vk=0, scan=0, flag=0):
     user32.SendInput(1, ctypes.byref(i), ctypes.sizeof(_INPUT))
 
 
-@server.tool()
-def scrivi(testo: str) -> str:
-    """Scrive il testo nella finestra attiva (qualsiasi carattere, anche accentato). Per Invio usa tasti("enter")."""
+def _scrivi_interno(testo: str) -> str:
+    _controlla_presa_mouse()
     for c in testo:
         if c == "\n":
             _premi([0x0D])
@@ -159,8 +355,16 @@ def scrivi(testo: str) -> str:
             u = int.from_bytes(b[i:i + 2], "little")
             _invia(scan=u, flag=0x0004)            # KEYEVENTF_UNICODE
             _invia(scan=u, flag=0x0004 | 0x0002)   # + KEYUP
-        time.sleep(0.005)
+        time.sleep(0.004)
     return f"scritti {len(testo)} caratteri"
+
+
+@server.tool()
+def scrivi(testo: str, guarda: bool = True):
+    """Scrive il testo nella finestra attiva (qualsiasi carattere, anche accentato). Per Invio usa tasti("enter")."""
+    _notifica_overlay({"tipo": "stato", "testo": f"Scrivo: {testo[:30]}", "attivita": "scrive"})
+    esito = _scrivi_interno(testo)
+    return _risposta_con_guarda(esito, guarda)
 
 
 VK = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B, "tab": 0x09, "esc": 0x1B, "enter": 0x0D, "invio": 0x0D,
@@ -181,9 +385,8 @@ def _premi(codici):
         _invia(vk, user32.MapVirtualKeyW(vk, 0), (0x0001 if vk in ESTESI else 0) | 0x0002)
 
 
-@server.tool()
-def tasti(combinazione: str) -> str:
-    """Preme una combinazione, es. "ctrl+s", "alt+f4", "win+d", "enter", "ctrl+shift+esc"."""
+def _tasti_interno(combinazione: str) -> str:
+    _controlla_presa_mouse()
     codici = []
     for p in combinazione.lower().replace(" ", "").split("+"):
         if p not in VK:
@@ -191,6 +394,181 @@ def tasti(combinazione: str) -> str:
         codici.append(VK[p])
     _premi(codici)
     return f"premuto {combinazione}"
+
+
+@server.tool()
+def tasti(combinazione: str, guarda: bool = True):
+    """Preme una combinazione, es. "ctrl+s", "alt+f4", "win+d", "enter", "ctrl+shift+esc"."""
+    _notifica_overlay({"tipo": "stato", "testo": f"Tasti: {combinazione}", "attivita": "scrive"})
+    esito = _tasti_interno(combinazione)
+    return _risposta_con_guarda(esito, guarda)
+
+
+# ---------------------------------------------------------------- sequenza passi
+def _esegui_passi(azioni, esecutori, controlla_presa=None):
+    """Esegue una lista di azioni GUI in sequenza. Si ferma al primo errore o presa di controllo.
+    Restituisce (eseguiti, totale, errore, presa_controllo)."""
+    if not isinstance(azioni, list) or not azioni:
+        raise ValueError("azioni deve essere una lista non vuota")
+    if len(azioni) > MAX_PASSI:
+        raise ValueError(f"troppi passi ({len(azioni)}, massimo {MAX_PASSI})")
+    totale = len(azioni)
+    eseguiti = []
+    for idx, passo in enumerate(azioni, 1):
+        if not isinstance(passo, dict):
+            return eseguiti, totale, f"passo {idx}/{totale}: formato non valido", False
+        tipo = str(passo.get("azione") or passo.get("tipo") or "").strip().lower()
+        if tipo not in esecutori and tipo != "attendi":
+            return eseguiti, totale, f"passo {idx}/{totale}: azione sconosciuta '{tipo}'", False
+        try:
+            if controlla_presa and tipo != "attendi":
+                controlla_presa()
+            if tipo == "attendi":
+                ms = max(0, min(int(passo.get("ms", 300)), 5000))
+                time.sleep(ms / 1000.0)
+                eseguiti.append(f"{idx}. attendi {ms}ms")
+            else:
+                esito = esecutori[tipo](passo)
+                eseguiti.append(f"{idx}. {esito}")
+        except PresaControlloUtente as e:
+            return eseguiti, totale, f"fermato al passo {idx}/{totale}: {e}", True
+        except Exception as e:
+            return eseguiti, totale, f"errore al passo {idx}/{totale} ({tipo}): {e}", False
+    return eseguiti, totale, "", False
+
+
+@server.tool()
+def passi(azioni: list, guarda: bool = True):
+    """Esegue più azioni in una sola chiamata, fermandosi al primo errore.
+    Ogni elemento è un dict con chiave `azione`:
+      - clic: {azione: "clic", x, y, pulsante="sinistro", doppio=False}
+      - doppio_clic: {azione: "doppio_clic", x, y}
+      - trascina: {azione: "trascina", x0, y0, x1, y1}
+      - scorri: {azione: "scorri", x, y, scatti=-3}
+      - scrivi: {azione: "scrivi", testo}
+      - tasti: {azione: "tasti", combinazione}
+      - attendi: {azione: "attendi", ms=300}
+      - porta_davanti: {azione: "porta_davanti", titolo}
+      - usa_controllo: {azione: "usa_controllo", numero, tipo_azione="clic", testo=""}
+    """
+    _notifica_overlay({"tipo": "stato", "testo": f"Eseguo {len(azioni) if isinstance(azioni, list) else 0} passi",
+                       "attivita": "clicca"})
+    esecutori = {
+        "clic": lambda p: _clic_interno(int(p["x"]), int(p["y"]), str(p.get("pulsante", "sinistro")),
+                                        bool(p.get("doppio", False))),
+        "doppio_clic": lambda p: _clic_interno(int(p["x"]), int(p["y"]), "sinistro", True),
+        "trascina": lambda p: _trascina_interno(int(p["x0"]), int(p["y0"]), int(p["x1"]), int(p["y1"])),
+        "scorri": lambda p: _scorri_interno(int(p["x"]), int(p["y"]), int(p.get("scatti", -3))),
+        "scrivi": lambda p: _scrivi_interno(str(p.get("testo", ""))),
+        "tasti": lambda p: _tasti_interno(str(p.get("combinazione", ""))),
+        "porta_davanti": lambda p: porta_davanti(str(p.get("titolo", ""))),
+        "usa_controllo": lambda p: _usa_controllo_interno(int(p["numero"]), str(p.get("tipo_azione", "clic")),
+                                                          str(p.get("testo", ""))),
+    }
+    eseguiti, totale, errore, presa = _esegui_passi(azioni, esecutori, controlla_presa=_controlla_presa_mouse)
+    riepilogo = f"Eseguiti {len(eseguiti)}/{totale} passi" + (f" — {errore}" if errore else ".")
+    if presa:
+        raise PresaControlloUtente(riepilogo)
+    return _risposta_con_guarda(riepilogo, guarda)
+
+
+# ---------------------------------------------------------------- annotazioni
+_TIPI_FORME = {"cerchio", "riquadro", "freccia", "evidenzia", "testo", "passo", "tracciato", "lista", "fumetto"}
+
+
+def normalizza_forme(forme, converti_xy=_vero) -> list:
+    """Converte una lista di forme in coordinate schermo reali pronte per la sovrimpressione."""
+    if not isinstance(forme, list):
+        raise ValueError("forme deve essere una lista")
+    risultato = []
+    for f in forme[:20]:
+        if not isinstance(f, dict):
+            continue
+        tipo = str(f.get("tipo", "")).strip().lower()
+        if tipo not in _TIPI_FORME:
+            raise ValueError(f"tipo forma non supportato: {tipo}")
+        colore = str(f.get("colore", "#39D5FF"))[:16]
+        etichetta = str(f.get("etichetta", ""))[:80]
+        if tipo in ("cerchio", "testo", "passo"):
+            vx, vy = converti_xy(float(f["x"]), float(f["y"]))
+            voce = {"tipo": tipo, "x": vx, "y": vy, "colore": colore}
+            if tipo == "cerchio":
+                voce["raggio"] = max(8, min(int(f.get("raggio", 28)), 300))
+                if etichetta:
+                    voce["etichetta"] = etichetta
+            elif tipo == "testo":
+                voce["testo"] = str(f.get("testo", etichetta))[:120]
+            elif tipo == "passo":
+                voce["numero"] = str(f.get("numero", "1"))[:4]
+                if etichetta:
+                    voce["etichetta"] = etichetta
+            risultato.append(voce)
+        elif tipo == "tracciato":
+            punti_raw = f.get("punti")
+            if not isinstance(punti_raw, list) or len(punti_raw) < 2:
+                raise ValueError("tracciato richiede almeno 2 punti")
+            punti = []
+            for pt in punti_raw[:64]:
+                if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                    px, py = converti_xy(float(pt[0]), float(pt[1]))
+                    punti.append([px, py])
+            if len(punti) < 2:
+                raise ValueError("tracciato richiede almeno 2 punti validi")
+            voce = {"tipo": "tracciato", "punti": punti, "spessore": max(1, min(int(f.get("spessore", 3)), 12)),
+                    "colore": colore}
+            if etichetta:
+                voce["etichetta"] = etichetta
+            risultato.append(voce)
+        elif tipo == "lista":
+            vx, vy = converti_xy(float(f["x"]), float(f["y"]))
+            voci_raw = f.get("voci") or []
+            voci = []
+            for v in voci_raw[:12]:
+                if isinstance(v, dict):
+                    voci.append({"testo": str(v.get("testo", ""))[:90], "fatto": bool(v.get("fatto", False))})
+                else:
+                    voci.append({"testo": str(v)[:90], "fatto": False})
+            risultato.append({"tipo": "lista", "x": vx, "y": vy,
+                              "titolo": str(f.get("titolo", "Piano"))[:80], "voci": voci, "colore": colore})
+        elif tipo == "fumetto":
+            vx, vy = converti_xy(float(f["x"]), float(f["y"]))
+            risultato.append({"tipo": "fumetto", "x": vx, "y": vy,
+                              "testo": str(f.get("testo", etichetta))[:140],
+                              "dimensione": max(12, min(int(f.get("dimensione", 18)), 36)),
+                              "colore": colore})
+        else:
+            vx0, vy0 = converti_xy(float(f["x0"]), float(f["y0"]))
+            vx1, vy1 = converti_xy(float(f["x1"]), float(f["y1"]))
+            voce = {"tipo": tipo, "x0": vx0, "y0": vy0, "x1": vx1, "y1": vy1, "colore": colore}
+            if etichetta:
+                voce["etichetta"] = etichetta
+            risultato.append(voce)
+    return risultato
+
+
+@server.tool()
+def annota(forme: list, secondi: float = 8.0, pulisci: bool = True) -> str:
+    """Disegna forme temporanee in sovrimpressione sullo schermo (cerchio, riquadro, freccia, evidenzia, testo,
+    passo, tracciato, lista, fumetto) in coordinate dell'ultimo screenshot, senza cliccare."""
+    normalizzate = normalizza_forme(forme, _vero)
+    durata = max(1.0, min(float(secondi), 60.0))
+    _notifica_overlay({"tipo": "annota", "forme": normalizzate, "secondi": durata, "pulisci": bool(pulisci)})
+    return f"Mostrate {len(normalizzate)} annotazioni per {durata:.0f} secondi."
+
+
+@server.tool()
+def aggiorna_lista(titolo: str = "", indice: int = 0, fatto: bool = True) -> str:
+    """Spunta o deseleziona una voce (indice 0-based) di una checklist `lista` già mostrata in sovrimpressione."""
+    _notifica_overlay({"tipo": "aggiorna_lista", "titolo": str(titolo)[:80],
+                       "indice": int(indice), "fatto": bool(fatto)})
+    return f"Voce #{indice} aggiornata ({'fatto' if fatto else 'da fare'})."
+
+
+@server.tool()
+def pulisci_annotazioni() -> str:
+    """Cancella subito tutte le annotazioni visive dalla sovrimpressione."""
+    _notifica_overlay({"tipo": "pulisci"})
+    return "Annotazioni rimosse."
 
 
 # ---------------------------------------------------------------- finestre
@@ -326,11 +704,7 @@ def controlli(finestra: str = "", cerca: str = "", massimo: int = 150) -> str:
     return "\n".join(righe)
 
 
-@server.tool()
-def usa_controllo(numero: int, azione: str = "clic", testo: str = "") -> str:
-    """Agisce sul controllo con quel numero (dall'ultimo `controlli`). azione: clic (premere un pulsante, aprire
-    una voce), scrivi (mette `testo` in un campo, sostituendo quello che c'era), spunta (casella sì/no), seleziona
-    (voce di elenco o scheda), espandi (menu, albero, tendina). Poi richiama controlli per verificare."""
+def _usa_controllo_interno(numero: int, azione: str = "clic", testo: str = "") -> str:
     nomi = _inventario["nomi"]
     if not 1 <= numero <= len(nomi):
         raise ValueError(f"numero {numero} non valido: rileggi la finestra con controlli")
@@ -361,8 +735,26 @@ def usa_controllo(numero: int, azione: str = "clic", testo: str = "") -> str:
             c.GetInvokePattern().Invoke()
         except Exception:
             c.Click(simulateMove=False, waitTime=0.1)
-        time.sleep(0.3)
+        time.sleep(0.25)
         return f"cliccato «{c.Name}»"
+
+
+@server.tool()
+def usa_controllo(numero: int, azione: str = "clic", testo: str = "", guarda: bool = True):
+    """Agisce sul controllo con quel numero (dall'ultimo `controlli`). azione: clic, scrivi, spunta, seleziona,
+    espandi. Con guarda=True restituisce subito la lista aggiornata dei controlli (o lo screenshot se non leggibili)."""
+    _notifica_overlay({"tipo": "stato", "testo": f"Controllo #{numero} ({azione})",
+                       "attivita": "scrive" if azione == "scrivi" else "clicca"})
+    esito = _usa_controllo_interno(numero, azione=azione, testo=testo)
+    if not guarda:
+        return esito
+    try:
+        aggiornati = controlli(_inventario["finestra"], _inventario["cerca"], _inventario["massimo"])
+        if "nessun controllo leggibile" not in aggiornati:
+            return f"{esito}\n\n{aggiornati}"
+    except Exception:
+        pass
+    return _risposta_con_guarda(esito, True)
 
 
 if __name__ == "__main__":

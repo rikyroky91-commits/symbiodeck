@@ -2,6 +2,8 @@
 
 # 🧬 SymbioDeck: Jarvis, a multimodal AI assistant that sees, hears and runs your PC by voice
 
+> 📖 **New here or installing on another PC?** Read the **[Easy step-by-step guide](docs/GUIDA-FACILE.md)** (Italian, 3 minutes — works with Gemini Live, Claude, or 100% offline local models).
+
 *The goal: an assistant that perceives the room the way a person does, understands what is in front of it, spots
 problems and carries out even the hardest jobs on your PC **with nothing but your voice**. A Windows PC is the brain,
 an old Android tablet becomes its eyes and ears, and a Meta Quest 3 brings it into mixed reality.*

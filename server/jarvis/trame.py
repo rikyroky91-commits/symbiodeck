@@ -143,7 +143,29 @@ def descrivi_azione(nome, ingresso):
         return f"Passo all'esecutore: {_breve(i.get('description', ''), 50)}"
     if nome.startswith("mcp__"):
         parti = nome.split("__")
-        return f"Uso {parti[1] if len(parti) > 1 else nome}: {parti[-1].replace('_', ' ')}"
+        srv = parti[1] if len(parti) > 1 else nome
+        azione = parti[-1]
+        if srv == "schermo":
+            if azione == "passi":
+                n = len(i.get("azioni") or []) if isinstance(i.get("azioni"), list) else 0
+                return f"Eseguo {n} passi sullo schermo"
+            if azione == "annota":
+                return "Annoto lo schermo"
+            if azione == "aggiorna_lista":
+                return "Aggiorno la checklist sullo schermo"
+            if azione == "pulisci_annotazioni":
+                return "Pulisco le annotazioni"
+            if azione == "clic":
+                return f"Clicco in ({i.get('x', '?')}, {i.get('y', '?')})"
+            if azione == "scrivi":
+                return f"Scrivo sullo schermo: {_breve(i.get('testo', ''), 35)}"
+            if azione == "tasti":
+                return f"Premo {i.get('combinazione', '')}"
+            if azione == "usa_controllo":
+                return f"Uso il controllo #{i.get('numero', '?')}"
+        if srv == "jarvis" and azione == "pilota":
+            return f"Passo al pilota: {_breve(i.get('richiesta', ''), 50)}"
+        return f"Uso {srv}: {azione.replace('_', ' ')}"
     return f"Uso {nome}"
 
 

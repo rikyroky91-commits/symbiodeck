@@ -1,0 +1,562 @@
+"""Pilota rapido di Jarvis per l'interfaccia grafica (stile OpenAI Skydive).
+
+Due motori intercambiabili dietro la facciata `Pilota`:
+- `PilotaClaude`: processo `claude -p` dedicato e leggero (`--no-session-persistence`, solo MCP `schermo`,
+  prompt `pilota.md`, modello `sonnet`/`haiku`, effort `low`, protetto dalla stessa `guardia.py`).
+- `PilotaGemini`: loop visione-azione diretto su `gemini-3.8-flash` (`thinkingLevel: low`), senza overhead di
+  avvio CLI né consumo della quota Claude, con controllo in-process `guardia.controlla_azione_diretta`.
+
+Include anche `pulisci_immagini_sessione` per rimuovere gli screenshot base64 dai `.jsonl` dell'esecutore.
+"""
+import base64
+import json
+import os
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from . import gemini, guardia
+from .esecutore import QUI, Esecutore
+from .trame import descrivi_azione
+
+_IMMAGINE_RIMOSSA = {"type": "text", "text": "[immagine schermo rimossa per privacy]"}
+
+
+def _sostituisci_immagini(nodo):
+    """Rimuove ricorsivamente i blocchi immagine base64 da una struttura JSON. Ritorna (nuovo, conteggio)."""
+    if isinstance(nodo, dict):
+        if nodo.get("type") == "image":
+            src = nodo.get("source")
+            if isinstance(src, dict) and src.get("type") == "base64":
+                return dict(_IMMAGINE_RIMOSSA), 1
+        nuovo = {}
+        rimosse = 0
+        for k, v in nodo.items():
+            nv, c = _sostituisci_immagini(v)
+            nuovo[k] = nv
+            rimosse += c
+        return nuovo, rimosse
+    if isinstance(nodo, list):
+        nuova = []
+        rimosse = 0
+        for el in nodo:
+            ne, c = _sostituisci_immagini(el)
+            nuova.append(ne)
+            rimosse += c
+        return nuova, rimosse
+    return nodo, 0
+
+
+def pulisci_immagini_sessione(percorso_jsonl: Path) -> int:
+    """Rimuove gli screenshot base64 salvati da Claude Code in un file `.jsonl` di sessione.
+    Sostituisce il file atomicamente e restituisce il numero di immagini rimosse."""
+    p = Path(percorso_jsonl)
+    if not p.is_file():
+        return 0
+    try:
+        righe = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return 0
+    nuove_righe = []
+    totale = 0
+    for riga in righe:
+        if not riga.strip():
+            continue
+        try:
+            obj = json.loads(riga)
+        except ValueError:
+            nuove_righe.append(riga)
+            continue
+        pulito, c = _sostituisci_immagini(obj)
+        totale += c
+        nuove_righe.append(json.dumps(pulito, ensure_ascii=False))
+    if totale == 0:
+        return 0
+    tmp = p.with_suffix(".jsonl.tmp")
+    try:
+        tmp.write_text("\n".join(nuove_righe) + "\n", encoding="utf-8")
+        os.replace(tmp, p)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return 0
+    return totale
+
+
+def formatta_metriche(motore: str, velocita: str, durata_s: float, turni: int, azioni: int, esito: str,
+                      escalation: bool = False, presa_controllo: bool = False) -> str:
+    return (f"[PILOTA_METRICHE] motore={motore} velocita={velocita} durata_s={durata_s:.2f} "
+            f"turni={turni} azioni={azioni} esito={esito} escalation={int(bool(escalation))} "
+            f"presa_controllo={int(bool(presa_controllo))}")
+
+
+def _env_schermo(imp: dict, overlay_env: dict) -> dict:
+    env = {
+        "JARVIS_VELOCITA_PILOTA": str(imp.get("velocita_pilota") or "normale"),
+        "JARVIS_PRESA_MOUSE": "1" if imp.get("presa_controllo_mouse", True) else "0",
+        "JARVIS_LATO_SCHERMO": "1024",
+    }
+    if overlay_env:
+        env.update({k: str(v) for k, v in overlay_env.items()})
+    return env
+
+
+class PilotaClaude(Esecutore):
+    """Processo Claude Code dedicato al solo controllo GUI: zero persistenza, solo MCP schermo."""
+
+    def __init__(self, dati: Path, impostazioni, porta, chiave_interna, file_config):
+        dati.mkdir(parents=True, exist_ok=True)
+        super().__init__(dati, impostazioni, porta, chiave_interna, file_config)
+        self.sessione = None
+        self._overlay_env = {}
+
+    def imposta_overlay(self, env_dict: dict):
+        self._overlay_env = dict(env_dict or {})
+
+    def _cambia_sessione(self, nuova):
+        self.sessione = None
+
+    def _ricorda(self, sessione):
+        pass
+
+    def conta_domande(self):
+        return 0
+
+    def continuata_nell_app(self):
+        return False
+
+    def _file_mcp_pilota(self):
+        python = str(Path(sys.executable).with_name("python.exe"))
+        mcp = {
+            "mcpServers": {
+                "schermo": {
+                    "command": python,
+                    "args": [str(QUI / "schermo_mcp.py")],
+                    "env": _env_schermo(self.imp, self._overlay_env),
+                }
+            }
+        }
+        f = self.dati / "mcp-pilota.json"
+        f.write_text(json.dumps(mcp, indent=2), encoding="utf-8")
+        return f
+
+    def _comando(self, exe):
+        modello = self.imp.get("modello_pilota") or "sonnet"
+        if modello == "gemini":
+            modello = "sonnet"
+        return [
+            exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+            "--include-partial-messages", "--permission-mode", "bypassPermissions",
+            "--system-prompt-file", str(QUI / "pilota.md"),
+            "--tools", "",
+            "--settings", str(self._file_impostazioni()),
+            "--mcp-config", str(self._file_mcp_pilota()),
+            "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "",
+            "--no-session-persistence",
+            "--model", modello,
+            "--effort", self.imp.get("effort_pilota") or "low",
+        ]
+
+    def _firma(self):
+        return (
+            self.imp.get("modello_pilota"),
+            self.imp.get("effort_pilota"),
+            self.imp.get("velocita_pilota"),
+            self.imp.get("presa_controllo_mouse"),
+            tuple(sorted(self._overlay_env.items())),
+        )
+
+
+def _decl_schermo():
+    def d(nome, desc, props=None, req=()):
+        out = {"name": nome, "description": desc}
+        if props:
+            out["parameters"] = {"type": "OBJECT", "properties": props, "required": list(req)}
+        return out
+
+    return [{
+        "functionDeclarations": [
+            d("schermi", "Elenca i monitor collegati."),
+            d("screenshot", "Cattura lo schermo (o zona x0,y0,x1,y1, o finestra_attiva=True).",
+              {"schermo": {"type": "INTEGER"}, "x0": {"type": "INTEGER"}, "y0": {"type": "INTEGER"},
+               "x1": {"type": "INTEGER"}, "y1": {"type": "INTEGER"}, "finestra_attiva": {"type": "BOOLEAN"}}),
+            d("clic", "Clic alle coordinate (x,y) dell'ultimo screenshot.",
+              {"x": {"type": "INTEGER"}, "y": {"type": "INTEGER"}, "pulsante": {"type": "STRING"},
+               "doppio": {"type": "BOOLEAN"}, "guarda": {"type": "BOOLEAN"}}, ("x", "y")),
+            d("trascina", "Trascina da (x0,y0) a (x1,y1).",
+              {"x0": {"type": "INTEGER"}, "y0": {"type": "INTEGER"}, "x1": {"type": "INTEGER"},
+               "y1": {"type": "INTEGER"}, "guarda": {"type": "BOOLEAN"}}, ("x0", "y0", "x1", "y1")),
+            d("scorri", "Rotellina del mouse sopra (x,y).",
+              {"x": {"type": "INTEGER"}, "y": {"type": "INTEGER"}, "scatti": {"type": "INTEGER"},
+               "guarda": {"type": "BOOLEAN"}}, ("x", "y")),
+            d("scrivi", "Scrive testo nella finestra attiva.",
+              {"testo": {"type": "STRING"}, "guarda": {"type": "BOOLEAN"}}, ("testo",)),
+            d("tasti", "Preme una combinazione di tasti (es. ctrl+s, enter).",
+              {"combinazione": {"type": "STRING"}, "guarda": {"type": "BOOLEAN"}}, ("combinazione",)),
+            d("passi", "Esegue più azioni GUI in una sola chiamata.",
+              {"azioni": {"type": "ARRAY"}, "guarda": {"type": "BOOLEAN"}}, ("azioni",)),
+            d("finestre", "Elenca le finestre aperte."),
+            d("porta_davanti", "Porta davanti la finestra il cui titolo contiene `titolo`.",
+              {"titolo": {"type": "STRING"}}, ("titolo",)),
+            d("controlli", "Legge come testo i controlli UI Automation di una finestra.",
+              {"finestra": {"type": "STRING"}, "cerca": {"type": "STRING"}, "massimo": {"type": "INTEGER"}}),
+            d("usa_controllo", "Agisce su un controllo numerato dall'ultimo `controlli`.",
+              {"numero": {"type": "INTEGER"}, "azione": {"type": "STRING"}, "testo": {"type": "STRING"},
+               "guarda": {"type": "BOOLEAN"}}, ("numero",)),
+            d("annota", "Disegna forme temporanee in sovrimpressione senza cliccare.",
+              {"forme": {"type": "ARRAY"}, "secondi": {"type": "NUMBER"}, "pulisci": {"type": "BOOLEAN"}}, ("forme",)),
+            d("aggiorna_lista", "Spunta o deseleziona una voce (indice 0-based) di una checklist `lista`.",
+              {"titolo": {"type": "STRING"}, "indice": {"type": "INTEGER"}, "fatto": {"type": "BOOLEAN"}}, ("indice",)),
+            d("pulisci_annotazioni", "Rimuove le annotazioni dalla sovrimpressione."),
+        ]
+    }]
+
+
+STRUMENTI_PILOTA_GEMINI = _decl_schermo()
+
+
+class PilotaGemini:
+    """Loop visione-azione diretto via gemini-3.8-flash: bassa latenza, nessuna sessione salvata."""
+
+    MAX_TURNI = 20
+
+    def __init__(self, dati: Path, impostazioni, porta, chiave_interna, file_config,
+                 strumenti_mod=None, chiama_api=None):
+        self.dati = dati
+        self.imp = impostazioni
+        self.porta = porta
+        self.chiave_interna = chiave_interna
+        self.file_config = file_config
+        self.occupato = False
+        self.sottofondo = {}
+        self.progressi = []
+        self._overlay_env = {}
+        self._blocco = threading.Lock()
+        self._coda = []
+        self._ferma_ev = threading.Event()
+        self._su_testo = self._su_azione = self._su_fine = lambda *a: None
+        self._strumenti_mod = strumenti_mod
+        self._chiama_api = chiama_api
+        self.ultime_metriche = None
+
+    def ascoltatori(self, testo, azione, fine):
+        self._su_testo, self._su_azione, self._su_fine = testo, azione, fine
+
+    def imposta_overlay(self, env_dict: dict):
+        self._overlay_env = dict(env_dict or {})
+
+    def prepara(self):
+        pass
+
+    def nuova_conversazione(self):
+        with self._blocco:
+            self._coda.clear()
+
+    def interrompi(self):
+        self._ferma_ev.set()
+
+    def ferma(self):
+        self._ferma_ev.set()
+        self.occupato = False
+
+    def accoda(self, testo: str):
+        with self._blocco:
+            self._coda.append(testo)
+
+    def chiedi(self, testo: str, immagine=None):
+        with self._blocco:
+            if self.occupato:
+                self._coda.append(testo)
+                return
+            self.occupato = True
+            self._ferma_ev.clear()
+            self._coda.clear()
+        threading.Thread(target=self._esegui_loop, args=(testo,), daemon=True).start()
+
+    def _modulo_schermo(self):
+        if self._strumenti_mod is not None:
+            return self._strumenti_mod
+        from . import schermo_mcp
+        return schermo_mcp
+
+    def _chiedi_conferma_jarvis(self, descrizione, impronta_azione="", sempre_ok=False, alto=False):
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.porta}/jarvis/interno/conferma",
+            data=json.dumps({
+                "descrizione": descrizione,
+                "impronta": impronta_azione,
+                "sempre_ok": sempre_ok,
+                "alto": alto,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-Interno": self.chiave_interna},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=110) as r:
+                return bool(json.loads(r.read()).get("ok"))
+        except (OSError, ValueError):
+            return False
+
+    def _invoca_modello(self, corpo):
+        if self._chiama_api is not None:
+            return self._chiama_api(corpo)
+        modello = self.imp.get("gemini_modello") or gemini.MODELLO_VOCE
+        return gemini._post_json(modello, "generateContent", corpo, attesa=45)
+
+    def _applica_env_schermo(self):
+        for k, v in _env_schermo(self.imp, self._overlay_env).items():
+            os.environ[k] = v
+
+    def _esegui_tool(self, nome: str, args: dict):
+        mod = self._modulo_schermo()
+        fn = getattr(mod, nome, None)
+        if fn is None:
+            return {"errore": f"strumento sconosciuto: {nome}"}, None
+        livello = self.imp.get("conferme") or "irreversibili"
+        ok, motivo = guardia.controlla_azione_diretta(
+            f"mcp__schermo__{nome}", args or {}, livello=livello, chiedi_fn=self._chiedi_conferma_jarvis
+        )
+        if not ok:
+            return {"errore": motivo}, None
+        self._applica_env_schermo()
+        ris = fn(**(args or {}))
+        if isinstance(ris, list):
+            testi = []
+            jpeg_b64 = None
+            for item in ris:
+                if hasattr(item, "data") and getattr(item, "format", "") == "jpeg":
+                    jpeg_b64 = base64.b64encode(item.data).decode("ascii")
+                else:
+                    testi.append(str(item))
+            return {"risultato": " ".join(testi) or "Fatto."}, jpeg_b64
+        return {"risultato": str(ris)}, None
+
+    def _esegui_loop(self, testo_iniziale: str):
+        t0 = time.monotonic()
+        turni = 0
+        azioni = 0
+        errori_consecutivi = 0
+        escalation = False
+        presa = False
+        esito_finale = "ok"
+        risultato_testo = ""
+        errore_finale = None
+
+        try:
+            sistema = (QUI / "pilota.md").read_text(encoding="utf-8")
+        except OSError:
+            sistema = "Sei il pilota GUI di Jarvis. Rispondi in italiano in breve."
+
+        storia = [{"role": "user", "parts": [{"text": testo_iniziale}]}]
+        try:
+            for _ in range(self.MAX_TURNI):
+                if self._ferma_ev.is_set():
+                    esito_finale = "fermato"
+                    risultato_testo = "Operazione fermata."
+                    break
+                with self._blocco:
+                    extra = list(self._coda)
+                    self._coda.clear()
+                if extra:
+                    storia.append({"role": "user", "parts": [{"text": "Aggiornamento utente: " + " / ".join(extra)}]})
+
+                turni += 1
+                corpo = {
+                    "systemInstruction": {"parts": [{"text": sistema}]},
+                    "contents": list(storia),
+                    "tools": STRUMENTI_PILOTA_GEMINI,
+                    "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}},
+                }
+                risp = self._invoca_modello(corpo)
+                if not risp:
+                    esito_finale = "errore_modello"
+                    errore_finale = gemini.ULTIMO_ERRORE[0] or "risposta vuota da Gemini"
+                    break
+                parti = (((risp.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+                if parti:
+                    storia.append({"role": "model", "parts": parti})
+                chiamate = [p for p in parti if isinstance(p, dict) and "functionCall" in p]
+                testi = [p.get("text", "") for p in parti if isinstance(p, dict) and p.get("text") and not p.get("thought")]
+                if not chiamate:
+                    risultato_testo = "".join(testi).strip() or "Fatto."
+                    escalation = risultato_testo.startswith("[PASSA_ESECUTORE]")
+                    break
+
+                risposte_tool = []
+                immagini_extra = []
+                for p in chiamate:
+                    if self._ferma_ev.is_set():
+                        break
+                    fc = p["functionCall"]
+                    nome = fc.get("name", "")
+                    args = fc.get("args") or {}
+                    azioni += 1
+                    desc = descrivi_azione(f"mcp__schermo__{nome}", args)
+                    if desc:
+                        self._su_azione(desc)
+                    try:
+                        out, jpeg_b64 = self._esegui_tool(nome, args)
+                        if "errore" in out:
+                            errori_consecutivi += 1
+                        else:
+                            errori_consecutivi = 0
+                    except Exception as e:
+                        msg_err = str(e)
+                        if "PRESA_CONTROLLO_UTENTE" in msg_err:
+                            presa = True
+                            esito_finale = "presa_controllo"
+                            risultato_testo = "Ho lasciato il controllo perché hai spostato il mouse."
+                            break
+                        errori_consecutivi += 1
+                        out, jpeg_b64 = {"errore": msg_err}, None
+
+                    risposte_tool.append({"functionResponse": {"name": nome, "response": out}})
+                    if jpeg_b64:
+                        immagini_extra.append({"inlineData": {"mimeType": "image/jpeg", "data": jpeg_b64}})
+
+                if presa or self._ferma_ev.is_set():
+                    break
+                if errori_consecutivi >= 3:
+                    escalation = True
+                    esito_finale = "escalation"
+                    risultato_testo = "[PASSA_ESECUTORE] Il pilota ha incontrato 3 errori consecutivi."
+                    break
+                if risposte_tool:
+                    storia.append({"role": "user", "parts": risposte_tool + immagini_extra})
+            else:
+                escalation = True
+                esito_finale = "limite_turni"
+                risultato_testo = "[PASSA_ESECUTORE] Raggiunto il limite di turni del pilota."
+        except Exception as e:
+            esito_finale = "errore"
+            errore_finale = str(e)
+        finally:
+            self.occupato = False
+            self.ultime_metriche = formatta_metriche(
+                "gemini",
+                str(self.imp.get("velocita_pilota") or "normale"),
+                time.monotonic() - t0,
+                turni,
+                azioni,
+                esito_finale,
+                escalation=escalation,
+                presa_controllo=presa,
+            )
+            self._su_fine(risultato_testo, errore_finale)
+
+
+class Pilota:
+    """Facciata unificata: seleziona PilotaLive ('live'), PilotaGemini ('gemini') o PilotaClaude ('sonnet'/'haiku')."""
+
+    def __init__(self, dati: Path, impostazioni, porta, chiave_interna, file_config, log=print):
+        from .pilota_live import PilotaLive
+
+        self.dati = dati
+        self.imp = impostazioni
+        self.log = log
+        self.claude = PilotaClaude(dati / "claude", impostazioni, porta, chiave_interna, file_config)
+        self.gemini = PilotaGemini(dati / "gemini", impostazioni, porta, chiave_interna, file_config)
+        self.live = PilotaLive(dati / "live", impostazioni, porta, chiave_interna, file_config, solo_testo=True)
+        self._su_testo = self._su_azione = self._su_fine = lambda *a: None
+        self._t0 = 0.0
+        self._azioni = 0
+
+    def _usa_gemini(self):
+        return self.imp.get("modello_pilota") == "gemini" and gemini.pronto(self.imp)
+
+    def _usa_live(self):
+        return self.imp.get("modello_pilota") == "live" and gemini.pronto(self.imp)
+
+    def _attivo(self):
+        if self._usa_live():
+            return self.live
+        if self._usa_gemini():
+            return self.gemini
+        return self.claude
+
+    @property
+    def motore(self):
+        if self._usa_live():
+            return "live"
+        return "gemini" if self._usa_gemini() else "claude"
+
+    @property
+    def occupato(self):
+        return self.live.occupato or self.claude.occupato or self.gemini.occupato
+
+    @property
+    def progressi(self):
+        return self._attivo().progressi
+
+    def imposta_overlay(self, env_dict: dict):
+        self.live.imposta_overlay(env_dict)
+        self.claude.imposta_overlay(env_dict)
+        self.gemini.imposta_overlay(env_dict)
+
+    def invia_audio_pcm(self, pcm_16k: bytes):
+        if self._usa_live():
+            self.live.invia_audio_pcm(pcm_16k)
+
+    def ascoltatori(self, testo, azione, fine):
+        self._su_testo, self._su_azione, self._su_fine = testo, azione, fine
+        self.live.ascoltatori(testo, self._on_azione, self._on_fine_live)
+        self.gemini.ascoltatori(testo, self._on_azione, self._on_fine_gemini)
+        self.claude.ascoltatori(testo, self._on_azione, self._on_fine_claude)
+
+    def _on_azione(self, desc):
+        self._azioni += 1
+        self._su_azione(desc)
+
+    def _on_fine_live(self, risultato, errore):
+        if self.live.ultime_metriche:
+            self.log(self.live.ultime_metriche)
+        self._su_fine(risultato, errore)
+
+    def _on_fine_gemini(self, risultato, errore):
+        if self.gemini.ultime_metriche:
+            self.log(self.gemini.ultime_metriche)
+        self._su_fine(risultato, errore)
+
+    def _on_fine_claude(self, risultato, errore):
+        durata = time.monotonic() - self._t0 if self._t0 else 0.0
+        esc = str(risultato or "").strip().startswith("[PASSA_ESECUTORE]")
+        presa = "PRESA_CONTROLLO_UTENTE" in str(risultato or "")
+        self.log(formatta_metriche(
+            "claude",
+            str(self.imp.get("velocita_pilota") or "normale"),
+            durata,
+            0,
+            self._azioni,
+            "errore" if errore else "ok",
+            escalation=esc,
+            presa_controllo=presa,
+        ))
+        self._su_fine(risultato, errore)
+
+    def chiedi(self, testo: str):
+        self._t0 = time.monotonic()
+        self._azioni = 0
+        self._attivo().chiedi(testo)
+
+    def prepara(self):
+        if not self._usa_gemini() and not self._usa_live():
+            self.claude.prepara()
+
+    def interrompi(self):
+        self.live.interrompi()
+        self.claude.interrompi()
+        self.gemini.interrompi()
+
+    def ferma(self):
+        self.live.ferma()
+        self.claude.ferma()
+        self.gemini.ferma()
+
+    def nuova_conversazione(self):
+        self.live.nuova_conversazione()
+        self.claude.nuova_conversazione()
+        self.gemini.nuova_conversazione()

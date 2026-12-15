@@ -1844,6 +1844,51 @@ of Exile 2, WinRAR, EA SPORTS FC 27 Lite, GeForce NOW, scorciatoie; zero errori 
 tranne `test_jarvis_dal_meglio` (`test_voce_pronta_per_le_frasi_brevi`), che fallisce già da `f6d92be` (voce di
 riserva) e non riguarda questo lavoro. **Non provato**: un tocco su un'app più usata dal tablet in Wi-Fi.
 
+## Jarvis come Skydive (e oltre): pilota rapido, passi, sovrimpressione e privacy schermo (2026-12-15)
+Richiesta: portare su Jarvis tutte le funzioni di OpenAI Skydive (annunciato il 2026-12-14) e superarle.
+Piano completo in [docs/piano-skydive.md](docs/piano-skydive.md).
+
+- **Auto-verifica e azioni batch (`server/jarvis/schermo_mcp.py`)**: `clic`, `trascina`, `scorri`, `scrivi`, `tasti`
+  e `usa_controllo` hanno `guarda=True` di default e restituiscono subito lo screenshot rapido aggiornato (1024 px,
+  dopo auto-assestamento) o i controlli UI Automation aggiornati senza immagini. Nuovo strumento `passi(azioni)`
+  (fino a 25 azioni in una sola chiamata, stop al primo errore), `screenshot(..., finestra_attiva=True)`,
+  `annota(forme, secondi)` (cerchio, riquadro, freccia, evidenzia, testo, badge numerati `passo`, `tracciato` a mano
+  libera, checklist `lista` spuntabile con `aggiorna_lista`, `fumetto`) e `pulisci_annotazioni()`. Rilevamento dello
+  spostamento manuale del mouse (`PRESA_CONTROLLO_UTENTE`) per cedere subito il controllo all'utente.
+- **Sicurezza (`server/jarvis/guardia.py`)**: ispezione batch di ogni passo dentro `passi`, blocco di combinazioni
+  pericolose (`alt+f4`, `shift+delete`, `win+r`, `win+x`, `ctrl+alt+del`) e comandi distruttivi in `scrivi`,
+  esenzione sola lettura per `annota`/`aggiorna_lista`/`pulisci_annotazioni`/`screenshot`/`controlli`, e
+  `controlla_azione_diretta` fail-closed usata in-process da `PilotaGemini` e `PilotaLive`.
+- **Sovrimpressione Jarvis HUD v2 e freno (`server/jarvis/sovrimpressione.py`)**: processo separato Win32 Layered +
+  GDI+ click-through escluso dagli screenshot (`WDA_EXCLUDEFROMCAPTURE`): alone perimetrale sfumato + staffe
+  angolari HUD, **sfera olografica rotante di Jarvis** in alto al centro (con colori di stato di `jarvis.css`),
+  pillola HUD con **pulsante STOP cliccabile** (`WH_MOUSE_LL`), cursore olografico animato (scia + puntatore +
+  ripple), lavagna a 9 forme, si nasconde in modalità gioco (`gioco=True`). Hook `WH_KEYBOARD_LL` su `VK_ESCAPE`:
+  sia doppio Esc rapido sia Esc tenuto 1 s fermano subito il lavoro via `/jarvis/interno/ferma-lavoro`.
+- **Pilota tri-engine e streaming Live (`server/jarvis/pilota.py`, `pilota_live.py`, `pilota.md`, `cervello.py`,
+  `voce_mcp.py`, `gemini.py`)**: strumento `pilota(richiesta)` per la voce, instradato di default su
+  `PilotaLive` (client WebSocket RFC 6455 in sola stdlib su Gemini Live API `BidiGenerateContent` con stream
+  video continuo `dxcam`/`mss`, audio PCM e tool `NON_BLOCKING`), `PilotaGemini` (`gemini-3.8-flash` REST) o
+  `PilotaClaude` (`sonnet`/`haiku`, `--no-session-persistence`, solo MCP `schermo`, fallback automatico se manca la
+  chiave Gemini), con 3 velocità (`prudente`, `normale`, `razzo`, cambiabili anche a voce a zero token),
+  escalation automatica `[PASSA_ESECUTORE]` verso `esec` e log `[PILOTA_METRICHE]`. Con `salva_schermo=False`
+  (default), `pulisci_immagini_sessione` rimuove gli screenshot base64 dai `.jsonl` dell'esecutore a fine turno.
+- **Impostazioni, configurazione guidata multi-modello e guida facile (`principale.py`, `configura.py`,
+  `web/configura.html`, `web/impostazioni.html`, `web/jarvis.js`, `web/lingue/*.json`, `docs/GUIDA-FACILE.md`)**:
+  animazioni HUD distinte per attività (`ascolto`, `pensa`, `scrive`, `clicca`, `annota`, `parlo`, `conferma`),
+  scelta rapida del motore AI per qualsiasi PC nella configurazione guidata (`Gemini Live`, `Claude Code`, `Solo locale`),
+  salvataggio chiave Gemini in `jarvis-dati/gemini.json` (mai in `jarvis.json`), traduzioni complete in 6 lingue e
+  manuale passo-passo `docs/GUIDA-FACILE.md`.
+
+**Provato**: `tests/test_jarvis_skydive.py` (17 test su `schermo_mcp` 9 forme, `guardia`, `sovrimpressione` HUD v2 con
+UDP loopback, `WebSocketClient` TCP loopback RFC 6455, `PilotaLive` mockato con barge-in/tool `NON_BLOCKING`,
+`PilotaClaude`, `PilotaGemini` mockato, pulizia `.jsonl`, `cervello` e `principale`), `tests/test_lingue.py` (5/5),
+`tests/test_jarvis_dal_meglio.py`, `tests/tutti.py` (60/60 verdi).
+**Non provato**: rendering visivo reale Win32/GDI+ su monitor fisico sul PC di casa (RTX 3080 Ti), click reale sul
+tasto STOP HUD, sessione live reale contro `wss://generativelanguage.googleapis.com`, esclusione
+`WDA_EXCLUDEFROMCAPTURE` su cattura reale, hook `WH_KEYBOARD_LL` Esc reale, takeover mouse reale e benchmark sui 5
+compiti di prova.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

@@ -161,6 +161,8 @@ STRUMENTI_GEMINI = [{
     "functionDeclarations": [
         _decl("esegui", "Affida all'esecutore (Claude Code sul PC) qualsiasi compito su PC o rete. Torna subito.",
               {"richiesta": {"type": "STRING"}}, ("richiesta",)),
+        _decl("pilota", "Affida al pilota rapido dello schermo un compito di sola interfaccia grafica o annotazione.",
+              {"richiesta": {"type": "STRING"}}, ("richiesta",)),
         _decl("stato_lavoro", "A che punto è il lavoro dell'esecutore in sottofondo."),
         _decl("ferma_lavoro", "Ferma subito il lavoro in corso dell'esecutore."),
         _decl("casa", "Comanda luci, TV e prese collegate ad Alexa.",
@@ -247,6 +249,9 @@ class VoceGemini:
         if nome == "esegui":
             self._su_strumento("mcp__jarvis__esegui", {"richiesta": str(a.get("richiesta", ""))})
             return {"risultato": "Affidato all'esecutore: ci sta lavorando. Rispondi all'utente in una frase breve."}, None
+        if nome == "pilota":
+            self._su_strumento("mcp__jarvis__pilota", {"richiesta": str(a.get("richiesta", ""))})
+            return {"risultato": "Affidato al pilota rapido: ci sta lavorando. Rispondi all'utente in una frase breve."}, None
         try:
             if nome == "stato_lavoro":
                 d = self._interno("lavoro")

@@ -1,0 +1,958 @@
+"""Sovrimpressione trasparente sullo schermo di Windows con grafica HUD animata di Jarvis e freno d'emergenza.
+
+Processo leggero separato (`python -m jarvis.sovrimpressione`):
+- Finestra trasparente click-through esclusa dagli screenshot (`WDA_EXCLUDEFROMCAPTURE`): il modello non vede
+  i propri disegni e i clic attraversano lo schermo senza rubare il fuoco.
+- Grafica HUD originale di Jarvis (`web/jarvis.css`):
+  - Alone perimetrale morbido multi-livello + 4 staffe angolari HUD;
+  - Sfera olografica rotante in alto al centro (anelli concentrici + nucleo pulsante nel colore di stato);
+  - Pillola HUD scura sotto la sfera con testo live e tasto STOP circolare cliccabile (hook `WH_MOUSE_LL`);
+  - Cursore olografico Jarvis animato (scia fluida + puntatore + onda ripple al clic);
+  - Lavagna completa (`annota` / `aggiorna_lista`): cerchio, riquadro, freccia, evidenzia, testo, passo,
+    tracciato a mano libera, checklist `lista` spuntabile dal vivo, `fumetto`.
+- Hook tastiera (`WH_KEYBOARD_LL`) su `VK_ESCAPE`: doppio Esc rapido o Esc tenuto 1 s fermano subito il lavoro.
+"""
+import atexit
+import ctypes
+import ctypes.wintypes as wt
+import json
+import math
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+MAX_PACCHETTO = 16384
+WDA_EXCLUDEFROMCAPTURE = 0x00000011
+
+COLORI_STATO = {
+    "ascolto": "#39D5FF",
+    "seguito": "#8FF0FF",
+    "lavoro": "#FFB341",
+    "pensa": "#FFB341",
+    "scrive": "#60A5FA",
+    "clicca": "#39D5FF",
+    "pilota": "#39D5FF",
+    "live": "#39D5FF",
+    "annota": "#C084FC",
+    "parlo": "#4DFFB8",
+    "conferma": "#FF5468",
+    "fermato": "#FF5468",
+    "esecutore": "#A855F7",
+    "riposo": "#39D5FF",
+}
+
+STILI_ATTIVITA = {
+    "ascolto": {"colore": "#39D5FF", "animazione": "onda_voce", "etichetta": "IN ASCOLTO"},
+    "seguito": {"colore": "#8FF0FF", "animazione": "onda_voce", "etichetta": "IN ASCOLTO"},
+    "pensa": {"colore": "#FFB341", "animazione": "orbita_pensa", "etichetta": "PENSO…"},
+    "lavoro": {"colore": "#FFB341", "animazione": "orbita_pensa", "etichetta": "PENSO…"},
+    "scrive": {"colore": "#60A5FA", "animazione": "battito_scrive", "etichetta": "SCRIVO…"},
+    "clicca": {"colore": "#39D5FF", "animazione": "mirino_clicca", "etichetta": "PILOTA LIVE"},
+    "pilota": {"colore": "#39D5FF", "animazione": "mirino_clicca", "etichetta": "PILOTA LIVE"},
+    "live": {"colore": "#39D5FF", "animazione": "mirino_clicca", "etichetta": "PILOTA LIVE"},
+    "annota": {"colore": "#C084FC", "animazione": "pennello_annota", "etichetta": "DISEGNO…"},
+    "parlo": {"colore": "#4DFFB8", "animazione": "equalizzatore_parlo", "etichetta": "PARLO"},
+    "conferma": {"colore": "#FF5468", "animazione": "radar_allerta", "etichetta": "CONFERMA"},
+    "fermato": {"colore": "#FF5468", "animazione": "radar_allerta", "etichetta": "FERMATO"},
+    "esecutore": {"colore": "#A855F7", "animazione": "orbita_pensa", "etichetta": "ESECUTORE"},
+    "riposo": {"colore": "#39D5FF", "animazione": "onda_voce", "etichetta": "JARVIS"},
+}
+
+
+def stile_attivita(attivita: str) -> dict:
+    """Restituisce {colore, animazione, etichetta} per l'attività corrente di Jarvis."""
+    chiave = str(attivita or "riposo").strip().lower()
+    return dict(STILI_ATTIVITA.get(chiave, STILI_ATTIVITA["riposo"]))
+
+
+def rettangolo_tasto_stop(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 0):
+    """Restituisce (x0, y0, x1, y1) del pulsante circolare STOP nella pillola HUD in alto al centro."""
+    pw, ph = 380, 38
+    px = offset_x + (int(larghezza_monitor) - pw) // 2
+    py = offset_y + 74
+    cx = px + pw - 20
+    cy = py + ph // 2
+    r = 14
+    return (cx - r, cy - r, cx + r, cy + r)
+
+
+def punto_in_rettangolo(x: int, y: int, rect) -> bool:
+    x0, y0, x1, y1 = rect
+    return x0 <= x <= x1 and y0 <= y <= y1
+
+
+def interpola_cursore(prec, curr, t_norm: float):
+    """Interpolazione cubic ease-out tra posizione precedente e bersaglio."""
+    if not prec:
+        return float(curr[0]), float(curr[1])
+    t = max(0.0, min(1.0, float(t_norm)))
+    k = 1.0 - (1.0 - t) ** 3
+    return prec[0] + (curr[0] - prec[0]) * k, prec[1] + (curr[1] - prec[1]) * k
+
+
+def verifica_pacchetto(raw: bytes, token_atteso: str):
+    """Valida un pacchetto UDP JSON destinato alla sovrimpressione. Restituisce dict o None."""
+    if not raw or len(raw) > MAX_PACCHETTO or not token_atteso:
+        return None
+    try:
+        dati = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(dati, dict):
+        return None
+    if not secrets.compare_digest(str(dati.get("token", "")), str(token_atteso)):
+        return None
+    return dati
+
+
+class RilevatoreFreno:
+    """Rileva Esc tenuto premuto (>= 1.0 s) oppure doppio Esc rapido (<= 0.6 s)."""
+
+    def __init__(self, finestra_doppio: float = 0.6, durata_tenuto: float = 1.0):
+        self.finestra_doppio = float(finestra_doppio)
+        self.durata_tenuto = float(durata_tenuto)
+        self._premuto = False
+        self._inizio_pressione = None
+        self._ultimo_tap = None
+        self._scattato_tenuto = False
+
+    def evento(self, premuto: bool, ora: float = None):
+        t = time.monotonic() if ora is None else float(ora)
+        if premuto:
+            if not self._premuto:
+                self._premuto = True
+                self._inizio_pressione = t
+                self._scattato_tenuto = False
+                if self._ultimo_tap is not None and (t - self._ultimo_tap) <= self.finestra_doppio:
+                    self._ultimo_tap = None
+                    self._scattato_tenuto = True
+                    return "doppio_esc"
+                self._ultimo_tap = t
+            elif not self._scattato_tenuto and self._inizio_pressione is not None:
+                if (t - self._inizio_pressione) >= self.durata_tenuto:
+                    self._scattato_tenuto = True
+                    self._ultimo_tap = None
+                    return "esc_tenuto"
+        else:
+            self._premuto = False
+            self._inizio_pressione = None
+            self._scattato_tenuto = False
+        return None
+
+
+class StatoSovrimpressione:
+    """Stato puro della sovrimpressione, aggiornabile e potabile senza dipendenze grafiche."""
+
+    def __init__(self):
+        self.attivo = False
+        self.modalita = "pilota"
+        self.stato_jarvis = "riposo"
+        self.attivita = "riposo"
+        self.livello = 0.0
+        self.nascosto_gioco = False
+        self.didascalia = ""
+        self.cursore = None
+        self.cursore_prec = None
+        self.cursore_inizio = 0.0
+        self.annotazioni = []
+        self.avviso = None
+        self.chiudi_richiesto = False
+
+    @property
+    def visibile(self) -> bool:
+        if self.nascosto_gioco:
+            return False
+        return bool(self.attivo or self.annotazioni or self.cursore or self.avviso)
+
+    def stile_corrente(self) -> dict:
+        if self.avviso:
+            return stile_attivita("fermato")
+        chiave = self.attivita if self.attivita and self.attivita != "riposo" else (
+            self.stato_jarvis if self.stato_jarvis and self.stato_jarvis != "riposo" else self.modalita
+        )
+        return stile_attivita(chiave)
+
+    def colore_corrente(self) -> str:
+        return self.stile_corrente()["colore"]
+
+    def animazione_corrente(self) -> str:
+        return self.stile_corrente()["animazione"]
+
+    def pota(self, ora: float = None):
+        t = time.monotonic() if ora is None else float(ora)
+        if self.cursore and t >= self.cursore.get("scadenza", 0.0):
+            self.cursore = None
+        if self.avviso and t >= self.avviso.get("scadenza", 0.0):
+            self.avviso = None
+        self.annotazioni = [a for a in self.annotazioni if t < a.get("scadenza", 0.0)]
+
+    def applica(self, msg: dict, ora: float = None):
+        t = time.monotonic() if ora is None else float(ora)
+        tipo = str(msg.get("tipo", "")).strip().lower()
+        if tipo == "stato":
+            if "attivo" in msg:
+                self.attivo = bool(msg["attivo"])
+            if "modalita" in msg:
+                m = str(msg["modalita"]).strip().lower()
+                if m in ("pilota", "esecutore", "live"):
+                    self.modalita = m
+            if "stato_jarvis" in msg:
+                s = str(msg["stato_jarvis"]).strip().lower()
+                if s in COLORI_STATO:
+                    self.stato_jarvis = s
+            if "attivita" in msg:
+                a = str(msg["attivita"]).strip().lower()
+                if a in STILI_ATTIVITA:
+                    self.attivita = a
+            if "livello" in msg:
+                try:
+                    self.livello = max(0.0, min(1.0, float(msg["livello"])))
+                except (ValueError, TypeError):
+                    pass
+            if "testo" in msg:
+                self.didascalia = str(msg["testo"])[:120]
+            if not self.attivo:
+                self.cursore = None
+                self.cursore_prec = None
+                self.stato_jarvis = "riposo"
+                self.attivita = "riposo"
+        elif tipo == "cursore":
+            self.attivita = "clicca"
+            nx, ny = int(msg.get("x", 0)), int(msg.get("y", 0))
+            if self.cursore:
+                self.cursore_prec = (self.cursore["x"], self.cursore["y"])
+            elif self.cursore_prec is None:
+                self.cursore_prec = (nx, ny)
+            self.cursore_inizio = t
+            self.cursore = {
+                "x": nx,
+                "y": ny,
+                "pulsante": str(msg.get("pulsante", "sinistro")),
+                "doppio": bool(msg.get("doppio", False)),
+                "scadenza": t + max(0.25, min(float(msg.get("durata", 0.9)), 3.0)),
+            }
+        elif tipo == "annota":
+            self.attivita = "annota"
+            if msg.get("pulisci", True):
+                self.annotazioni = []
+            durata = max(1.0, min(float(msg.get("secondi", 8.0)), 60.0))
+            for f in (msg.get("forme") or [])[:20]:
+                if isinstance(f, dict):
+                    voce = dict(f)
+                    voce["scadenza"] = t + durata
+                    self.annotazioni.append(voce)
+        elif tipo == "aggiorna_lista":
+            self.attivita = "annota"
+            titolo = str(msg.get("titolo", "")).strip().lower()
+            idx = int(msg.get("indice", 0))
+            fatto = bool(msg.get("fatto", True))
+            bersaglio = None
+            for a in reversed(self.annotazioni):
+                if a.get("tipo") == "lista":
+                    if not titolo or str(a.get("titolo", "")).strip().lower() == titolo:
+                        bersaglio = a
+                        break
+            if bersaglio is not None:
+                voci = bersaglio.get("voci") or []
+                if 0 <= idx < len(voci) and isinstance(voci[idx], dict):
+                    voci[idx]["fatto"] = fatto
+        elif tipo == "pulisci":
+            self.annotazioni = []
+            self.cursore = None
+        elif tipo == "gioco":
+            self.nascosto_gioco = bool(msg.get("attivo", False))
+        elif tipo == "presa_controllo":
+            self.attivo = False
+            self.cursore = None
+            self.attivita = "fermato"
+            self.avviso = {"testo": "Controllo restituito all'utente", "scadenza": t + 1.8}
+        elif tipo == "fermato":
+            self.attivo = False
+            self.cursore = None
+            self.attivita = "fermato"
+            self.avviso = {"testo": "Fermato!", "scadenza": t + 1.5}
+        elif tipo == "chiudi":
+            self.chiudi_richiesto = True
+        self.pota(t)
+
+
+def _colore_argb(hex_colore: str, alpha: int = 255) -> int:
+    s = str(hex_colore or "").strip().lstrip("#")
+    if len(s) == 6:
+        try:
+            rgb = int(s, 16)
+            return ((alpha & 0xFF) << 24) | rgb
+        except ValueError:
+            pass
+    return ((alpha & 0xFF) << 24) | 0x39D5FF
+
+
+def _chiama_ferma_lavoro(porta: int, chiave: str):
+    if not porta or not chiave:
+        return
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{porta}/jarvis/interno/ferma-lavoro",
+        data=b"{}",
+        headers={"Content-Type": "application/json", "X-Interno": chiave},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=3):
+            pass
+    except OSError:
+        pass
+
+
+class GestoreSovrimpressione:
+    """Gestore lato server Jarvis: avvia il processo overlay su Windows e gli invia comandi UDP."""
+
+    def __init__(self, porta_jarvis: int, chiave_interna: str, log=print):
+        self.porta_jarvis = int(porta_jarvis)
+        self.chiave_interna = str(chiave_interna)
+        self.log = log
+        self.porta = 0
+        self.token = ""
+        self.proc = None
+        self._blocco = threading.Lock()
+        self._atexit_registrato = False
+
+    def avvia(self) -> bool:
+        if os.name != "nt" or os.environ.get("JARVIS_NO_OVERLAY") == "1":
+            return False
+        with self._blocco:
+            if self.proc is not None and self.proc.poll() is None and self.porta > 0:
+                return True
+            self.token = secrets.token_urlsafe(16)
+            comando = [sys.executable, "-m", "jarvis.sovrimpressione"]
+            env = dict(os.environ, JARVIS_PORTA=str(self.porta_jarvis), JARVIS_INTERNO=self.chiave_interna,
+                       JARVIS_OVERLAY_TOKEN=self.token)
+            try:
+                self.proc = subprocess.Popen(
+                    comando,
+                    cwd=str(Path(__file__).resolve().parent.parent),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    env=env,
+                    creationflags=0x08000000,
+                )
+            except OSError as e:
+                self.log("sovrimpressione non avviata:", repr(e)[:120])
+                self.proc = None
+                return False
+            scadenza = time.monotonic() + 4.0
+            riga = b""
+            while time.monotonic() < scadenza:
+                if self.proc.poll() is not None:
+                    break
+                riga = self.proc.stdout.readline()
+                if riga:
+                    break
+            try:
+                info = json.loads(riga.decode("utf-8", "replace"))
+                self.porta = int(info.get("porta", 0))
+            except (ValueError, TypeError):
+                self.porta = 0
+            if self.porta <= 0:
+                self.ferma()
+                return False
+            if not self._atexit_registrato:
+                atexit.register(self.ferma)
+                self._atexit_registrato = True
+            return True
+
+    def env(self) -> dict:
+        if self.porta > 0 and self.token:
+            return {"JARVIS_OVERLAY_PORTA": str(self.porta), "JARVIS_OVERLAY_TOKEN": self.token}
+        return {}
+
+    def invia(self, payload: dict):
+        if self.porta <= 0 or not self.token:
+            return
+        msg = dict(payload)
+        msg["token"] = self.token
+        try:
+            raw = json.dumps(msg, ensure_ascii=False).encode("utf-8")
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.setblocking(False)
+                s.sendto(raw, ("127.0.0.1", self.porta))
+        except OSError:
+            pass
+
+    def imposta_attivo(self, attivo: bool, didascalia: str = "", modalita: str = "pilota",
+                       stato_jarvis: str = "", livello: float = 0.0, attivita: str = ""):
+        payload = {"tipo": "stato", "attivo": bool(attivo), "testo": str(didascalia or "")[:120],
+                   "modalita": modalita, "livello": float(livello)}
+        if stato_jarvis:
+            payload["stato_jarvis"] = stato_jarvis
+        if attivita:
+            payload["attivita"] = attivita
+        self.invia(payload)
+
+    def imposta_gioco(self, in_gioco: bool):
+        self.invia({"tipo": "gioco", "attivo": bool(in_gioco)})
+
+    def pulisci(self):
+        self.invia({"tipo": "pulisci"})
+
+    def ferma(self):
+        with self._blocco:
+            if self.porta > 0 and self.token:
+                self.invia({"tipo": "chiudi"})
+            p, self.proc = self.proc, None
+            self.porta = 0
+            if p and p.poll() is None:
+                try:
+                    p.wait(1.5)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+
+
+# ---------------------------------------------------------------- Renderer Win32 + GDI+ (solo Windows)
+def _esegui_processo_windows():
+    if os.name != "nt":
+        return
+    user32 = ctypes.windll.user32
+    gdi32 = ctypes.windll.gdi32
+    gdiplus = ctypes.windll.gdiplus
+    kernel32 = ctypes.windll.kernel32
+    try:
+        user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except (AttributeError, OSError):
+        pass
+
+    # Firme esplicite per evitare troncamenti di handle/puntatori a 64 bit su Windows
+    kernel32.GetModuleHandleW.argtypes = [wt.LPCWSTR]
+    kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+    user32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    user32.DefWindowProcW.restype = ctypes.c_ssize_t
+    user32.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD,
+                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                       wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID]
+    user32.CreateWindowExW.restype = wt.HWND
+    user32.SetWindowsHookExW.argtypes = [ctypes.c_int, ctypes.c_void_p, wt.HINSTANCE, wt.DWORD]
+    user32.SetWindowsHookExW.restype = ctypes.c_void_p
+    user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, wt.WPARAM, wt.LPARAM]
+    user32.CallNextHookEx.restype = ctypes.c_ssize_t
+    user32.GetDC.argtypes = [wt.HWND]
+    user32.GetDC.restype = wt.HDC
+    gdi32.CreateCompatibleDC.argtypes = [wt.HDC]
+    gdi32.CreateCompatibleDC.restype = wt.HDC
+    gdi32.CreateDIBSection.argtypes = [wt.HDC, ctypes.c_void_p, wt.UINT, ctypes.POINTER(ctypes.c_void_p),
+                                       wt.HANDLE, wt.DWORD]
+    gdi32.CreateDIBSection.restype = wt.HBITMAP
+    gdi32.SelectObject.argtypes = [wt.HDC, wt.HGDIOBJ]
+    gdi32.SelectObject.restype = wt.HGDIOBJ
+    user32.UpdateLayeredWindow.argtypes = [wt.HWND, wt.HDC, ctypes.c_void_p, ctypes.c_void_p,
+                                           wt.HDC, ctypes.c_void_p, wt.COLORREF, ctypes.c_void_p, wt.DWORD]
+    user32.UpdateLayeredWindow.restype = wt.BOOL
+
+    vx = user32.GetSystemMetrics(76)   # SM_XVIRTUALSCREEN
+    vy = user32.GetSystemMetrics(77)   # SM_YVIRTUALSCREEN
+    vw = max(320, user32.GetSystemMetrics(78))  # SM_CXVIRTUALSCREEN
+    vh = max(240, user32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
+    pw_prim = max(320, user32.GetSystemMetrics(0))  # SM_CXSCREEN (monitor principale)
+    ph_prim = max(240, user32.GetSystemMetrics(1))  # SM_CYSCREEN
+    prim_ox = -vx
+    prim_oy = -vy
+
+    token_atteso = os.environ.get("JARVIS_OVERLAY_TOKEN", "")
+    jarvis_porta = int(os.environ.get("JARVIS_PORTA", "47802") or 47802)
+    jarvis_interno = os.environ.get("JARVIS_INTERNO", "")
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.setblocking(False)
+    porta_udp = sock.getsockname()[1]
+    sys.stdout.write(json.dumps({"porta": porta_udp}) + "\n")
+    sys.stdout.flush()
+
+    stato = StatoSovrimpressione()
+    freno = RilevatoreFreno()
+
+    class _GdiplusStartupInput(ctypes.Structure):
+        _fields_ = [("GdiplusVersion", wt.UINT), ("DebugEventCallback", ctypes.c_void_p),
+                    ("SuppressBackgroundThreads", wt.BOOL), ("SuppressExternalCodecs", wt.BOOL)]
+
+    gp_token = ctypes.c_void_p()
+    startup = _GdiplusStartupInput(1, None, False, False)
+    gdiplus.GdiplusStartup(ctypes.byref(gp_token), ctypes.byref(startup), None)
+
+    WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+
+    class _WNDCLASSEXW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wt.UINT), ("style", wt.UINT), ("lpfnWndProc", WNDPROC),
+            ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int), ("hInstance", wt.HINSTANCE),
+            ("hIcon", wt.HANDLE), ("hCursor", wt.HANDLE), ("hbrBackground", wt.HANDLE),
+            ("lpszMenuName", wt.LPCWSTR), ("lpszClassName", wt.LPCWSTR), ("hIconSm", wt.HANDLE),
+        ]
+
+    @WNDPROC
+    def _wndproc(hwnd, msg, wp, lp):
+        if msg == 0x0010:
+            user32.DestroyWindow(hwnd)
+            return 0
+        if msg == 0x0002:
+            user32.PostQuitMessage(0)
+            return 0
+        return user32.DefWindowProcW(hwnd, msg, wp, lp)
+
+    hinst = kernel32.GetModuleHandleW(None)
+    cls_name = "JarvisSkydiveOverlay"
+    wc = _WNDCLASSEXW(
+        cbSize=ctypes.sizeof(_WNDCLASSEXW), style=0, lpfnWndProc=_wndproc,
+        cbClsExtra=0, cbWndExtra=0, hInstance=hinst, hIcon=None, hCursor=None,
+        hbrBackground=None, lpszMenuName=None, lpszClassName=cls_name, hIconSm=None,
+    )
+    user32.RegisterClassExW(ctypes.byref(wc))
+
+    ex_style = 0x00080000 | 0x00000020 | 0x00000008 | 0x00000080 | 0x08000000
+    hwnd = user32.CreateWindowExW(ex_style, cls_name, "Jarvis Overlay", 0x80000000,
+                                  vx, vy, vw, vh, None, None, hinst, None)
+    try:
+        user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+    except Exception:
+        pass
+    user32.ShowWindow(hwnd, 8)
+
+    HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wt.WPARAM, wt.LPARAM)
+
+    class _KBDLLHOOKSTRUCT(ctypes.Structure):
+        _fields_ = [("vkCode", wt.DWORD), ("scanCode", wt.DWORD), ("flags", wt.DWORD),
+                    ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+    class _MSLLHOOKSTRUCT(ctypes.Structure):
+        _fields_ = [("pt", wt.POINT), ("mouseData", wt.DWORD), ("flags", wt.DWORD),
+                    ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+    @HOOKPROC
+    def _kbd_hook(nCode, wp, lp):
+        if nCode >= 0 and lp:
+            kb = ctypes.cast(lp, ctypes.POINTER(_KBDLLHOOKSTRUCT)).contents
+            if kb.vkCode == 0x1B:
+                premuto = wp in (0x0100, 0x0104)
+                esito = freno.evento(premuto)
+                if esito:
+                    stato.applica({"tipo": "fermato"})
+                    threading.Thread(target=_chiama_ferma_lavoro,
+                                     args=(jarvis_porta, jarvis_interno), daemon=True).start()
+        return user32.CallNextHookEx(None, nCode, wp, lp)
+
+    rect_stop_schermo = rettangolo_tasto_stop(pw_prim, 0, 0)
+
+    @HOOKPROC
+    def _mouse_hook(nCode, wp, lp):
+        if nCode >= 0 and lp and wp == 0x0201 and stato.visibile and stato.attivo:
+            ms = ctypes.cast(lp, ctypes.POINTER(_MSLLHOOKSTRUCT)).contents
+            if punto_in_rettangolo(ms.pt.x, ms.pt.y, rect_stop_schermo):
+                stato.applica({"tipo": "fermato"})
+                threading.Thread(target=_chiama_ferma_lavoro,
+                                 args=(jarvis_porta, jarvis_interno), daemon=True).start()
+                return 1
+        return user32.CallNextHookEx(None, nCode, wp, lp)
+
+    hook_kbd = user32.SetWindowsHookExW(13, _kbd_hook, None, 0)
+    hook_mouse = user32.SetWindowsHookExW(14, _mouse_hook, None, 0)
+
+    class _BITMAPINFOHEADER(ctypes.Structure):
+        _fields_ = [("biSize", wt.DWORD), ("biWidth", wt.LONG), ("biHeight", wt.LONG), ("biPlanes", wt.WORD),
+                    ("biBitCount", wt.WORD), ("biCompression", wt.DWORD), ("biSizeImage", wt.DWORD),
+                    ("biXPelsPerMeter", wt.LONG), ("biYPelsPerMeter", wt.LONG),
+                    ("biClrUsed", wt.DWORD), ("biClrImportant", wt.DWORD)]
+
+    class _BLENDFUNCTION(ctypes.Structure):
+        _fields_ = [("BlendOp", ctypes.c_byte), ("BlendFlags", ctypes.c_byte),
+                    ("SourceConstantAlpha", ctypes.c_byte), ("AlphaFormat", ctypes.c_byte)]
+
+    class _RECTF(ctypes.Structure):
+        _fields_ = [("X", ctypes.c_float), ("Y", ctypes.c_float),
+                    ("Width", ctypes.c_float), ("Height", ctypes.c_float)]
+
+    class _POINTF(ctypes.Structure):
+        _fields_ = [("X", ctypes.c_float), ("Y", ctypes.c_float)]
+
+    scr_dc = user32.GetDC(None)
+    mem_dc = gdi32.CreateCompatibleDC(scr_dc)
+    bmi = _BITMAPINFOHEADER(ctypes.sizeof(_BITMAPINFOHEADER), vw, -vh, 1, 32, 0, 0, 0, 0, 0, 0)
+    bits = ctypes.c_void_p()
+    dib = gdi32.CreateDIBSection(scr_dc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+    old_bmp = gdi32.SelectObject(mem_dc, dib)
+    blend = _BLENDFUNCTION(0, 0, 255, 1)
+    pt_dst = wt.POINT(vx, vy)
+    pt_src = wt.POINT(0, 0)
+    sz = wt.SIZE(vw, vh)
+
+    font_family = ctypes.c_void_p()
+    font = ctypes.c_void_p()
+    font_small = ctypes.c_void_p()
+    font_big = ctypes.c_void_p()
+    str_fmt = ctypes.c_void_p()
+    gdiplus.GdipCreateFontFamilyFromName("Segoe UI", None, ctypes.byref(font_family))
+    if font_family:
+        gdiplus.GdipCreateFont(font_family, ctypes.c_float(14.5), 1, 2, ctypes.byref(font))
+        gdiplus.GdipCreateFont(font_family, ctypes.c_float(11.0), 0, 2, ctypes.byref(font_small))
+        gdiplus.GdipCreateFont(font_family, ctypes.c_float(18.0), 1, 2, ctypes.byref(font_big))
+    gdiplus.GdipCreateStringFormat(0, 0, ctypes.byref(str_fmt))
+
+    def _disegna(ora: float):
+        ctypes.memset(bits, 0, vw * vh * 4)
+        if not stato.visibile:
+            user32.UpdateLayeredWindow(hwnd, scr_dc, ctypes.byref(pt_dst), ctypes.byref(sz),
+                                       mem_dc, ctypes.byref(pt_src), 0, ctypes.byref(blend), 2)
+            return
+        g = ctypes.c_void_p()
+        gdiplus.GdipCreateFromHDC(mem_dc, ctypes.byref(g))
+        gdiplus.GdipSetSmoothingMode(g, 4)
+
+        col_hex = stato.colore_corrente()
+        fase = ora * 2.2
+        respiro = 0.5 + 0.5 * math.sin(fase)
+
+        def _pen(argb, w=3.0, dashed=False):
+            p = ctypes.c_void_p()
+            gdiplus.GdipCreatePen1(wt.DWORD(argb), ctypes.c_float(w), 2, ctypes.byref(p))
+            if dashed:
+                gdiplus.GdipSetPenDashStyle(p, 1)  # Dash
+            return p
+
+        def _brush(argb):
+            b = ctypes.c_void_p()
+            gdiplus.GdipCreateSolidFill(wt.DWORD(argb), ctypes.byref(b))
+            return b
+
+        def _testo(txt, x, y, w, h, argb=0xFFFFFFFF, fnt=font):
+            if not fnt or not txt:
+                return
+            b = _brush(argb)
+            rect = _RECTF(float(x), float(y), float(w), float(h))
+            gdiplus.GdipDrawString(g, str(txt), -1, fnt, ctypes.byref(rect), str_fmt, b)
+            gdiplus.GdipDeleteBrush(b)
+
+        # 1. Alone perimetrale morbido multi-livello + staffe angolari HUD sul monitor principale
+        if stato.attivo:
+            for spess, alpha_base in ((14.0, 22), (8.0, 48), (4.0, 95), (2.0, 175)):
+                a = int(alpha_base * (0.8 + 0.2 * respiro))
+                p = _pen(_colore_argb(col_hex, a), spess)
+                gdiplus.GdipDrawRectangle(g, p, ctypes.c_float(prim_ox + spess / 2),
+                                          ctypes.c_float(prim_oy + spess / 2),
+                                          ctypes.c_float(pw_prim - spess), ctypes.c_float(ph_prim - spess))
+                gdiplus.GdipDeletePen(p)
+            p_ang = _pen(_colore_argb(col_hex, 230), 3.0)
+            L = 26.0
+            for ax, ay, dx, dy in (
+                (prim_ox + 6, prim_oy + 6, 1, 1),
+                (prim_ox + pw_prim - 6, prim_oy + 6, -1, 1),
+                (prim_ox + 6, prim_oy + ph_prim - 6, 1, -1),
+                (prim_ox + pw_prim - 6, prim_oy + ph_prim - 6, -1, -1),
+            ):
+                gdiplus.GdipDrawLine(g, p_ang, ctypes.c_float(ax), ctypes.c_float(ay),
+                                     ctypes.c_float(ax + dx * L), ctypes.c_float(ay))
+                gdiplus.GdipDrawLine(g, p_ang, ctypes.c_float(ax), ctypes.c_float(ay),
+                                     ctypes.c_float(ax), ctypes.c_float(ay + dy * L))
+            gdiplus.GdipDeletePen(p_ang)
+
+        # 2. Sfera olografica Jarvis in alto al centro (animazione distinta per attività) + pillola HUD con STOP
+        if stato.attivo or stato.avviso:
+            stile = stato.stile_corrente()
+            anim = stile["animazione"]
+            sx = prim_ox + pw_prim // 2
+            sy = prim_oy + 38
+            r_glow = 24 + int(8 * respiro + 10 * stato.livello)
+            bg_sfera = _brush(_colore_argb(col_hex, 55))
+            gdiplus.GdipFillEllipse(g, bg_sfera, ctypes.c_float(sx - r_glow), ctypes.c_float(sy - r_glow),
+                                    ctypes.c_float(r_glow * 2), ctypes.c_float(r_glow * 2))
+            gdiplus.GdipDeleteBrush(bg_sfera)
+
+            # Anelli rotanti (velocità in base all'attività)
+            vel_rot = 160.0 if anim == "orbita_pensa" else (110.0 if anim == "mirino_clicca" else 65.0)
+            ang1 = (ora * vel_rot) % 360
+            ang2 = (-ora * vel_rot * 1.5) % 360
+            p_ext = _pen(_colore_argb(col_hex, 225), 2.4, dashed=True)
+            gdiplus.GdipDrawArc(g, p_ext, ctypes.c_float(sx - 22), ctypes.c_float(sy - 22),
+                                ctypes.c_float(44), ctypes.c_float(44),
+                                ctypes.c_float(ang1), ctypes.c_float(270))
+            gdiplus.GdipDeletePen(p_ext)
+
+            p_int = _pen(_colore_argb("#8FF0FF" if anim != "radar_allerta" else "#FF5468", 210), 2.0)
+            gdiplus.GdipDrawArc(g, p_int, ctypes.c_float(sx - 15), ctypes.c_float(sy - 15),
+                                ctypes.c_float(30), ctypes.c_float(30),
+                                ctypes.c_float(ang2), ctypes.c_float(210))
+            gdiplus.GdipDeletePen(p_int)
+
+            # Effetti dedicati alle 7 animazioni
+            if anim == "orbita_pensa":
+                b_sat = _brush(_colore_argb("#FFD166", 240))
+                for k in range(3):
+                    a_sat = ora * 3.8 + k * (2.0 * math.pi / 3.0)
+                    ox = sx + 25.0 * math.cos(a_sat)
+                    oy = sy + 25.0 * math.sin(a_sat)
+                    gdiplus.GdipFillEllipse(g, b_sat, ctypes.c_float(ox - 3), ctypes.c_float(oy - 3),
+                                            ctypes.c_float(6), ctypes.c_float(6))
+                gdiplus.GdipDeleteBrush(b_sat)
+            elif anim == "equalizzatore_parlo":
+                b_eq = _brush(_colore_argb("#4DFFB8", 230))
+                for k in range(6):
+                    h_bar = 6.0 + 16.0 * (0.5 + 0.5 * math.sin(ora * 12.0 + k * 0.9)) * max(0.35, stato.livello or 0.7)
+                    bx = sx - 42 + k * 6 if k < 3 else sx + 24 + (k - 3) * 6
+                    gdiplus.GdipFillRectangle(g, b_eq, ctypes.c_float(bx), ctypes.c_float(sy - h_bar / 2),
+                                              ctypes.c_float(3.5), ctypes.c_float(h_bar))
+                gdiplus.GdipDeleteBrush(b_eq)
+            elif anim == "battito_scrive":
+                p_scan = _pen(_colore_argb("#60A5FA", 200), 2.0)
+                dx_scan = -16 + 32 * (0.5 + 0.5 * math.sin(ora * 7.0))
+                gdiplus.GdipDrawLine(g, p_scan, ctypes.c_float(sx + dx_scan), ctypes.c_float(sy - 14),
+                                     ctypes.c_float(sx + dx_scan), ctypes.c_float(sy + 14))
+                gdiplus.GdipDeletePen(p_scan)
+            elif anim == "radar_allerta":
+                rad_r = 16.0 + ((ora * 28.0) % 24.0)
+                p_rad = _pen(_colore_argb("#FF5468", int(220 * (1.0 - (rad_r - 16.0) / 24.0))), 2.2)
+                gdiplus.GdipDrawEllipse(g, p_rad, ctypes.c_float(sx - rad_r), ctypes.c_float(sy - rad_r),
+                                        ctypes.c_float(rad_r * 2), ctypes.c_float(rad_r * 2))
+                gdiplus.GdipDeletePen(p_rad)
+
+            # Nucleo pulsante
+            r_nuc = 7 + int(2 * respiro + 3 * stato.livello)
+            b_nuc = _brush(_colore_argb(col_hex, 245))
+            gdiplus.GdipFillEllipse(g, b_nuc, ctypes.c_float(sx - r_nuc), ctypes.c_float(sy - r_nuc),
+                                    ctypes.c_float(r_nuc * 2), ctypes.c_float(r_nuc * 2))
+            gdiplus.GdipDeleteBrush(b_nuc)
+
+            # Pillola HUD sotto la sfera
+            pw, ph = 380, 38
+            px = prim_ox + (pw_prim - pw) // 2
+            py = prim_oy + 74
+            bg_p = _brush(0xE0030A14)
+            gdiplus.GdipFillRectangle(g, bg_p, ctypes.c_float(px), ctypes.c_float(py),
+                                      ctypes.c_float(pw), ctypes.c_float(ph))
+            gdiplus.GdipDeleteBrush(bg_p)
+            pb = _pen(_colore_argb(col_hex, 200), 1.8)
+            gdiplus.GdipDrawRectangle(g, pb, ctypes.c_float(px), ctypes.c_float(py),
+                                      ctypes.c_float(pw), ctypes.c_float(ph))
+            gdiplus.GdipDeletePen(pb)
+
+            base_txt = stato.avviso["testo"] if stato.avviso else (stato.didascalia or stile["etichetta"])
+            hud_txt = f"{base_txt} ▍" if (anim == "battito_scrive" and int(ora * 3) % 2 == 0) else base_txt
+            _testo(hud_txt, px + 14, py + 9, pw - 58, 22, 0xFFE6F7FF, font)
+
+            # Pulsante circolare STOP a destra della pillola
+            if stato.attivo:
+                rx0, ry0, rx1, ry1 = rettangolo_tasto_stop(pw_prim, prim_ox, prim_oy)
+                b_stop = _brush(0xEEFF5468)
+                gdiplus.GdipFillEllipse(g, b_stop, ctypes.c_float(rx0), ctypes.c_float(ry0),
+                                        ctypes.c_float(rx1 - rx0), ctypes.c_float(ry1 - ry0))
+                gdiplus.GdipDeleteBrush(b_stop)
+                b_sq = _brush(0xFFFFFFFF)
+                scx, scy = (rx0 + rx1) / 2, (ry0 + ry1) / 2
+                gdiplus.GdipFillRectangle(g, b_sq, ctypes.c_float(scx - 4), ctypes.c_float(scy - 4),
+                                          ctypes.c_float(8), ctypes.c_float(8))
+                gdiplus.GdipDeleteBrush(b_sq)
+
+        # 3. Cursore olografico Jarvis animato (scia + puntatore + ripple)
+        if stato.cursore:
+            dt = max(0.0, ora - stato.cursore_inizio)
+            t_mov = min(1.0, dt / 0.14)
+            ix, iy = interpola_cursore(stato.cursore_prec, (stato.cursore["x"], stato.cursore["y"]), t_mov)
+            cx, cy = ix - vx, iy - vy
+            if stato.cursore_prec:
+                px0, py0 = stato.cursore_prec[0] - vx, stato.cursore_prec[1] - vy
+                p_scia = _pen(_colore_argb(col_hex, 110), 2.5)
+                gdiplus.GdipDrawLine(g, p_scia, ctypes.c_float(px0), ctypes.c_float(py0),
+                                     ctypes.c_float(cx), ctypes.c_float(cy))
+                gdiplus.GdipDeletePen(p_scia)
+
+            # Onda ripple al clic
+            ripple_t = min(1.0, dt / 0.65)
+            r_rip = 8.0 + 30.0 * ripple_t
+            a_rip = int(220 * (1.0 - ripple_t))
+            if a_rip > 5:
+                p_rip = _pen(_colore_argb(col_hex, a_rip), 2.5)
+                gdiplus.GdipDrawEllipse(g, p_rip, ctypes.c_float(cx - r_rip), ctypes.c_float(cy - r_rip),
+                                        ctypes.c_float(r_rip * 2), ctypes.c_float(r_rip * 2))
+                gdiplus.GdipDeletePen(p_rip)
+
+            # Puntatore olografico triangolare distinto dal cursore Windows
+            pts = (_POINTF * 4)(
+                _POINTF(cx, cy),
+                _POINTF(cx + 16, cy + 8),
+                _POINTF(cx + 7, cy + 10),
+                _POINTF(cx + 4, cy + 19),
+            )
+            b_cur = _brush(_colore_argb(col_hex, 240))
+            gdiplus.GdipFillPolygon(g, b_cur, pts, 4, 0)
+            gdiplus.GdipDeleteBrush(b_cur)
+            p_cur = _pen(0xFFFFFFFF, 1.5)
+            gdiplus.GdipDrawPolygon(g, p_cur, pts, 4)
+            gdiplus.GdipDeletePen(p_cur)
+
+        # 4. Lavagna desktop (9 forme)
+        for f in stato.annotazioni:
+            tipo = f.get("tipo")
+            c_hex = f.get("colore", "#39D5FF")
+            argb = _colore_argb(c_hex, 235)
+            if tipo == "cerchio":
+                cx, cy, r = f["x"] - vx, f["y"] - vy, f.get("raggio", 28)
+                p = _pen(argb, 3.5)
+                gdiplus.GdipDrawEllipse(g, p, ctypes.c_float(cx - r), ctypes.c_float(cy - r),
+                                        ctypes.c_float(r * 2), ctypes.c_float(r * 2))
+                gdiplus.GdipDeletePen(p)
+                if f.get("etichetta"):
+                    _testo(f["etichetta"], cx - r, cy + r + 4, max(180, r * 2), 26, argb)
+            elif tipo == "riquadro":
+                x0, y0 = min(f["x0"], f["x1"]) - vx, min(f["y0"], f["y1"]) - vy
+                rw, rh = abs(f["x1"] - f["x0"]), abs(f["y1"] - f["y0"])
+                p = _pen(argb, 3.5)
+                gdiplus.GdipDrawRectangle(g, p, ctypes.c_float(x0), ctypes.c_float(y0),
+                                          ctypes.c_float(rw), ctypes.c_float(rh))
+                gdiplus.GdipDeletePen(p)
+                if f.get("etichetta"):
+                    _testo(f["etichetta"], x0, max(4, y0 - 26), max(220, rw), 26, argb)
+            elif tipo == "evidenzia":
+                x0, y0 = min(f["x0"], f["x1"]) - vx, min(f["y0"], f["y1"]) - vy
+                rw, rh = abs(f["x1"] - f["x0"]), abs(f["y1"] - f["y0"])
+                b = _brush(_colore_argb(c_hex, 75))
+                gdiplus.GdipFillRectangle(g, b, ctypes.c_float(x0), ctypes.c_float(y0),
+                                          ctypes.c_float(rw), ctypes.c_float(rh))
+                gdiplus.GdipDeleteBrush(b)
+            elif tipo == "freccia":
+                x0, y0, x1, y1 = f["x0"] - vx, f["y0"] - vy, f["x1"] - vx, f["y1"] - vy
+                p = _pen(argb, 4.0)
+                gdiplus.GdipDrawLine(g, p, ctypes.c_float(x0), ctypes.c_float(y0),
+                                     ctypes.c_float(x1), ctypes.c_float(y1))
+                ang = math.atan2(y1 - y0, x1 - x0)
+                for off in (2.6, -2.6):
+                    px = x1 + 14 * math.cos(ang + off)
+                    py = y1 + 14 * math.sin(ang + off)
+                    gdiplus.GdipDrawLine(g, p, ctypes.c_float(x1), ctypes.c_float(y1),
+                                         ctypes.c_float(px), ctypes.c_float(py))
+                gdiplus.GdipDeletePen(p)
+            elif tipo == "testo":
+                tx, ty = f["x"] - vx, f["y"] - vy
+                bg = _brush(0xCC061019)
+                gdiplus.GdipFillRectangle(g, bg, ctypes.c_float(tx - 6), ctypes.c_float(ty - 4),
+                                          ctypes.c_float(260), ctypes.c_float(28))
+                gdiplus.GdipDeleteBrush(bg)
+                _testo(f.get("testo", ""), tx, ty, 250, 24, argb)
+            elif tipo == "passo":
+                cx, cy = f["x"] - vx, f["y"] - vy
+                b = _brush(argb)
+                gdiplus.GdipFillEllipse(g, b, ctypes.c_float(cx - 16), ctypes.c_float(cy - 16),
+                                        ctypes.c_float(32), ctypes.c_float(32))
+                gdiplus.GdipDeleteBrush(b)
+                _testo(f.get("numero", "1"), cx - 7, cy - 11, 24, 24, 0xFF030A14)
+                if f.get("etichetta"):
+                    _testo(f["etichetta"], cx + 22, cy - 10, 240, 26, 0xFFFFFFFF)
+            elif tipo == "tracciato":
+                punti = f.get("punti") or []
+                if len(punti) >= 2:
+                    p = _pen(argb, float(f.get("spessore", 3)))
+                    for i in range(len(punti) - 1):
+                        gdiplus.GdipDrawLine(g, p,
+                                             ctypes.c_float(punti[i][0] - vx), ctypes.c_float(punti[i][1] - vy),
+                                             ctypes.c_float(punti[i + 1][0] - vx), ctypes.c_float(punti[i + 1][1] - vy))
+                    gdiplus.GdipDeletePen(p)
+                    if f.get("etichetta"):
+                        _testo(f["etichetta"], punti[0][0] - vx, punti[0][1] - vy - 24, 220, 24, argb)
+            elif tipo == "lista":
+                lx, ly = f["x"] - vx, f["y"] - vy
+                voci = f.get("voci") or []
+                lw = 320
+                lh = 36 + max(1, len(voci)) * 24 + 10
+                bg = _brush(0xDF04101E)
+                gdiplus.GdipFillRectangle(g, bg, ctypes.c_float(lx), ctypes.c_float(ly),
+                                          ctypes.c_float(lw), ctypes.c_float(lh))
+                gdiplus.GdipDeleteBrush(bg)
+                pl = _pen(argb, 2.0)
+                gdiplus.GdipDrawRectangle(g, pl, ctypes.c_float(lx), ctypes.c_float(ly),
+                                          ctypes.c_float(lw), ctypes.c_float(lh))
+                gdiplus.GdipDeletePen(pl)
+                _testo(f.get("titolo", "Piano"), lx + 12, ly + 8, lw - 24, 24, argb)
+                for idx, v in enumerate(voci):
+                    vy_row = ly + 36 + idx * 24
+                    fatto = bool(v.get("fatto")) if isinstance(v, dict) else False
+                    txt_v = v.get("testo", "") if isinstance(v, dict) else str(v)
+                    col_v = 0xFF4DFFB8 if fatto else 0xFFDFF6FF
+                    pref = "✓ " if fatto else "○ "
+                    _testo(pref + txt_v, lx + 12, vy_row, lw - 24, 22, col_v, font_small)
+            elif tipo == "fumetto":
+                fx, fy = f["x"] - vx, f["y"] - vy
+                txt = str(f.get("testo", ""))
+                fnt_u = font_big if int(f.get("dimensione", 18)) >= 20 else font
+                bw = max(140, min(420, len(txt) * 11 + 28))
+                bh = 36
+                bg = _brush(0xE0061019)
+                gdiplus.GdipFillRectangle(g, bg, ctypes.c_float(fx), ctypes.c_float(fy),
+                                          ctypes.c_float(bw), ctypes.c_float(bh))
+                gdiplus.GdipDeleteBrush(bg)
+                pf = _pen(argb, 2.0)
+                gdiplus.GdipDrawRectangle(g, pf, ctypes.c_float(fx), ctypes.c_float(fy),
+                                          ctypes.c_float(bw), ctypes.c_float(bh))
+                gdiplus.GdipDeletePen(pf)
+                _testo(txt, fx + 12, fy + 6, bw - 24, bh - 10, argb, fnt_u)
+
+        gdiplus.GdipDeleteGraphics(g)
+        user32.UpdateLayeredWindow(hwnd, scr_dc, ctypes.byref(pt_dst), ctypes.byref(sz),
+                                   mem_dc, ctypes.byref(pt_src), 0, ctypes.byref(blend), 2)
+
+    msg = wt.MSG()
+    ultimo_draw = 0.0
+    sporco = True
+    try:
+        while not stato.chiudi_richiesto:
+            while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
+                if msg.message == 0x0012:
+                    stato.chiudi_richiesto = True
+                    break
+                user32.TranslateMessage(ctypes.byref(msg))
+                user32.DispatchMessageW(ctypes.byref(msg))
+            while True:
+                try:
+                    raw, _ = sock.recvfrom(MAX_PACCHETTO + 1)
+                except BlockingIOError:
+                    break
+                except OSError:
+                    break
+                pacchetto = verifica_pacchetto(raw, token_atteso)
+                if pacchetto:
+                    stato.applica(pacchetto)
+                    sporco = True
+            ora = time.monotonic()
+            era_vis = stato.visibile
+            stato.pota(ora)
+            if era_vis != stato.visibile:
+                sporco = True
+            if sporco or (stato.visibile and ora - ultimo_draw >= 0.033):
+                _disegna(ora)
+                ultimo_draw = ora
+                sporco = False
+            time.sleep(0.02 if stato.visibile else 0.05)
+    finally:
+        if hook_kbd:
+            user32.UnhookWindowsHookEx(hook_kbd)
+        if hook_mouse:
+            user32.UnhookWindowsHookEx(hook_mouse)
+        if font:
+            gdiplus.GdipDeleteFont(font)
+        if font_small:
+            gdiplus.GdipDeleteFont(font_small)
+        if font_big:
+            gdiplus.GdipDeleteFont(font_big)
+        if font_family:
+            gdiplus.GdipDeleteFontFamily(font_family)
+        if str_fmt:
+            gdiplus.GdipDeleteStringFormat(str_fmt)
+        gdi32.SelectObject(mem_dc, old_bmp)
+        gdi32.DeleteObject(dib)
+        gdi32.DeleteDC(mem_dc)
+        user32.ReleaseDC(None, scr_dc)
+        user32.DestroyWindow(hwnd)
+        gdiplus.GdiplusShutdown(gp_token)
+        sock.close()
+
+
+if __name__ == "__main__":
+    _esegui_processo_windows()

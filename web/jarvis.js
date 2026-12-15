@@ -782,6 +782,15 @@
     c.appendChild(riga("Modello dei compiti", "esegue tutto sul PC · Opus: come Claude Code nell'app",
       scelte("modello_compiti", MODELLI)));
     c.appendChild(riga("Ragionamento dei compiti", "più alto: più accurato ma più lento", scelte("effort_compiti", LIVELLI)));
+    gruppo(c, "Pilota schermo (stile Skydive)");
+    c.appendChild(riga("Pilota rapido", "usa mouse, tastiera e annotazioni su schermo in tempo reale", interruttore("pilota_attivo")));
+    c.appendChild(riga("Modello del pilota", "Gemini 3.8 Flash non consuma quota Claude",
+      scelte("modello_pilota", [["live", "Live (streaming)"], ["sonnet", "Sonnet"], ["haiku", "Haiku"], ["gemini", "Gemini 3.8 Flash"]])));
+    c.appendChild(riga("Ragionamento del pilota", "basso: più rapido", scelte("effort_pilota", [["low", "Basso"], ["medium", "Medio"], ["high", "Alto"]])));
+    c.appendChild(riga("Velocità del pilota", "razzo: zero attese extra", scelte("velocita_pilota", [["prudente", "Prudente"], ["normale", "Normale"], ["razzo", "Razzo"]])));
+    c.appendChild(riga("Sovrimpressione", "cursore fantasma, didascalia e freno Esc ×2 esclusi dagli screenshot", interruttore("sovrimpressione")));
+    c.appendChild(riga("Cedi al mouse", "se sposti il mouse Jarvis si ferma subito", interruttore("presa_controllo_mouse")));
+    c.appendChild(riga("Salva screenshot nelle sessioni", "spento: pulisce le immagini dai file di Claude Code", interruttore("salva_schermo")));
     c.appendChild(riga("Interrompibile", "mentre parla ti ascolta: se gli parli sopra si ferma", interruttore("interrompibile")));
     c.appendChild(riga("Cancellazione dell'eco sul PC", "toglie la sua voce dal microfono: puoi interromperlo o dire «Hey Jarvis» mentre parla", interruttore("aec_pc")));
     c.appendChild(riga("Cancellazione dell'eco del tablet", "quella di Android, se il tablet ce l'ha (lo SHIELD no)", interruttore("eco")));

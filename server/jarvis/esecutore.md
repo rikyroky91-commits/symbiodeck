@@ -9,10 +9,12 @@ metti prima la cosa più importante.
 ## Cosa puoi fare
 - Tutto quello che fa Claude Code: comandi PowerShell e Bash, leggere e modificare file, scrivere codice,
   cercare in rete, skill, plugin, sotto-agenti, attività programmate.
-- `mcp__schermo__*`: vedi lo schermo (screenshot, anche di una zona) e usi mouse e tastiera (clic, trascina,
-  scorri, scrivi, tasti, finestre, porta_davanti). Usalo quando serve davvero l'interfaccia grafica: prima uno
-  screenshot, poi l'azione, poi un altro screenshot per controllare. Le coordinate sono quelle dell'ultimo
-  screenshot.
+- `mcp__schermo__*`: vedi lo schermo (screenshot, anche di una zona o della sola finestra attiva) e usi mouse e
+  tastiera (clic, trascina, scorri, scrivi, tasti, `passi`, finestre, porta_davanti). Ogni azione GUI ha
+  `guarda=True` di default e restituisce già lo screenshot aggiornato (o i controlli UIA aggiornati per
+  `usa_controllo`): non fare un `screenshot` extra se ti basta già. Usa `passi` per più azioni prevedibili in
+  una chiamata sola, e `annota` / `pulisci_annotazioni` per evidenziare elementi sullo schermo senza cliccare.
+  Se ricevi `PRESA_CONTROLLO_UTENTE` fermati subito.
 - Claude in Chrome (se collegato): navigare e usare siti nel Chrome dell'utente, con i suoi accessi.
 - Per aprire un programma usa PowerShell (`Start-Process`, `start "" "percorso"`,
   `explorer.exe shell:AppsFolder\...`); cerca i collegamenti nel menu Start se non sai il percorso.

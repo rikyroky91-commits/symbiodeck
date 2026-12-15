@@ -103,6 +103,7 @@
   });
 })();
 </script>
+    <a href="https://github.com/rikyroky91-commits/symbiodeck/blob/feat/jarvis-skydive-live/docs/GUIDA-FACILE.md" target="_blank" rel="noopener">📖 Guida facile</a>
     <a id="vai-impostazioni" href="/impostazioni">⚙️ Impostazioni</a>
   </div>
 </header>
@@ -151,6 +152,25 @@
     <p class="sotto">Dici "Hey Jarvis" al tablet e Claude Code fa sul PC quello che chiedi, rispondendo a voce. Usa il tuo abbonamento
       Claude: nessun'altra chiave. Wake word e riconoscimento della voce girano sul PC.</p>
     <div class="voci" id="v-jarvis"></div>
+    <h3 style="margin-left:36px">Motore AI di questo PC <span class="tenue">(cambiabile quando vuoi)</span></h3>
+    <div class="modi" id="j-motori" style="grid-template-columns:repeat(3,1fr)">
+      <button type="button" data-motore-pc="live"><b>⚡ Gemini Live (più veloce)</b><span>Streaming continuo stile Skydive, zero quota Claude</span></button>
+      <button type="button" data-motore-pc="claude"><b>🧠 Claude Code</b><span>Usa il tuo abbonamento Claude Pro/Max</span></button>
+      <button type="button" data-motore-pc="locale"><b>💻 Solo locale (offline)</b><span>Gira sulla scheda video del PC, senza Internet né chiavi</span></button>
+    </div>
+    <div class="barra">
+      <span>Chiave API Gemini:</span>
+      <input type="password" id="j-gemini-chiave" placeholder="AIza…" style="flex:1;min-width:220px;background:#0a0e14;border:1px solid var(--bordo);border-radius:10px;padding:8px 10px">
+      <button id="j-gemini-salva" class="primario">Salva chiave Gemini</button>
+      <span id="j-gemini-stato" class="tenue"></span>
+      <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="tenue">Ottieni chiave su Google AI Studio</a>
+    </div>
+    <div class="barra">
+      <span>Velocità pilota schermo:</span>
+      <button type="button" data-vel-pilota="prudente">Prudente</button>
+      <button type="button" data-vel-pilota="normale">Normale</button>
+      <button type="button" data-vel-pilota="razzo">Razzo</button>
+    </div>
     <div class="barra">
       <span title="La cartella in cui Claude Code lavora quando gli chiedi qualcosa (file creati, comandi lanciati)">Cartella di lavoro di Jarvis:</span>
       <input type="text" id="j-cartella" style="flex:1;min-width:260px">
@@ -569,10 +589,42 @@
     });
     $("emergenza-nota").textContent = ji.emergenza === "sempre" ? "Jarvis non usa Claude: tutto con il cervello locale" : "";
     $("c-profilo").value = ji.modello_emergenza || "27b";
+    var modoPc = ji.emergenza === "sempre" ? "locale" : ((ji.modello_pilota === "live" || ji.modello_pilota === "gemini") ? "live" : "claude");
+    Array.prototype.forEach.call(document.querySelectorAll("[data-motore-pc]"), function (b) {
+      b.classList.toggle("scelto", b.getAttribute("data-motore-pc") === modoPc);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-vel-pilota]"), function (b) {
+      b.className = (ji.velocita_pilota || "normale") === b.getAttribute("data-vel-pilota") ? "primario" : "";
+    });
+    if ($("j-gemini-stato")) {
+      $("j-gemini-stato").textContent = ji.gemini_pronto ? "✓ Chiave salvata" : "Nessuna chiave";
+    }
   }
   Array.prototype.forEach.call(document.querySelectorAll("[data-emergenza]"), function (b) {
     b.onclick = function () { impJarvis({ emergenza: b.getAttribute("data-emergenza") }).catch(function (e) { avviso(e.message, true); }); };
   });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-motore-pc]"), function (b) {
+    b.onclick = function () {
+      var m = b.getAttribute("data-motore-pc");
+      var d = m === "locale" ? { emergenza: "sempre" }
+            : m === "live" ? { emergenza: "auto", modello_pilota: "live" }
+            : { emergenza: "auto", modello_pilota: "sonnet" };
+      impJarvis(d).catch(function (e) { avviso(e.message, true); });
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-vel-pilota]"), function (b) {
+    b.onclick = function () { impJarvis({ velocita_pilota: b.getAttribute("data-vel-pilota") }).catch(function (e) { avviso(e.message, true); }); };
+  });
+  if ($("j-gemini-salva")) {
+    $("j-gemini-salva").onclick = function () {
+      var k = ($("j-gemini-chiave").value || "").trim();
+      if (!k) return avviso("Inserisci prima una chiave API Gemini", true);
+      impJarvis({ gemini_chiave: k, modello_pilota: "live" }).then(function () {
+        $("j-gemini-chiave").value = "";
+        avviso("Chiave Gemini salvata e motore impostato su Live");
+      }, function (e) { avviso(e.message, true); });
+    };
+  }
 
   // ------------------------------------------------------------ lavori in sottofondo
   var dove = { base: "l-base", avvio: "l-avvio", jarvis: "l-jarvis", casa: "l-casa", gesti: "l-gesti", llama: "l-llama", "modello-scarica": "l-modello-scarica", modello: "l-modello" };
