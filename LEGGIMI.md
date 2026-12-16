@@ -2229,6 +2229,19 @@ funzionante per chi vuole solo maverick senza tablet».
   - *«Hey Jarvis» non sentito*: microfono e voce provati con «Prova adesso» (arriva suono, «Eccomi» detto), ma dopo
     le 14:22 nessuna parola chiave. Ora il registro scrive «parola chiave sotto la soglia: 0.xx (serve 0.50)» al
     massimo ogni 3 s, per capire se è la sensibilità, l'eco o il rumore. Causa non ancora trovata.
+  - *Sfera trascinabile e campo per scrivere* (l'utente: «permetti di spostare jarvis e di scrivere invece di
+    parlare: cliccando su jarvis esce dove scrivere»; «quando scrivo parlo direttamente all'esecutore così non ci
+    sono altri mediatori»): la sfera si trascina (premi, sposti di più di 6 px, rilasci; la posizione resta in
+    `jarvis-dati/sfera.json`, sempre dentro lo schermo); un clic senza trascinare apre il menu con in cima il campo
+    `jarvis/campo_scrivi.py` (finestrella tkinter senza bordi, esclusa dagli screenshot, prende la tastiera con un
+    Alt finto). Invio manda il testo a `/jarvis/interno/menu` (azione «scrivi») → `Cervello.affida_scritto`: va
+    **dritto all'esecutore**, senza la voce. In fondo allo schermo il menu si apre sopra la sfera.
+  - *Ogni compito dice che viene da Maverick* (l'utente: «l'esecutore deve sapere che il comando viene da maverick e
+    che ogni comando viene in direzione del controllo del pc»): `ORIGINE_COMANDO` in testa a ogni compito, parlato o
+    scritto.
+  - **Provato**: la finestrella prende il primo piano (lanciata da sola); dopo il riavvio l'utente ha cliccato la
+    sfera e il campo si è aperto (processo `campo_scrivi` nel registro dei processi). Test: posizione, menu sopra o
+    sotto, clic nel campo che passa, origine nei compiti.
 - **«Disegna un orologio» non funzionava** (due cause, dal registro e dalla sessione dell'esecutore):
   - *Il pilota non poteva disegnare*: con `coordinate_live="trova"` anche `trascina` doveva partire vicino a un
     punto di `trova`, e per disegnare servono proprio punti scelti a occhio: 5 trascinamenti rifiutati → «3 errori

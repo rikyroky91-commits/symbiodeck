@@ -111,29 +111,81 @@ def rettangolo_sfera(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 
     return (cx - r, cy - r, cx + r, cy + r)
 
 
-def rettangoli_menu(larghezza_monitor: int, quante: int, offset_x: int = 0, offset_y: int = 0):
+# Campo per scrivere a Jarvis (2026-12-16, «scrivere invece di parlare: cliccando su jarvis esce dove scrivere»): è
+# una finestrella vera (jarvis/campo_scrivi.py, tkinter) messa nel primo posto del menu; le voci vanno sotto.
+CAMPO_LARGHEZZA, CAMPO_ALTEZZA = 380, 44
+
+
+def _cima_menu(quante: int, offset_y: int, campo: bool, fondo):
+    """y della prima riga del menu: sotto la sfera, o sopra se in fondo allo schermo non ci sta (sfera spostata giù)."""
+    passo = MENU_ALTEZZA_VOCE + MENU_SPAZIO
+    alto = (CAMPO_ALTEZZA + MENU_SPAZIO if campo else 0) + quante * passo
+    y = offset_y + MENU_Y
+    if fondo is not None and y + alto > fondo:
+        y = offset_y + 38 - 40 - alto
+    return y
+
+
+def rettangolo_campo(larghezza_monitor: int, quante: int, offset_x: int = 0, offset_y: int = 0, fondo=None):
+    x0 = offset_x + (int(larghezza_monitor) - CAMPO_LARGHEZZA) // 2
+    y0 = _cima_menu(quante, offset_y, True, fondo)
+    return (x0, y0, x0 + CAMPO_LARGHEZZA, y0 + CAMPO_ALTEZZA)
+
+
+def rettangoli_menu(larghezza_monitor: int, quante: int, offset_x: int = 0, offset_y: int = 0, campo=False,
+                    fondo=None):
     x0 = offset_x + (int(larghezza_monitor) - MENU_LARGHEZZA) // 2
     passo = MENU_ALTEZZA_VOCE + MENU_SPAZIO
-    return [(x0, offset_y + MENU_Y + i * passo, x0 + MENU_LARGHEZZA, offset_y + MENU_Y + i * passo + MENU_ALTEZZA_VOCE)
-            for i in range(quante)]
+    y = _cima_menu(quante, offset_y, campo, fondo) + (CAMPO_ALTEZZA + MENU_SPAZIO if campo else 0)
+    return [(x0, y + i * passo, x0 + MENU_LARGHEZZA, y + i * passo + MENU_ALTEZZA_VOCE) for i in range(quante)]
+
+
+def limita_spostamento(dx: int, dy: int, larghezza_monitor: int, schermo):
+    """Spostamento della sfera (rispetto al centro in alto del monitor principale) tenuto dentro lo schermo virtuale
+    (vx, vy, vw, vh): la pillola larga 380 e la sfera restano visibili."""
+    vx, vy, vw, vh = schermo
+    cx = min(max(larghezza_monitor // 2 + dx, vx + 190), vx + vw - 190)
+    cy = min(max(38 + dy, vy + 32), vy + vh - 84)
+    return cx - larghezza_monitor // 2, cy - 38
 
 
 def clic_hud(stato, x: int, y: int, larghezza_monitor: int):
     """Cosa fa un clic sinistro in (x, y) dello schermo: (azione o None, True se il clic va preso e non passa alla
-    finestra sotto). Azioni: «menu», «chiudi_menu», «ferma» o l'id di una voce del menu."""
+    finestra sotto). Azioni: «menu» (sulla sfera: diventa menu al rilascio, se non la si è trascinata),
+    «chiudi_menu», «ferma» o l'id di una voce del menu."""
+    ox, oy = stato.spostamento
     if stato.menu:
-        for (id_, _), r in zip(stato.menu, rettangoli_menu(larghezza_monitor, len(stato.menu))):
+        for (id_, _), r in zip(stato.menu, rettangoli_menu(larghezza_monitor, len(stato.menu), ox, oy,
+                                                           stato.campo, stato.fondo)):
             if punto_in_rettangolo(x, y, r):
                 return id_, True
+        if stato.campo and punto_in_rettangolo(
+                x, y, rettangolo_campo(larghezza_monitor, len(stato.menu), ox, oy, stato.fondo)):
+            return None, False                                  # il clic va al campo per scrivere
         # sulla sfera si chiude e basta; altrove si chiude e il clic arriva dove volevi
-        return "chiudi_menu", punto_in_rettangolo(x, y, rettangolo_sfera(larghezza_monitor))
-    if stato.attivo and punto_in_rettangolo(x, y, rettangolo_tasto_stop(larghezza_monitor)):
+        return "chiudi_menu", punto_in_rettangolo(x, y, rettangolo_sfera(larghezza_monitor, ox, oy))
+    if stato.attivo and punto_in_rettangolo(x, y, rettangolo_tasto_stop(larghezza_monitor, ox, oy)):
         return "ferma", True
     raggio = RAGGIO_RIPOSO + 4 if stato.solo_riposo else 30
     if stato.sfera and not stato.nascosto_gioco and punto_in_rettangolo(
-            x, y, rettangolo_sfera(larghezza_monitor, r=raggio)):
+            x, y, rettangolo_sfera(larghezza_monitor, ox, oy, r=raggio)):
         return "menu", True
     return None, False
+
+
+def carica_spostamento(percorso):
+    try:
+        d = json.loads(Path(percorso).read_text(encoding="utf-8"))
+        return int(d.get("dx", 0)), int(d.get("dy", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0, 0
+
+
+def salva_spostamento(percorso, dx, dy):
+    try:
+        Path(percorso).write_text(json.dumps({"dx": int(dx), "dy": int(dy)}), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def interpola_cursore(prec, curr, t_norm: float):
@@ -221,6 +273,9 @@ class StatoSovrimpressione:
         # Sfera piccola e ferma anche a riposo (2026-12-16, «non vedo il widget di jarvis»): se no non c'era niente
         # da cliccare per il menu. Impostazione sfera_sempre di Jarvis.
         self.sempre = True
+        self.spostamento = (0, 0)    # dove l'utente ha trascinato la sfera, rispetto al centro in alto
+        self.fondo = None            # y del fondo dello schermo (per aprire il menu sopra la sfera se serve)
+        self.campo = False           # il campo per scrivere è aperto (primo posto del menu)
 
     @property
     def solo_riposo(self) -> bool:
@@ -693,6 +748,9 @@ def _esegui_processo_windows():
 
     stato = StatoSovrimpressione()
     freno = RilevatoreFreno()
+    file_posizione = Path(__file__).resolve().parent.parent / "jarvis-dati" / "sfera.json"
+    stato.spostamento = limita_spostamento(*carica_spostamento(file_posizione), pw_prim, (vx, vy, vw, vh))
+    stato.fondo = vy + vh
 
     class _GdiplusStartupInput(ctypes.Structure):
         _fields_ = [("GdiplusVersion", wt.UINT), ("DebugEventCallback", ctypes.c_void_p),
@@ -750,6 +808,27 @@ def _esegui_processo_windows():
         threading.Thread(target=_chiama_menu, args=(jarvis_porta, jarvis_interno, azione), daemon=True).start()
 
     menu_icona = []                    # voce scelta dal menu dell'icona (si gestisce nel ciclo, come i clic)
+    campo = {"proc": None}
+
+    def _apri_campo():
+        """La finestrella per scrivere a Jarvis nel primo posto del menu (jarvis/campo_scrivi.py)."""
+        _chiudi_campo()
+        dx, dy = stato.spostamento
+        x0, y0, x1, y1 = rettangolo_campo(pw_prim, len(stato.menu or []), dx, dy, stato.fondo)
+        try:
+            campo["proc"] = subprocess.Popen(
+                [sys.executable, "-m", "jarvis.campo_scrivi", str(x0), str(y0), str(x1 - x0), str(y1 - y0)],
+                cwd=str(Path(__file__).resolve().parent.parent), env=dict(os.environ),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            stato.campo = True
+        except OSError:
+            campo["proc"], stato.campo = None, False
+
+    def _chiudi_campo():
+        pc, campo["proc"] = campo["proc"], None
+        stato.campo = False
+        if pc is not None and pc.poll() is None:
+            pc.terminate()
     WM_ICONA = 0x8001                  # WM_APP + 1
 
     class _NOTIFYICONDATAW(ctypes.Structure):
@@ -847,17 +926,37 @@ def _esegui_processo_windows():
                     ferma_ev.set()
         return user32.CallNextHookEx(None, nCode, wp, lp)
 
+    presa = {}                         # sfera premuta: {x, y, dx, dy, mossa} finché non si rilascia
+
     @HOOKPROC
     def _mouse_hook(nCode, wp, lp):
-        if nCode >= 0 and lp and wp == 0x0201:   # solo il clic sinistro: i movimenti passano subito
+        # Il movimento passa sempre (lo si guarda solo mentre la sfera è premuta, per trascinarla); si prendono il
+        # clic sinistro sulla sfera, sul menu o sullo STOP e il suo rilascio.
+        if nCode >= 0 and lp and (wp == 0x0201 or presa):
             ms = ctypes.cast(lp, ctypes.POINTER(_MSLLHOOKSTRUCT)).contents
-            azione, prendi = clic_hud(stato, ms.pt.x, ms.pt.y, pw_prim)
-            if azione == "ferma":
-                ferma_ev.set()
-                clic_coda.append("chiudi_menu")
-            elif azione:
-                clic_coda.append(azione)
-            if prendi:
+            if wp == 0x0201:
+                azione, prendi = clic_hud(stato, ms.pt.x, ms.pt.y, pw_prim)
+                if azione == "menu":            # si decide al rilascio: clic (menu) o trascinamento
+                    dx, dy = stato.spostamento
+                    presa.update(x=ms.pt.x, y=ms.pt.y, dx=dx, dy=dy, mossa=False)
+                elif azione == "ferma":
+                    ferma_ev.set()
+                    clic_coda.append("chiudi_menu")
+                elif azione:
+                    clic_coda.append(azione)
+                if prendi:
+                    return 1
+            elif wp == 0x0200:                  # WM_MOUSEMOVE con la sfera premuta
+                mx, my = ms.pt.x - presa["x"], ms.pt.y - presa["y"]
+                if presa["mossa"] or abs(mx) + abs(my) > 6:
+                    presa["mossa"] = True
+                    stato.spostamento = limita_spostamento(presa["dx"] + mx, presa["dy"] + my, pw_prim,
+                                                           (vx, vy, vw, vh))
+                    clic_coda.append("spostata")
+            elif wp == 0x0202:                  # rilascio
+                mossa = presa.get("mossa")
+                presa.clear()
+                clic_coda.append("posata" if mossa else "menu")
                 return 1
         return user32.CallNextHookEx(None, nCode, wp, lp)
 
@@ -936,16 +1035,24 @@ def _esegui_processo_windows():
 
     # Riquadro della sfera con la pillola (in alto al centro del monitor principale), in coordinate del DIB
     hud_w, hud_h = min(HUD_LARGHEZZA, vw), min(HUD_ALTEZZA, vh)
-    hud_x = max(0, min(vw - hud_w, prim_ox + (pw_prim - hud_w) // 2))
-    hud_y = max(0, min(vh - hud_h, prim_oy))
-    pt_dst_hud = wt.POINT(vx + hud_x, vy + hud_y)
-    pt_src_hud = wt.POINT(hud_x, hud_y)
+    pt_dst_hud = wt.POINT(0, 0)
+    pt_src_hud = wt.POINT(0, 0)
     sz_hud = wt.SIZE(hud_w, hud_h)
     base_bits = bits.value or 0
 
+    def _regione_hud():
+        """Il riquadro della sfera dov'è adesso (si può trascinare), in coordinate del DIB."""
+        dx, dy = stato.spostamento
+        hx = max(0, min(vw - hud_w, prim_ox + dx + (pw_prim - hud_w) // 2))
+        hy = max(0, min(vh - hud_h, prim_oy + dy))
+        pt_dst_hud.x, pt_dst_hud.y = vx + hx, vy + hy
+        pt_src_hud.x, pt_src_hud.y = hx, hy
+        return hx, hy
+
     def _pulisci_hud():
-        for riga in range(hud_y, hud_y + hud_h):
-            ctypes.memset(base_bits + (riga * vw + hud_x) * 4, 0, hud_w * 4)
+        hx, hy = _regione_hud()
+        for riga in range(hy, hy + hud_h):
+            ctypes.memset(base_bits + (riga * vw + hx) * 4, 0, hud_w * 4)
 
     def _mostra(compatta: bool):
         if compatta:
@@ -1037,9 +1144,10 @@ def _esegui_processo_windows():
             gdiplus.GdipDeletePen(p_ang)
 
         # 2. Sfera olografica Jarvis in alto al centro (animazione distinta per attività) + pillola HUD con STOP
+        sfera_ox, sfera_oy = prim_ox + stato.spostamento[0], prim_oy + stato.spostamento[1]   # dove l'ha messa l'utente
         if stato.sfera and stato.solo_riposo:
             # A riposo: sfera piccola e ferma (si ridisegna solo quando cambia qualcosa), grigia in pausa
-            sx, sy = prim_ox + pw_prim // 2, prim_oy + 38
+            sx, sy = sfera_ox + pw_prim // 2, sfera_oy + 38
             col_r = "#8A96A3" if stato.in_pausa else "#39D5FF"
             rg = RAGGIO_RIPOSO
             b_r = _brush(_colore_argb(col_r, 40))
@@ -1057,8 +1165,8 @@ def _esegui_processo_windows():
         elif stato.sfera:
             stile = stato.stile_corrente()
             anim = stile["animazione"]
-            sx = prim_ox + pw_prim // 2
-            sy = prim_oy + 38
+            sx = sfera_ox + pw_prim // 2
+            sy = sfera_oy + 38
             r_glow = 24 + int(8 * respiro + 10 * stato.livello)
             bg_sfera = _brush(_colore_argb(col_hex, 55))
             gdiplus.GdipFillEllipse(g, bg_sfera, ctypes.c_float(sx - r_glow), ctypes.c_float(sy - r_glow),
@@ -1121,8 +1229,8 @@ def _esegui_processo_windows():
 
             # Pillola HUD sotto la sfera
             pw, ph = 380, 38
-            px = prim_ox + (pw_prim - pw) // 2
-            py = prim_oy + 74
+            px = sfera_ox + (pw_prim - pw) // 2
+            py = sfera_oy + 74
             bg_p = _brush(0xE0030A14)
             gdiplus.GdipFillRectangle(g, bg_p, ctypes.c_float(px), ctypes.c_float(py),
                                       ctypes.c_float(pw), ctypes.c_float(ph))
@@ -1139,7 +1247,7 @@ def _esegui_processo_windows():
 
             # Pulsante circolare STOP a destra della pillola
             if stato.attivo:
-                rx0, ry0, rx1, ry1 = rettangolo_tasto_stop(pw_prim, prim_ox, prim_oy)
+                rx0, ry0, rx1, ry1 = rettangolo_tasto_stop(pw_prim, sfera_ox, sfera_oy)
                 b_stop = _brush(0xEEFF5468)
                 gdiplus.GdipFillEllipse(g, b_stop, ctypes.c_float(rx0), ctypes.c_float(ry0),
                                         ctypes.c_float(rx1 - rx0), ctypes.c_float(ry1 - ry0))
@@ -1153,7 +1261,8 @@ def _esegui_processo_windows():
         # 2b. Menu della sfera: pulsanti di vetro sotto la pillola (vedi clic_hud)
         if stato.menu:
             for (id_, etichetta), (mx0, my0, mx1, my1) in zip(
-                    stato.menu, rettangoli_menu(pw_prim, len(stato.menu), prim_ox, prim_oy)):
+                    stato.menu, rettangoli_menu(pw_prim, len(stato.menu), sfera_ox, sfera_oy, stato.campo,
+                                                stato.fondo - vy)):
                 bordo = 0xF0FF5468 if id_ == "chiudi" else _colore_argb(col_hex, 210)
                 if _pillola(mx0, my0, mx1 - mx0, my1 - my0, 0xE8061019, bordo):
                     _testo(etichetta, mx0 + 22, my0 + 10, mx1 - mx0 - 34, 22,
@@ -1355,12 +1464,30 @@ def _esegui_processo_windows():
                 azione = clic_coda.pop(0)
                 if azione == "menu":
                     stato.apri_menu()
+                    _apri_campo()
+                elif azione == "spostata":
+                    stato.menu = None
+                elif azione == "posata":
+                    salva_spostamento(file_posizione, *stato.spostamento)
                 elif azione == "chiudi_menu":
                     stato.menu = None
                 else:
                     stato.menu = None
                     _azione_menu(azione)
                 sporco = True
+            # il campo per scrivere vive col menu: chiuso il menu si chiude, chiuso lui (Invio, Esc) si chiude il menu
+            pc = campo["proc"]
+            if pc is not None:
+                if pc.poll() is not None:
+                    campo["proc"] = None
+                    stato.campo = False
+                    stato.menu = None
+                    sporco = True
+                elif not stato.menu:
+                    _chiudi_campo()
+                    sporco = True
+                else:
+                    stato.menu_scadenza = time.monotonic() + MENU_DURATA     # mentre scrivi non scade
             if menu_icona:
                 azione = menu_icona.pop(0)
                 _azione_menu(azione)
@@ -1383,6 +1510,7 @@ def _esegui_processo_windows():
             time.sleep(0.02 if animata else 0.05)
     finally:
         _ganci(False)
+        _chiudi_campo()
         if icona_messa:
             shell32.Shell_NotifyIconW(2, ctypes.byref(icona))                    # NIM_DELETE
         if font:

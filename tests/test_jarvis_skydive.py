@@ -494,6 +494,8 @@ def test_sovrimpressione_pacchetti_freno_e_stato():
     assert freno2.evento(True, 11.1) == "esc_tenuto"
 
     st = sovrimpressione.StatoSovrimpressione()
+    assert st.visibile is True and st.solo_riposo   # a riposo la sfera piccola resta (dal 2026-12-16)
+    st.applica({"tipo": "sempre", "valore": False})
     assert st.visibile is False
     st.applica({"tipo": "stato", "attivo": True, "testo": "Apro Chrome", "modalita": "pilota"}, ora=1.0)
     st.applica({"tipo": "cursore", "x": 100, "y": 200, "durata": 0.5}, ora=1.0)
@@ -1295,6 +1297,7 @@ def test_sovrimpressione_presenza_mostra_la_sfera_senza_lavoro():
     """Il widget di Jarvis compare quando ascolta, pensa o parla, senza alone/STOP/ganci (attivo resta False)."""
     from jarvis.sovrimpressione import StatoSovrimpressione
     st = StatoSovrimpressione()
+    st.sempre = False                 # qui si prova la presenza; la sfera piccola a riposo è in test_senza_tablet
     assert not st.visibile and not st.sfera
     st.applica({"tipo": "presenza", "attivita": "ascolto"})
     assert st.visibile and st.sfera and not st.attivo

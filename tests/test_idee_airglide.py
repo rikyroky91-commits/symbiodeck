@@ -210,3 +210,23 @@ if __name__ == "__main__":
         if nome.startswith("test_") and callable(f):
             f()
             print("ok", nome)
+
+
+def test_scritto_va_dritto_all_esecutore_e_ogni_compito_dice_maverick():
+    """«quando scrivo parlo direttamente all'esecutore» e «l'esecutore deve sapere che il comando viene da maverick
+    e che ogni comando viene in direzione del controllo del pc» (2026-12-16)."""
+    import time as _t
+    from jarvis.cervello import ORIGINE_COMANDO
+    c, _ = _cervello()
+    c._scambi = []
+    c.affida_scritto("apri Paint e disegna un cerchio")
+    _t.sleep(0.2)                                  # _affida lancia l'esecutore in un thread
+    testo = c.esec.ricevuti[-1]
+    assert testo.startswith(ORIGINE_COMANDO)
+    assert "scritta nel campo della sfera" in testo and "«apri Paint e disegna un cerchio»" in testo
+    assert "Istruzioni di Jarvis" not in testo     # nessun mediatore
+    assert not c._scritto
+    # anche a voce c'è l'origine, con le istruzioni della voce
+    c._ultima_frase = "apri la calcolatrice"
+    t2 = c._testo_compito("Apri la Calcolatrice")
+    assert t2.startswith(ORIGINE_COMANDO) and "(a voce)" in t2 and "Istruzioni di Jarvis" in t2

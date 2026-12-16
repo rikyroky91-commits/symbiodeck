@@ -225,3 +225,39 @@ def test_il_pannello_parte_con_il_python_dell_app():
     (d / "python.exe").write_bytes(b"")
     assert app_desktop.python_console(str(d / "pythonw.exe")) == str(d / "python.exe")
     assert app_desktop.python_console(str(d / "altro" / "py.exe")) == str(d / "altro" / "py.exe")
+
+
+def test_sfera_spostata_e_campo_per_scrivere():
+    from jarvis import sovrimpressione as s
+    w, schermo = 1920, (0, 0, 1920, 1200)
+    st = s.StatoSovrimpressione()
+    st.fondo = 1200
+    # trascinata a destra e in basso: si clicca dov'è ora, non più al centro
+    st.spostamento = s.limita_spostamento(600, 500, w, schermo)
+    assert st.spostamento == (600, 500)
+    r = s.rettangolo_sfera(w, *st.spostamento)
+    cx, cy = (r[0] + r[2]) // 2, (r[1] + r[3]) // 2
+    assert (cx, cy) == (1560, 538)
+    assert s.clic_hud(st, cx, cy, w) == ("menu", True)
+    assert s.clic_hud(st, 960, 38, w) == (None, False)
+    # non esce dallo schermo
+    assert s.limita_spostamento(5000, -900, w, schermo) == (1920 - 190 - 960, 32 - 38)
+    # menu con il campo: prima il campo, poi le voci; il clic nel campo passa alla finestrella
+    st.apri_menu(ora=0.0)
+    st.campo = True
+    n = len(st.menu)
+    campo = s.rettangolo_campo(w, n, *st.spostamento, st.fondo)
+    voci = s.rettangoli_menu(w, n, *st.spostamento, True, st.fondo)
+    assert campo[3] < voci[0][1]
+    assert s.clic_hud(st, (campo[0] + campo[2]) // 2, (campo[1] + campo[3]) // 2, w) == (None, False)
+    assert s.clic_hud(st, (voci[0][0] + voci[0][2]) // 2, (voci[0][1] + voci[0][3]) // 2, w)[0] == "pausa"
+    # in fondo allo schermo il menu si apre sopra la sfera
+    st.spostamento = s.limita_spostamento(0, 2000, w, schermo)
+    campo = s.rettangolo_campo(w, n, *st.spostamento, st.fondo)
+    voci = s.rettangoli_menu(w, n, *st.spostamento, True, st.fondo)
+    assert voci[-1][3] <= 1200 and voci[-1][3] < 38 + st.spostamento[1]
+    # la posizione si ricorda
+    f = Path(tempfile.mkdtemp()) / "sfera.json"
+    s.salva_spostamento(f, 12, 34)
+    assert s.carica_spostamento(f) == (12, 34)
+    assert s.carica_spostamento(f.with_name("manca.json")) == (0, 0)

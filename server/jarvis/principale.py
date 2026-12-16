@@ -639,10 +639,20 @@ class Jarvis:
             self.stanza.soglia_fronte = self.imp["ultron_fronte"]
             self.telefoni.imposta(self.imp["ultron_telefoni"])
 
-    def azione_menu(self, azione):
+    def azione_menu(self, azione, testo=""):
         """Una voce del menu della sfera: ferma, pausa, riprendi, apri (l'app Symbiodeck), chiudi (Jarvis esce e il
-        pannello non lo riavvia finché non si apre Symbiodeck)."""
+        pannello non lo riavvia finché non si apre Symbiodeck), scrivi (il campo: il testo va dritto all'esecutore)."""
         log("menu della sfera:", azione)
+        if azione == "scrivi":
+            if not testo:
+                return False
+            log("scritto all'esecutore:", testo[:200])
+            self.evento(utente=testo)
+            if self.claude is not None and hasattr(self.claude, "affida_scritto"):
+                self.claude.affida_scritto(testo)
+            else:
+                self.scrivi(testo)              # senza esecutore (profilo solo voce): come il campo del tablet
+            return True
         if azione == "ferma":
             self.claude.ferma_lavoro()
         elif azione in ("pausa", "riprendi"):
@@ -3435,7 +3445,8 @@ class Gestore(BaseHTTPRequestHandler):
                 j.claude.ferma_lavoro()
                 return self.manda(200, {"ok": True})
             if u.path == "/jarvis/interno/menu":         # menu della sfera e dell'icona vicino all'orologio
-                return self.manda(200, {"ok": j.azione_menu(str(d.get("azione", "")))})
+                return self.manda(200, {"ok": j.azione_menu(str(d.get("azione", "")),
+                                                            str(d.get("testo", "")).strip()[:2000])})
             if u.path == "/jarvis/interno/conferma":
                 return self.manda(200, {"ok": j.chiedi_conferma(str(d.get("descrizione", ""))[:300],
                                                                 impronta=str(d.get("impronta", ""))[:1000],
