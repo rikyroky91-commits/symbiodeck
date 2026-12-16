@@ -24,7 +24,7 @@ jobs:
         run: python -m pip install --upgrade pip pillow
 
       - name: Build Symbiodeck.exe launcher
-        run: python server/app_desktop.py --crea-exe Symbiodeck.exe
+        run: python server/app_desktop.py --crea-exe --portabile Symbiodeck.exe
 
       - name: Install Inno Setup & build Symbiodeck-Setup.exe
         shell: pwsh

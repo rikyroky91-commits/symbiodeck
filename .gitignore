@@ -49,5 +49,4 @@ server/gesti-librerie/
 server/llm/
 server/modello-locale.json
 server/modello-locale.tmp
-Symbiodeck.exe
 dist/

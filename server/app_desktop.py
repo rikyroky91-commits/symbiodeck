@@ -147,17 +147,21 @@ def _c_string(s: str) -> str:
     return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def compila_exe(destinazione=None, python=None):
-    """Compila il launcher nativo `Symbiodeck.exe` (~15 KB, zero console, icona inclusa) usando csc.exe di Windows."""
+def compila_exe(destinazione=None, python=None, portabile=False):
+    """Compila il launcher nativo `Symbiodeck.exe` (~27 KB, zero console, icona inclusa) usando csc.exe di Windows.
+    Con portabile=True non incorpora percorsi locali del PC (ideale per distribuirlo nella repo)."""
     csc = trova_csc()
     if not csc:
         return None
     dest = Path(destinazione) if destinazione else (QUI.parent / f"{NOME}.exe")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    py_path = Path(python or sys.executable)
-    pyw = py_path.with_name("pythonw.exe")
-    default_pyw = str(pyw if pyw.is_file() else py_path)
-    default_root = str(QUI.parent)
+    if portabile:
+        default_pyw, default_root = "", ""
+    else:
+        py_path = Path(python or sys.executable)
+        pyw = py_path.with_name("pythonw.exe")
+        default_pyw = str(pyw if pyw.is_file() else py_path)
+        default_root = str(QUI.parent)
     ico = _icona()
 
     cs = f"""using System;
@@ -173,7 +177,9 @@ static class SymbiodeckLauncher {{
     static int Main(string[] args) {{
         string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\\\');
         string script = Path.Combine(baseDir, "server\\\\app_desktop.py");
-        if (!File.Exists(script)) script = Path.Combine(DefaultRoot, "server\\\\app_desktop.py");
+        if (!File.Exists(script) && !string.IsNullOrEmpty(DefaultRoot)) {{
+            script = Path.Combine(DefaultRoot, "server\\\\app_desktop.py");
+        }}
         if (!File.Exists(script)) {{
             MessageBox.Show("Symbiodeck non trovato.\\nEsegui installa.cmd nella cartella del progetto.",
                             "Symbiodeck", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -279,9 +285,11 @@ def crea_collegamento(cartelle, python=None):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if "--crea-exe" in argv:
-        idx = argv.index("--crea-exe")
-        dest = argv[idx + 1] if idx + 1 < len(argv) and not argv[idx + 1].startswith("-") else None
-        out = compila_exe(dest)
+        portabile = "--portabile" in argv
+        args_p = [a for a in argv if a != "--portabile"]
+        idx = args_p.index("--crea-exe")
+        dest = args_p[idx + 1] if idx + 1 < len(args_p) and not args_p[idx + 1].startswith("-") else None
+        out = compila_exe(dest, portabile=portabile)
         print("creato exe:", out)
         return out
     try:
