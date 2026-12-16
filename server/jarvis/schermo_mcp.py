@@ -692,14 +692,18 @@ def _apri_app_interno(nome: str, attesa: float = 6.0) -> str:
         _premi([0x0D])
     else:
         raise ValueError("nome non valido: solo il nome dell'app (es. «Blocco note») o una pagina ms-settings:")
-    fine = time.monotonic() + attesa
-    while time.monotonic() < fine:   # aspetta che davanti ci sia una finestra nuova e stabile
+    inizio = time.monotonic()
+    fine = inizio + attesa
+    while time.monotonic() < fine:   # aspetta che davanti ci sia la finestra dell'app (nuova, o già aperta e riusata)
         time.sleep(0.15)
         h = user32.GetForegroundWindow()
         titolo = _titolo_davanti()
-        if h and h != prima and titolo and titolo not in ("Start", "Cerca", "Search"):
-            time.sleep(0.6)          # lascia finire il caricamento prima di scriverci dentro
-            return f"aperta e davanti: «{_titolo_davanti() or titolo}»"
+        if not h or not titolo or titolo in ("Start", "Cerca", "Search"):
+            continue
+        # finestra nuova, oppure dopo 1,2 s quella che c'è (Impostazioni o un'app già aperta riusano la loro)
+        if h != prima or time.monotonic() - inizio > 1.2:
+            time.sleep(0.5)          # lascia finire il caricamento prima di scriverci dentro
+            return f"davanti: «{_titolo_davanti() or titolo}»"
     return (f"ho cercato «{nome}» ma davanti non vedo una finestra nuova (davanti: «{_titolo_davanti()}»): "
             "guarda lo schermo")
 
