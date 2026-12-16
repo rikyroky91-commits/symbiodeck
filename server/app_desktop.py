@@ -65,6 +65,15 @@ def risponde(porta, attesa=1.0):
         return False
 
 
+def python_console(eseguibile=None):
+    """python.exe accanto a quello che esegue l'app (il collegamento usa pythonw.exe): il pannello parte con lo
+    stesso Python, quindi con le stesse librerie anche in un ambiente virtuale. python.exe e non pythonw: è quello
+    consentito dal firewall sulla rete privata."""
+    p = Path(eseguibile or sys.executable)
+    console = p.with_name("python.exe")
+    return str(console if console.is_file() else p)
+
+
 def avvia_server(porta, aspetta=20.0, avvia=None, risponde=risponde):
     """Il server del pannello, se è spento: True quando risponde."""
     if risponde(porta):
@@ -75,7 +84,7 @@ def avvia_server(porta, aspetta=20.0, avvia=None, risponde=risponde):
             r = subprocess.run(["schtasks", "/Run", "/TN", "Pannello PC"], capture_output=True, check=False,
                                creationflags=nascosto)
             if r.returncode != 0:
-                subprocess.Popen(["wscript.exe", str(QUI / "avvia-pannello.vbs")], cwd=str(QUI))
+                subprocess.Popen(["wscript.exe", str(QUI / "avvia-pannello.vbs"), python_console()], cwd=str(QUI))
     try:
         avvia()
     except OSError:

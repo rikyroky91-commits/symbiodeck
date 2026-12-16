@@ -9,6 +9,10 @@ Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 cartella = fso.GetParentFolderName(WScript.ScriptFullName)
 shell.CurrentDirectory = cartella
+' Python da usare: il primo argomento, se c'e' (app_desktop.py passa il suo, cosi' un Jarvis installato in un
+' ambiente virtuale riparte con le sue librerie); se no python.exe del PATH.
+python = "python.exe"
+If WScript.Arguments.Count > 0 Then python = WScript.Arguments(0)
 
 Sub Registra(testo)
     On Error Resume Next
@@ -22,7 +26,7 @@ End Sub
 
 Do
     inizio = Now
-    codice = shell.Run("python.exe """ & cartella & "\pannello.py""", 0, True)
+    codice = shell.Run("""" & python & """ """ & cartella & "\pannello.py""", 0, True)
     If codice = 0 Then Exit Do
     durata = DateDiff("s", inizio, Now)
     ' caduto subito (librerie rotte, porta occupata): si riprova piu' piano per non girare a vuoto

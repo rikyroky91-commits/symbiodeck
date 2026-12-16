@@ -2216,6 +2216,12 @@ funzionante per chi vuole solo maverick senza tablet».
     visore, casa).
   - Codice: `sovrimpressione.py` (`voci_menu`, `rettangolo_sfera`, `rettangoli_menu`, `clic_hud` puri e testati;
     icona con `Shell_NotifyIconW` e `TrackPopupMenu`), `/jarvis/interno/menu` → `Jarvis.azione_menu`.
+  - *Collegamento Symbiodeck sul portatile* (l'utente: «come faccio a provarlo? non ho un exe?»): qui Jarvis era
+    installato a mano e il collegamento mancava; fatto con `pannello.py --collegamenti`. Se il pannello è spento,
+    `app_desktop.py` lo avvia con `avvia-pannello.vbs`, che usava il `python.exe` del PATH, senza le librerie di
+    Jarvis quando è installato in un venv: ora il vbs riceve il Python dell'app (`python_console`). **Provato**:
+    pannello fermato, aperto il collegamento → pannello e Jarvis partiti con il Python del venv; poi l'utente ha
+    cliccato «Apri Symbiodeck» dal menu (registro: «menu della sfera: apri»).
 - **«Disegna un orologio» non funzionava** (due cause, dal registro e dalla sessione dell'esecutore):
   - *Il pilota non poteva disegnare*: con `coordinate_live="trova"` anche `trascina` doveva partire vicino a un
     punto di `trova`, e per disegnare servono proprio punti scelti a occhio: 5 trascinamenti rifiutati → «3 errori

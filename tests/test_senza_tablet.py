@@ -208,3 +208,14 @@ def test_chiudi_dal_menu_e_riapri_con_symbiodeck():
         assert aperti == [""] and not f.exists() and not pannello.jarvis_chiuso_dall_utente()
     finally:
         app_desktop.JARVIS_CHIUSO, pannello.QUI = vecchi
+
+
+def test_il_pannello_parte_con_il_python_dell_app():
+    """Il collegamento usa pythonw del venv: il pannello (e Jarvis) devono ripartire con il python.exe accanto,
+    non con quello del PATH che non ha le librerie (portatile, 2026-12-16)."""
+    import app_desktop
+    d = Path(tempfile.mkdtemp())
+    (d / "pythonw.exe").write_bytes(b"")
+    (d / "python.exe").write_bytes(b"")
+    assert app_desktop.python_console(str(d / "pythonw.exe")) == str(d / "python.exe")
+    assert app_desktop.python_console(str(d / "altro" / "py.exe")) == str(d / "altro" / "py.exe")
