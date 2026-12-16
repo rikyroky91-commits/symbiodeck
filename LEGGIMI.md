@@ -2036,6 +2036,19 @@ messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
     tenere allineata con tablet e pagine. Edge in modalità app è già su ogni Windows 10/11.
   Provato su Linux: `tests/test_app_desktop.py`, Maverick/Turbo in `test_jarvis_skydive.py`, traduzioni. **Non
   provato su Windows**: collegamento, finestra di Edge, pannello di Jarvis dentro la finestra, tasti sul tablet.
+- **Prova su Windows del branch `claude/nifty-lovelace-ietp36` (2026-12-16 mattina, portatile da lavoro)**: non il
+  PC di casa. Qui non ci sono Jarvis, il pannello e il tablet, la scheda video è Intel e Firefox non c'è.
+  - Provato: `python tests/tutti.py` su Windows 11 con Python 3.14: **62 ok, 0 falliti**, compresi gli 11
+    solo-Windows, `test_jarvis_skydive`, `test_mouse_vero`, `test_app_desktop` e `test_jarvis_audio_live`. Non è
+    servita nessuna correzione. `crea_collegamento` scrive davvero `Symbiodeck.lnk` (provato in una cartella di
+    prova, non sul Desktop): pythonw, `app_desktop.py`, cartella `server` e `symbiodeck.ico` giusti; l'icona resta
+    fuori da git. `trova_browser` trova Edge. L'indice del menu Start fa 108 voci in 8 ms; «blocco note», «impostazioni»,
+    «esplora risorse», «calcolatrice» ed «edge» danno il programma giusto (senza aprirli).
+  - Non provato (resta per il PC di casa): il riavvio di pannello e Jarvis e `pannello.py --collegamenti` sul
+    Desktop vero; la finestra Symbiodeck con le schede, Jarvis e le conferme; i tasti ✈/⚡ sul tablet; Maverick e
+    Turbo a voce e i tempi con Turbo acceso e spento; Firefox senza falsi «mouse spostato» e lo stop vero col mouse;
+    la conferma su Invia/Elimina; Blocco note ≤ 4,5 s e Bluetooth ≤ 5 s; la voce di Gemini Live (subito,
+    interruzione, niente esito doppio); la CPU a riposo con la sola sfera e la pillola; «▶ Prova adesso».
 **Non ancora provato dal vivo**: comandi a voce (dal tablet e dal microfono del PC) con il widget sullo schermo.
 **Ancora da fare**: microfono diretto a Live (oggi la voce passa da STT → modello voce → `pilota`), hook di
 mouse/tastiera della sovrimpressione solo durante il lavoro, misure sui 5 compiti di prova.
