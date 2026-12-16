@@ -2206,7 +2206,8 @@ funzionante per chi vuole solo maverick senza tablet».
   avere le opzioni tra cui chiudi»): un clic sulla sfera in alto al centro apre sotto la pillola dei pulsanti di
   vetro: *Ferma il lavoro* (solo mentre lavora), *Metti in pausa / Riprendi l'ascolto*, *Apri Symbiodeck*, *Chiudi
   Jarvis*. Si chiude con Esc, cliccando di nuovo la sfera o fuori (quel clic arriva comunque alla finestra sotto), o
-  da solo dopo 10 s. Si prende solo il cerchio della sfera, non la pillola: lì sotto ci sono le schede del browser.
+  da solo dopo 10 s. Fino alla v4 si prendeva solo il cerchio della sfera; dalla v5 si afferra tutta la pillola
+  (vedi «Revisione della v5»).
   La sfera c'è solo mentre Jarvis ascolta, pensa o parla, quindi lo stesso menu è anche nell'**icona di Jarvis vicino
   all'orologio** (clic sinistro o destro), che c'è sempre, anche in pausa. Il gancio sul mouse ora è acceso anche
   quando la sfera si vede (prima solo durante il lavoro); a riposo resta spento.
@@ -2273,8 +2274,37 @@ test che dipendevano dal PC (`test_configura` fingeva il tablet con urllib; `tes
 onnxruntime). **Non provato**: una frase vera al microfono, l'accesso a Claude e Maverick con la chiave Gemini (li fa
 l'utente), il ritorno al tablet con un tablet vero.
 
+## App desktop v3-v5 e revisione (2026-12-16, sera)
+Arrivate su `main` senza aggiornare questo file; riassunte qui dalla lettura del codice.
+- **v3**: barra di scrittura con scelta tra esecutore, Maverick e automatico; impronta della voce (`chi_parla.py`,
+  `filtro_impronta_voce`) e, in chiamata, risposta solo a «Hey Jarvis» (`filtro_in_chiamata`); configurazione in 7 lingue.
+- **Exe e installer**: `Symbiodeck.exe` (solo un avviatore, ~27 KB) e `installer/symbiodeck.iss`.
+- **v4**: a riposo la pillola «Controlla PC» al posto della sfera piccola, avviso «Connessione lenta», pillole colorate
+  e `frecce_gruppo` nella lavagna.
+- **v5**: scheda Conferma / Annulla sullo schermo (solo clic fisici), menu con il tasto destro, `guardia_piano.py`
+  (avvisa alla seconda azione uguale, si ferma alla quarta), `apri_url`, «hai capito male», `dottore.py`.
+
+**Revisione della v5**, cosa è stato corretto:
+- *Scheda di conferma*: `/jarvis/interno/conferma-hud` accettava la chiave interna, che hanno anche l'esecutore e i
+  server MCP. Ora serve `X-Conferma-Hud`, una chiave data solo al processo della sovrimpressione. La guardia chiede
+  conferma anche per i comandi che chiamano gli indirizzi delle conferme o leggono quelle chiavi. Resta un limite: un
+  programma che gira con lo stesso utente di Windows può leggere la memoria degli altri.
+- *`Start-Process`*: chiedeva il tocco anche per il Blocco note, mentre `esecutore.md` dice di usarlo. Ora è ad alto
+  rischio solo con shell, script, installatori o `-Verb` (vale anche per `start` e `saps`).
+- *Testi lunghi*: `scrivi` rifiutava oltre 1000 caratteri; il limite è 20000.
+- *Installer*: prendeva tutta la cartella di lavoro, quindi compilato sul PC avrebbe incluso `android/firma`,
+  `casa-login.json`, `xr-certificato` e `sentinella-dati`. Ora prende solo i file tracciati da git (`git archive`).
+- *`dottore`*: cercava la chiave Gemini nel file sbagliato e proponeva di installare solo `requirements.txt`.
+- *`memoria.py`*: mancava `import sys` proprio nel ramo che deve evitare il blocco all'avvio.
+- *Test*: in CI mancava `mss`; sei test stavano dopo il blocco che li lancia e tre file non lanciavano niente, quindi
+  risultavano OK senza girare.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
 push. Se cambia l'app del tablet: nuova versione in `costruisci.py`, APK generico (`--generico`) e release
 `vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.17.0 (2026-12-12, zone della sentinella, proposte dalle abitudini, schede di dati di Jarvis); app iPhone/Watch: `jarvis-ios-N`.
+La release si crea con l'APK già allegato (`gh release create vX.Y.Z PannelloPC.apk`): il tag fa partire la
+compilazione di `Symbiodeck.exe` e `Symbiodeck-Setup.exe`, che si aggiungono alla stessa release. Senza APK il flusso si
+ferma, perché README e configurazione guidata mandano a «latest» per scaricarlo.
+I commit usano l'indirizzo noreply di GitHub, mai una mail di lavoro.

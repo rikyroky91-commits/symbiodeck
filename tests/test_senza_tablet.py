@@ -15,6 +15,8 @@ from jarvis import esecutore, principale  # noqa: E402
 
 
 def test_claude_dell_app_desktop_il_piu_nuovo():
+    if os.name != "nt":
+        return      # l'app Claude con il suo claude.exe c'è solo su Windows
     with tempfile.TemporaryDirectory() as d:
         base = Path(d) / "Claude-Data" / "claude_abc123" / "claude-code"
         for versione in ("2.1.99", "2.1.347", "2.1.345"):
@@ -140,15 +142,10 @@ def test_configurazione_solo_gemini_e_senza_tablet():
         configura.impostazioni_jarvis, configura.trova_claude = originali
 
 
-if __name__ == "__main__":
-    for nome, f in list(globals().items()):
-        if nome.startswith("test_") and callable(f):
-            f()
-            print("ok", nome)
-
-
 def test_git_bash_installato_solo_per_l_utente():
     """Git in %LOCALAPPDATA%/Programs/Git: Claude Code da solo non lo trova e blocca ogni strumento (hook)."""
+    if os.name != "nt":
+        return
     d = Path(tempfile.mkdtemp())
     bash = d / "Programs" / "Git" / "bin" / "bash.exe"
     bash.parent.mkdir(parents=True)
@@ -199,6 +196,8 @@ def test_menu_della_sfera():
 
 
 def test_chiudi_dal_menu_e_riapri_con_symbiodeck():
+    if os.name != "nt":
+        return      # pannello.py usa le API di Windows già all'import
     import app_desktop
     import pannello
     d = Path(tempfile.mkdtemp())
@@ -262,3 +261,10 @@ def test_sfera_spostata_e_campo_per_scrivere():
     s.salva_spostamento(f, 12, 34)
     assert s.carica_spostamento(f) == (12, 34)
     assert s.carica_spostamento(f.with_name("manca.json")) == (0, 0)
+
+
+if __name__ == "__main__":
+    for nome, f in list(globals().items()):
+        if nome.startswith("test_") and callable(f):
+            f()
+            print("ok", nome)

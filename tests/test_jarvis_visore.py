@@ -186,3 +186,8 @@ def test_salvaschermo_chiuso_solo_se_senza_password(monkeypatch):
     monkeypatch.setattr(visore, "_pc_bloccato", lambda: False)
     assert visore.tieni_acceso(forza=True) is True
     assert visore.tieni_acceso() is False
+
+
+if __name__ == "__main__":
+    import pytest
+    raise SystemExit(pytest.main([__file__, "-q"]))

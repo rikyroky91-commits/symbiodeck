@@ -953,7 +953,7 @@ def _incolla_interno(testo: str, appunti=None, leggi_campo=None, premi=None, att
     return f"incollati {len(testo)} caratteri"
 
 
-MAX_CARATTERI_SCRIVI = 1000
+MAX_CARATTERI_SCRIVI = 20000     # una dettatura o una mail lunga ci stanno; oltre è quasi sempre un errore del modello
 
 
 def _normalizza_tasti_sicurezza(combinazione: str) -> str:

@@ -597,13 +597,13 @@ def _chiama_ferma_lavoro(porta: int, chiave: str):
         pass
 
 
-def _chiama_conferma_hud(porta: int, chiave: str, id_: str, ok: bool):
-    if not porta or not chiave or not id_:
+def _chiama_conferma_hud(porta: int, chiave: str, chiave_hud: str, id_: str, ok: bool):
+    if not porta or not chiave or not chiave_hud or not id_:
         return
     req = urllib.request.Request(
         f"http://127.0.0.1:{porta}/jarvis/interno/conferma-hud",
         data=json.dumps({"id": id_, "ok": bool(ok)}).encode("utf-8"),
-        headers={"Content-Type": "application/json", "X-Interno": chiave},
+        headers={"Content-Type": "application/json", "X-Interno": chiave, "X-Conferma-Hud": chiave_hud},
     )
     try:
         with urllib.request.urlopen(req, timeout=3):
@@ -615,9 +615,10 @@ def _chiama_conferma_hud(porta: int, chiave: str, id_: str, ok: bool):
 class GestoreSovrimpressione:
     """Gestore lato server Jarvis: avvia il processo overlay su Windows e gli invia comandi UDP."""
 
-    def __init__(self, porta_jarvis: int, chiave_interna: str, log=print):
+    def __init__(self, porta_jarvis: int, chiave_interna: str, log=print, chiave_hud: str = ""):
         self.porta_jarvis = int(porta_jarvis)
         self.chiave_interna = str(chiave_interna)
+        self.chiave_hud = str(chiave_hud)     # solo per il processo della sovrimpressione, mai in env() (va ai server MCP)
         self.log = log
         self.porta = 0
         self.token = ""
@@ -635,7 +636,7 @@ class GestoreSovrimpressione:
             self.token = secrets.token_urlsafe(16)
             comando = [sys.executable, "-m", "jarvis.sovrimpressione"]
             env = dict(os.environ, JARVIS_PORTA=str(self.porta_jarvis), JARVIS_INTERNO=self.chiave_interna,
-                       JARVIS_OVERLAY_TOKEN=self.token, JARVIS_PID=str(os.getpid()))
+                       JARVIS_OVERLAY_TOKEN=self.token, JARVIS_HUD=self.chiave_hud, JARVIS_PID=str(os.getpid()))
             try:
                 self.proc = subprocess.Popen(
                     comando,
@@ -869,6 +870,7 @@ def _esegui_processo_windows():
     token_atteso = os.environ.get("JARVIS_OVERLAY_TOKEN", "")
     jarvis_porta = int(os.environ.get("JARVIS_PORTA", "47802") or 47802)
     jarvis_interno = os.environ.get("JARVIS_INTERNO", "")
+    jarvis_hud = os.environ.pop("JARVIS_HUD", "")     # tolta dall'ambiente: i processi figli non la ereditano
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("127.0.0.1", 0))
@@ -939,7 +941,7 @@ def _esegui_processo_windows():
             ok = azione.startswith("conferma_ok:")
             id_ = azione.split(":", 1)[1]
             stato.conferma = None
-            threading.Thread(target=_chiama_conferma_hud, args=(jarvis_porta, jarvis_interno, id_, ok),
+            threading.Thread(target=_chiama_conferma_hud, args=(jarvis_porta, jarvis_interno, jarvis_hud, id_, ok),
                              daemon=True).start()
             return
         if azione == "chiudi":

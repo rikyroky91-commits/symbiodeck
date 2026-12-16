@@ -288,3 +288,8 @@ def test_abbinamento_solo_per_chi_lo_chiede():
         assert A.esito(cfg, quest["id"], "192.168.1.77") == {"stato": "sconosciuta"}   # niente chiave a un altro
         assert A.esito(cfg, quest["id"], "192.168.1.60")["token"] == "chiave-del-pannello"
         assert A.nuova(cfg, "192.168.1.77")["id"] != quest["id"]          # finita quella, tocca all'altro
+
+
+if __name__ == "__main__":
+    import pytest
+    raise SystemExit(pytest.main([__file__, "-q"]))

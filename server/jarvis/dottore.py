@@ -29,18 +29,14 @@ def _porta_aperta(porta: int, attesa: float = 0.25) -> bool:
 
 
 def _ha_chiave_gemini(radice: Path) -> bool:
-    if os.environ.get("GEMINI_API_KEY", "").strip():
+    """Gli stessi posti di gemini.chiave(), ma per la cartella `radice`."""
+    if any(os.environ.get(v, "").strip() for v in ("GEMINI_API_KEY", "GOOGLE_API_KEY")):
         return True
-    for nome_file in ("jarvis.json",):
-        cfg = radice / "server" / "jarvis-dati" / nome_file
-        if cfg.is_file():
-            try:
-                dati = json.loads(cfg.read_text(encoding="utf-8"))
-                if str(dati.get("gemini_chiave") or dati.get("api_key") or "").strip():
-                    return True
-            except (OSError, ValueError):
-                pass
-    return False
+    try:
+        dati = json.loads((radice / "server" / "jarvis-dati" / "gemini.json").read_text(encoding="utf-8"))
+        return bool(str(dati.get("chiave") or "").strip())
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def diagnostica(radice=None) -> dict:
@@ -72,7 +68,7 @@ def diagnostica(radice=None) -> dict:
         "dipendenze_core",
         not mancanti,
         "tutte presenti" if not mancanti else f"mancano: {', '.join(mancanti)}",
-        f'"{sys.executable}" -m pip install -r "{root / "requirements.txt"}"',
+        f'"{sys.executable}" -m pip install -r "{root / "requirements.txt"}" -r "{root / "requirements-jarvis.txt"}"',
     )
 
     # 3. Cattura schermo mss (latenza reale in ms)

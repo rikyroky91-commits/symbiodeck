@@ -13,7 +13,7 @@ CARTELLA = Path(__file__).resolve().parent
 # non possono girare, e la CI su Linux li salta invece di darli per falliti (su windows-latest girano tutti)
 SOLO_WINDOWS = {"test_abbinamento", "test_configura", "test_custode", "test_jarvis_ultron", "test_mouse_vero",
                 "test_pannello_casa", "test_pannello_gesti", "test_playnite", "test_portal_boost", "test_rivatuner",
-                "test_sentinella"}
+                "test_sentinella", "test_visore_ridotta"}
 ok = falliti = saltati = 0
 
 for f in sorted(CARTELLA.glob("test_*.py")):

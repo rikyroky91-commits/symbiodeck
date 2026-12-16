@@ -138,6 +138,9 @@ def test_presa_mouse_senza_azioni_recenti_non_ferma():
 def test_presa_mouse_attiva_solo_se_raw_input_parte():
     """Se la finestra di Raw Input non si registra, la presa resta sul confronto della posizione del cursore: prima
     diventava attiva comunque e lo stop col mouse spariva senza dirlo."""
+    if sys.platform != "win32":      # usa le API di Windows già all'import: qui basta un modulo con `avvia`
+        import types
+        sys.modules.setdefault("mouse_vero", types.SimpleNamespace(avvia=None))
     import mouse_vero
     sm = schermo_mcp
     vecchi = (sm.user32, sm._presa, dict(sm._presa_avviata), mouse_vero.avvia)
