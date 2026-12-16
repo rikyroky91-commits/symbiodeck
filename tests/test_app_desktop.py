@@ -83,6 +83,16 @@ def test_pagina_dell_app():
     assert re.search(r'"/app": "app\.html"', (RADICE / "server" / "pannello.py").read_text(encoding="utf-8"))
 
 
+def test_compila_exe_windows():
+    if sys.platform != "win32" or not app_desktop.trova_csc():
+        return
+    out = Path(tempfile.mkdtemp()) / "Symbiodeck.exe"
+    creato = app_desktop.compila_exe(out)
+    assert creato == out and out.is_file()
+    dati = out.read_bytes()
+    assert dati[:2] == b"MZ" and 4096 < len(dati) < 200000
+
+
 if __name__ == "__main__":
     for nome, f in list(globals().items()):
         if nome.startswith("test_") and callable(f):

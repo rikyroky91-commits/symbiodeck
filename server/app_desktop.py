@@ -128,13 +128,133 @@ def _icona():
         return ""
 
 
+def trova_csc():
+    """Trova il compilatore C# integrato in Windows (.NET Framework 4.x), senza installare nulla."""
+    if os.name != "nt":
+        return None
+    root = Path(os.environ.get("SystemRoot") or r"C:\Windows")
+    for sub in ("Microsoft.NET\\Framework64", "Microsoft.NET\\Framework"):
+        base = root / sub
+        if not base.is_dir():
+            continue
+        for csc in sorted(base.glob("v4*\\csc.exe"), reverse=True):
+            if csc.is_file():
+                return str(csc)
+    return None
+
+
+def _c_string(s: str) -> str:
+    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def compila_exe(destinazione=None, python=None):
+    """Compila il launcher nativo `Symbiodeck.exe` (~15 KB, zero console, icona inclusa) usando csc.exe di Windows."""
+    csc = trova_csc()
+    if not csc:
+        return None
+    dest = Path(destinazione) if destinazione else (QUI.parent / f"{NOME}.exe")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    py_path = Path(python or sys.executable)
+    pyw = py_path.with_name("pythonw.exe")
+    default_pyw = str(pyw if pyw.is_file() else py_path)
+    default_root = str(QUI.parent)
+    ico = _icona()
+
+    cs = f"""using System;
+using System.Diagnostics;
+using System.IO;
+using System.Windows.Forms;
+
+static class SymbiodeckLauncher {{
+    static readonly string DefaultRoot = {_c_string(default_root)};
+    static readonly string DefaultPyw = {_c_string(default_pyw)};
+
+    [STAThread]
+    static int Main(string[] args) {{
+        string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\\\');
+        string script = Path.Combine(baseDir, "server\\\\app_desktop.py");
+        if (!File.Exists(script)) script = Path.Combine(DefaultRoot, "server\\\\app_desktop.py");
+        if (!File.Exists(script)) {{
+            MessageBox.Show("Symbiodeck non trovato.\\nEsegui installa.cmd nella cartella del progetto.",
+                            "Symbiodeck", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return 1;
+        }}
+        string rootDir = Path.GetDirectoryName(Path.GetDirectoryName(script));
+        string pyw = null;
+        string[] cand = new string[] {{
+            DefaultPyw,
+            Path.Combine(rootDir, ".venv\\\\Scripts\\\\pythonw.exe"),
+            Path.Combine(Path.GetDirectoryName(rootDir) ?? "", "symbiodeck-venv\\\\Scripts\\\\pythonw.exe")
+        }};
+        foreach (string c in cand) {{
+            if (!string.IsNullOrEmpty(c) && File.Exists(c)) {{ pyw = c; break; }}
+        }}
+        if (pyw == null) pyw = "pythonw.exe";
+
+        string extra = "";
+        foreach (string a in args) {{
+            extra += " \\"" + a.Replace("\\"", "\\\\\\"") + "\\"";
+        }}
+        var psi = new ProcessStartInfo {{
+            FileName = pyw,
+            Arguments = "\\"" + script + "\\"" + extra,
+            WorkingDirectory = Path.Combine(rootDir, "server"),
+            UseShellExecute = false,
+            CreateNoWindow = true
+        }};
+        try {{
+            Process.Start(psi);
+            return 0;
+        }} catch {{
+            try {{
+                psi.FileName = "pyw.exe";
+                Process.Start(psi);
+                return 0;
+            }} catch {{
+                string inst = Path.Combine(rootDir, "installa.cmd");
+                if (File.Exists(inst)) {{
+                    if (MessageBox.Show("Python non trovato. Vuoi avviare installa.cmd?", "Symbiodeck",
+                                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) {{
+                        Process.Start(new ProcessStartInfo {{ FileName = inst, UseShellExecute = true }});
+                    }}
+                }} else {{
+                    MessageBox.Show("Python non trovato. Installa Python 3.12 o avvia installa.cmd.",
+                                    "Symbiodeck", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }}
+                return 1;
+            }}
+        }}
+    }}
+}}
+"""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        cs_file = Path(td) / "SymbiodeckLauncher.cs"
+        cs_file.write_text(cs, encoding="utf-8")
+        cmd = [csc, "/nologo", "/optimize+", "/target:winexe", f"/out:{dest}",
+               "/r:System.Windows.Forms.dll"]
+        if ico and Path(ico).is_file():
+            cmd.append(f"/win32icon:{ico}")
+        cmd.append(str(cs_file))
+        r = subprocess.run(cmd, capture_output=True, text=True, check=False,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if r.returncode != 0 or not dest.is_file():
+            raise RuntimeError((r.stdout or r.stderr or "compilazione exe fallita")[:400])
+    return dest
+
+
 def crea_collegamento(cartelle, python=None):
-    """«Symbiodeck.lnk» in ogni cartella (Desktop, menu Start): pythonw app_desktop.py, senza finestre nere. I valori
-    passano a PowerShell come variabili d'ambiente, non dentro lo script."""
-    python = Path(python or sys.executable)
-    finestra = python.with_name("pythonw.exe")
-    eseguibile = str(finestra if finestra.is_file() else python)
-    icona = _icona() or eseguibile
+    """«Symbiodeck.lnk» in ogni cartella (Desktop, menu Start): usa Symbiodeck.exe se presente, altrimenti pythonw."""
+    exe_locale = QUI.parent / f"{NOME}.exe"
+    if exe_locale.is_file():
+        eseguibile, argomento = str(exe_locale), ""
+        icona = _icona() or eseguibile
+    else:
+        python = Path(python or sys.executable)
+        finestra = python.with_name("pythonw.exe")
+        eseguibile = str(finestra if finestra.is_file() else python)
+        argomento = f'"{QUI / "app_desktop.py"}"'
+        icona = _icona() or eseguibile
     script = ("$w = New-Object -ComObject WScript.Shell; $s = $w.CreateShortcut($env:SD_LNK); "
               "$s.TargetPath = $env:SD_EXE; $s.Arguments = $env:SD_ARG; $s.WorkingDirectory = $env:SD_DIR; "
               "$s.IconLocation = $env:SD_ICO; $s.Description = $env:SD_DESC; $s.Save()")
@@ -143,7 +263,7 @@ def crea_collegamento(cartelle, python=None):
         if not Path(c).is_dir():
             continue
         lnk = Path(c) / f"{NOME}.lnk"
-        env = dict(os.environ, SD_LNK=str(lnk), SD_EXE=eseguibile, SD_ARG=f'"{QUI / "app_desktop.py"}"',
+        env = dict(os.environ, SD_LNK=str(lnk), SD_EXE=eseguibile, SD_ARG=argomento,
                    SD_DIR=str(QUI), SD_ICO=icona,
                    SD_DESC="Symbiodeck: Jarvis, Maverick, pannello e configurazione in una finestra")
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], env=env, check=False,
@@ -158,6 +278,12 @@ def crea_collegamento(cartelle, python=None):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if "--crea-exe" in argv:
+        idx = argv.index("--crea-exe")
+        dest = argv[idx + 1] if idx + 1 < len(argv) and not argv[idx + 1].startswith("-") else None
+        out = compila_exe(dest)
+        print("creato exe:", out)
+        return out
     try:
         JARVIS_CHIUSO.unlink()
     except OSError:

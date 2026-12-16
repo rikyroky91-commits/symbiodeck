@@ -139,6 +139,7 @@ Write-Host "  3. per abbinare un altro tablet piu' tardi: 'Pannello PC - Configu
 Write-Host "Si apre Symbiodeck (collegamento sul Desktop e nel menu Start) sulla Configurazione guidata: cosa manca," -ForegroundColor Green
 Write-Host "Jarvis, Claude Code e il cervello locale (un modello sulla scheda video, scaricato con un clic).`n" -ForegroundColor Green
 # l'app desktop Symbiodeck sulla scheda Configurazione; se non c'è, il collegamento alla pagina come prima
+try { & python.exe (Join-Path $server "app_desktop.py") --crea-exe 2>$null | Out-Null } catch {}
 $app = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter "Symbiodeck.lnk" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($app) {
     & python.exe (Join-Path $server "app_desktop.py") --scheda configura
