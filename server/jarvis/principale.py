@@ -89,6 +89,9 @@ PREDEFINITE = {
     # vuoto mentre si parlava d'altro erano tutte tra 0,40 e 0,51
     "parola_quasi_sicura": 0.75,
     "seguito": 10,                 # secondi in cui ascolta ancora dopo aver finito di rispondere
+    "filtro_impronta_voce": True,  # distingue il timbro della tua voce dalle voci altrui / TV nell'ascolto seguito
+    "soglia_impronta_voce": 0.58,
+    "filtro_in_chiamata": True,    # in chiamata (Teams/Zoom/Discord/Meet) in seguito risponde solo a «Hey Jarvis»
     "pausa": 1.8,                  # secondi di silenzio che chiudono una frase (più lunga: puoi pensare)
     # frase lasciata a metà ("…e", "…perché", "…,"): si aspetta ancora questo, così non parte a elaborare mentre
     # stai pensando (2026-12-07: "mentre parlo smette di ascoltare e perde dei pezzi")
@@ -458,6 +461,8 @@ class Jarvis:
         # lezioni dai suoi errori e dalle domande (lezioni.py): anche loro in fondo ai prompt
         # la tua voce, misurata dopo «Hey Jarvis»: nell'ascolto di seguito le voci molto più basse si scartano
         self.voce_utente = chi_parla.VoceUtente(DATI / "voce-utente.json", self.imp.get("margine_voce_db", 12))
+        self.impronta_voce = chi_parla.ImprontaVoce(DATI / "impronta-voce.json")
+        self.ultimo_parlante = ""
         self.lezioni = lezioni.Lezioni(DATI / "lezioni.json", estrai=self._estrai, log=log,
                                        attiva=lambda: bool(self.imp.get("lezioni", True)))
         memoria.ALTRI_BLOCCHI[:] = [self.lezioni.blocco_prompt]
@@ -641,17 +646,20 @@ class Jarvis:
             self.stanza.soglia_fronte = self.imp["ultron_fronte"]
             self.telefoni.imposta(self.imp["ultron_telefoni"])
 
-    def azione_menu(self, azione, testo=""):
+    def azione_menu(self, azione, testo="", destinazione="esecutore"):
         """Una voce del menu della sfera: ferma, pausa, riprendi, apri (l'app Symbiodeck), chiudi (Jarvis esce e il
-        pannello non lo riavvia finché non si apre Symbiodeck), scrivi (il campo: il testo va dritto all'esecutore)."""
+        pannello non lo riavvia finché non si apre Symbiodeck), scrivi (il campo: sceglie esecutore/maverick/auto)."""
         log("menu della sfera:", azione)
         if azione == "scrivi":
             if not testo:
                 return False
-            log("scritto all'esecutore:", testo[:200])
+            log(f"scritto ({destinazione}):", testo[:200])
             self.evento(utente=testo)
             if self.claude is not None and hasattr(self.claude, "affida_scritto"):
-                self.claude.affida_scritto(testo)
+                try:
+                    self.claude.affida_scritto(testo, destinazione=destinazione)
+                except TypeError:
+                    self.claude.affida_scritto(testo)
             else:
                 self.scrivi(testo)              # senza esecutore (profilo solo voce): come il campo del tablet
             return True
@@ -1204,6 +1212,8 @@ class Jarvis:
         livelli_frase, stato_frase = [], None     # volume del parlato e stato in cui è cominciata (chi_parla.py)
         if not hasattr(self, "voce_utente"):     # Jarvis fatto a mano (prove): un riferimento vuoto, non filtra
             self.voce_utente = chi_parla.VoceUtente()
+        if not hasattr(self, "impronta_voce"):
+            self.impronta_voce = chi_parla.ImprontaVoce()
         dopo_attivazione = 0.0
         sopra_voce, interruzione = [], Interruzione()
         # con la cancellazione dell'eco sul PC: un'Interruzione a parte che impara solo dal segnale già pulito e
@@ -1414,14 +1424,31 @@ class Jarvis:
                 tipo_voce = "voce"
                 db, sf = chi_parla.livello_frase(livelli_frase), stato_frase
                 livelli_frase, stato_frase = [], None
-                if sf == "ascolto":          # detta dopo «Hey Jarvis»: è la tua voce, alla tua distanza
+                if sf == "ascolto":          # detta dopo «Hey Jarvis»: è la tua voce, alla tua distanza e col tuo timbro
                     self.voce_utente.aggiorna(db)
-                elif sf in ("seguito", "penso", "lavoro") and self.imp.get("filtro_voce_lontana", True) \
-                        and self.voce_utente.lontana(db):
-                    log(f"voce lontana, non la ascolto: {db:.0f} dB (la tua: {self.voce_utente.livello:.0f} dB)")
-                    inizio_ascolto = inizio_prima    # il tempo per rispondere non si allunga
-                    anticipo = None
-                    continue
+                    if self.imp.get("filtro_impronta_voce", True):
+                        self.impronta_voce.aggiorna(pcm, "proprietario")
+                    self.ultimo_parlante = "proprietario"
+                elif sf in ("seguito", "penso", "lavoro"):
+                    if self.imp.get("filtro_in_chiamata", True) and chi_parla.in_chiamata():
+                        log("chiamata attiva davanti: in seguito rispondo solo a «Hey Jarvis»")
+                        inizio_ascolto = inizio_prima
+                        anticipo = None
+                        continue
+                    if self.imp.get("filtro_voce_lontana", True) and self.voce_utente.lontana(db):
+                        log(f"voce lontana, non la ascolto: {db:.0f} dB (la tua: {self.voce_utente.livello:.0f} dB)")
+                        inizio_ascolto = inizio_prima    # il tempo per rispondere non si allunga
+                        anticipo = None
+                        continue
+                    if self.imp.get("filtro_impronta_voce", True):
+                        ok_v, chi_v, score_v = self.impronta_voce.stessa_voce(
+                            pcm, self.imp.get("soglia_impronta_voce", 0.58))
+                        if not ok_v:
+                            log(f"voce diversa dal proprietario ({score_v:.2f}), non la ascolto")
+                            inizio_ascolto = inizio_prima
+                            anticipo = None
+                            continue
+                        self.ultimo_parlante = f"{chi_v} ({score_v:.2f})" if chi_v else ""
                 if sf == "seguito":
                     tipo_voce = "voce_seguito"   # senza parola chiave: si guarda il contesto (chi_parla.per_jarvis)
                 if sguardo_da is not None:
@@ -2488,7 +2515,17 @@ class Jarvis:
                 return gemini.frase(sistema, domanda, self.imp, max_token=5, attesa=5)
             return self._leggero(sistema, domanda, attesa=8, max_token=5)
         t0 = time.time()
-        esito = chi_parla.per_jarvis(testo, getattr(self, "ultimo_detto", ""), chiedi)
+        scambi = []
+        if hasattr(self, "claude") and getattr(self.claude, "_scambi", None):
+            scambi = [f"{chi}: {fr[:80]}" for chi, fr in self.claude._scambi[-3:]]
+        ctx = {
+            "parlante": getattr(self, "ultimo_parlante", "") or "sconosciuto",
+            "finestra": chi_parla.finestra_attiva_info(),
+            "maverick": ("acceso (turbo)" if self.imp.get("turbo") else "acceso")
+                        if self.imp.get("pilota_attivo", True) else "spento",
+            "ultimi_scambi": scambi,
+        }
+        esito = chi_parla.per_jarvis(testo, getattr(self, "ultimo_detto", ""), chiedi, contesto=ctx)
         if time.time() - t0 > 0.05:
             log(f"contesto: {'per Jarvis' if esito else 'non per Jarvis'} ({time.time() - t0:.1f}s)")
         return esito
@@ -3489,7 +3526,8 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, {"ok": True})
             if u.path == "/jarvis/interno/menu":         # menu della sfera e dell'icona vicino all'orologio
                 return self.manda(200, {"ok": j.azione_menu(str(d.get("azione", "")),
-                                                            str(d.get("testo", "")).strip()[:2000])})
+                                                            str(d.get("testo", "")).strip()[:2000],
+                                                            str(d.get("destinazione", "esecutore")).strip()[:20])})
             if u.path == "/jarvis/interno/conferma":
                 return self.manda(200, {"ok": j.chiedi_conferma(str(d.get("descrizione", ""))[:300],
                                                                 impronta=str(d.get("impronta", ""))[:1000],

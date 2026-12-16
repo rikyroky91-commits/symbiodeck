@@ -65,7 +65,15 @@
   .emoji-scelta button { padding: 0; height: 36px; font-size: 18px; }
   section.largo { grid-column: 1 / -1; order: 3; }
   @media (max-width: 1050px) { main { grid-template-columns: 1fr; } }
+  html.embed header { display: none !important; }
+  html.embed body { background: transparent !important; }
+  html.embed body::before, html.embed body::after { display: none !important; }
+  html.embed main { padding-top: 14px; }
+  .filtri-imp { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .filtri-imp button { border-radius: 999px; padding: 7px 14px; font-size: 13px; background: var(--scheda); color: var(--tenue); border: 1px solid var(--bordo); }
+  .filtri-imp button.attivo { background: var(--acc); color: #00131c; font-weight: 700; border-color: transparent; }
 </style>
+<script>if (window.self !== window.top) document.documentElement.classList.add("embed");</script>
 <link rel="stylesheet" href="vetro.css">
 <script src="vetro.js"></script>
 <script src="/lingue.js"></script>
@@ -93,6 +101,12 @@
 </header>
 
 <main>
+  <div class="filtri-imp" id="filtri-imp">
+    <button type="button" class="attivo" data-gruppo="tutte">Tutte le sezioni</button>
+    <button type="button" data-gruppo="app">App e Scorciatoie</button>
+    <button type="button" data-gruppo="casa">Casa e Extra</button>
+    <button type="button" data-gruppo="jarvis">Jarvis</button>
+  </div>
   <div id="tablet-richieste" style="display:none;grid-column:1/-1"></div>
   <section>
     <h2>App e giochi <small>trascina per riordinare · fino a 18 · sul tablet ne stanno 6 per riga</small></h2>
@@ -1074,6 +1088,24 @@
   carica();
   setInterval(carica, 2000);
 })();
+  function initFiltriImp() {
+    var box = document.getElementById("filtri-imp");
+    if (!box) return;
+    var secs = Array.prototype.slice.call(document.querySelectorAll("main > section"));
+    function gruppoDi(sec) {
+      if (sec.id === "jarvis-sezione") return "jarvis";
+      if (sec.id === "casa-sezione" || sec.id === "risveglio-sezione" || sec.id === "sentinella-sezione" || sec.id === "gesti-sezione") return "casa";
+      return "app";
+    }
+    Array.prototype.forEach.call(box.querySelectorAll("button"), function (b) {
+      b.onclick = function () {
+        var g = b.getAttribute("data-gruppo");
+        Array.prototype.forEach.call(box.querySelectorAll("button"), function (x) { x.classList.toggle("attivo", x === b); });
+        secs.forEach(function (s) { s.style.display = (g === "tutte" || gruppoDi(s) === g) ? "" : "none"; });
+      };
+    });
+  }
+  initFiltriImp();
 </script>
 </body>
 </html>

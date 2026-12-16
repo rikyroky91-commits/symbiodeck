@@ -69,8 +69,8 @@
         '<div class="j-pagina attiva" id="j-p-chat">' +
           '<div class="j-chat" id="j-chat"><div class="j-vuoto" id="j-vuoto">Di\' <b>"Ehi Jarvis"</b> vicino al tablet,<br>' +
             'tocca <b>Parla</b> oppure scrivi qui sotto.</div></div>' +
-          '<form class="j-scrivi" id="j-form"><input id="j-testo" type="text" autocomplete="off" ' +
-            'placeholder="Scrivi a Jarvis…" enterkeyhint="send"><button class="j-btn forte" type="submit">Invia</button></form>' +
+          '<form class="j-scrivi" id="j-form"><textarea id="j-testo" rows="1" autocomplete="off" ' +
+            'placeholder="Scrivi a Jarvis…" enterkeyhint="send"></textarea><button class="j-btn forte" type="submit">Invia ↵</button></form>' +
         '</div>' +
         '<div class="j-pagina" id="j-p-imp"><div class="j-impostazioni" id="j-imp"></div></div>' +
       '</div>' +
@@ -440,11 +440,22 @@
     }, function (e) { avviso(e.message); });
   }
   $("j-app").onclick = function () { apriNellApp(null); };
+  function adattaCampo() {
+    var el = $("j-testo");
+    if (!el || el.tagName !== "TEXTAREA") return;
+    el.style.height = "auto";
+    el.style.height = Math.min(112, Math.max(32, el.scrollHeight)) + "px";
+  }
+  $("j-testo").addEventListener("input", adattaCampo);
+  $("j-testo").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("j-form").requestSubmit(); }
+  });
   $("j-form").onsubmit = function (e) {
     e.preventDefault();
     var t = $("j-testo").value.trim();
     if (!t) return;
     $("j-testo").value = "";
+    adattaCampo();
     api("/jarvis/scrivi", { testo: t }).catch(function (err) { avviso(err.message); });
     if (nativo && nativo.chiudiTastiera) nativo.chiudiTastiera();
   };

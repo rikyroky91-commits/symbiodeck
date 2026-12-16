@@ -833,5 +833,20 @@
   "istantanei": "instant",
   "streaming": "streaming",
   "Gemini + Claude (consigliato)": "Gemini + Claude (recommended)",
-  "Gemini Live sullo schermo, Claude per la voce e i compiti: il più veloce e affidabile": "Gemini Live on the screen, Claude for voice and tasks: the fastest and most reliable"
+  "Gemini Live sullo schermo, Claude per la voce e i compiti: il più veloce e affidabile": "Gemini Live on the screen, Claude for voice and tasks: the fastest and most reliable",
+  "Configurazione rapida in 3 passi": "Quick 3-step setup",
+  "Per partire subito su qualsiasi PC Windows senza perderti tra le opzioni tecniche.": "Get started right away on any Windows PC without getting lost in technical options.",
+  "1 · Lingua e Audio": "1 · Language & Audio",
+  "Scegli una delle 7 lingue e verifica microfono e casse del PC o del tablet.": "Pick one of the 7 languages and check your PC or tablet microphone and speakers.",
+  "Vai ad Audio e Lingua": "Go to Audio & Language",
+  "2 · Scegli il Cervello AI": "2 · Choose the AI Brain",
+  "Gemini Live (il più veloce), Claude Code oppure 100% Locale offline.": "Gemini Live (fastest), Claude Code, or 100% Local offline.",
+  "Scegli motore AI": "Choose AI engine",
+  "3 · Prova subito": "3 · Test right away",
+  "Controlla in 3 secondi microfono, sfera HUD, lettura schermo e voce.": "Check microphone, HUD orb, screen reading and voice in 3 seconds.",
+  "Mostra opzioni avanzate e diagnostica": "Show advanced options & diagnostics",
+  "Nascondi opzioni avanzate e diagnostica": "Hide advanced options & diagnostics",
+  "Tutte le sezioni": "All sections",
+  "App e Scorciatoie": "Apps & Shortcuts",
+  "Casa e Extra": "Home & Extras"
 }

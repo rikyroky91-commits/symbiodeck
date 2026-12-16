@@ -81,8 +81,18 @@
   .nascosti button { padding: 2px 8px; font-size: 12px; margin-left: 4px; }
   button.piccolo { padding: 4px 9px; font-size: 12px; color: var(--tenue); }
   .voce select { max-width: 220px; padding: 5px 8px; }
-  @media (max-width: 800px) { .modi { grid-template-columns: 1fr 1fr; } .trovato, .nascosti, .voci, .barra, .modi, .pannello-modo, .lavoro, section > p.sotto { margin-left: 0; } }
+  @media (max-width: 800px) { .modi { grid-template-columns: 1fr 1fr; } .trovato, .nascosti, .voci, .barra, .modi, .pannello-modo, .lavoro, section > p.sotto { margin-left: 0; } .rapido-griglia { grid-template-columns: 1fr !important; } }
+  html.embed header { display: none !important; }
+  html.embed body { background: transparent !important; }
+  html.embed body::before, html.embed body::after { display: none !important; }
+  html.embed main { padding-top: 16px; }
+  .rapido-griglia { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+  .rapido-card { background: rgba(10,16,26,.72); border: 1px solid var(--bordo); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .rapido-card b { font-size: 14.5px; color: var(--testo); }
+  .rapido-card p { margin: 0; font-size: 12.5px; color: var(--tenue); flex: 1; }
+  .nascosta-avanzata { display: none !important; }
 </style>
+<script>if (window.self !== window.top) document.documentElement.classList.add("embed");</script>
 <link rel="stylesheet" href="vetro.css">
 <script src="vetro.js"></script>
 <script src="/lingue.js"></script>
@@ -111,6 +121,30 @@
 </header>
 
 <main>
+  <section id="s-rapido">
+    <h2><span class="num">⚡</span>Configurazione rapida in 3 passi</h2>
+    <p class="sotto">Per partire subito su qualsiasi PC Windows senza perderti tra le opzioni tecniche.</p>
+    <div class="rapido-griglia">
+      <div class="rapido-card">
+        <b>1 · Lingua e Audio</b>
+        <p>Scegli una delle 7 lingue e verifica microfono e casse del PC o del tablet.</p>
+        <button type="button" onclick="document.getElementById('s-jarvis').scrollIntoView({behavior:'smooth'})">Vai ad Audio e Lingua</button>
+      </div>
+      <div class="rapido-card">
+        <b>2 · Scegli il Cervello AI</b>
+        <p>Gemini Live (il più veloce), Claude Code oppure 100% Locale offline.</p>
+        <button type="button" onclick="document.getElementById('s-jarvis').scrollIntoView({behavior:'smooth'})">Scegli motore AI</button>
+      </div>
+      <div class="rapido-card">
+        <b>3 · Prova subito</b>
+        <p>Controlla in 3 secondi microfono, sfera HUD, lettura schermo e voce.</p>
+        <button type="button" class="primario" id="rapido-prova">▶ Prova adesso</button>
+      </div>
+    </div>
+    <div class="barra" style="margin-left:0;margin-top:12px">
+      <button type="button" id="toggle-avanzate" class="piccolo">Mostra opzioni avanzate e diagnostica</button>
+    </div>
+  </section>
   <p class="intro">Passo per passo: cosa c'è già (luce verde), cosa manca (rossa) e le parti facoltative (grigia). Ogni installazione
     parte con un clic e va avanti in sottofondo: puoi chiudere la pagina e tornare dopo. Tutto resta su questo PC.</p>
 
@@ -791,6 +825,22 @@
 
   carica();
   setInterval(function () { if (!inCorso && document.visibilityState === "visible") carica(); }, 15000);
+  // Configurazione rapida: collega "Prova adesso" e comprime di default le sezioni tecniche secondarie
+  (function () {
+    var avBtn = $("toggle-avanzate"), mostrate = false;
+    var avanzateIds = ["s-trovato", "s-extra", "s-backup"];
+    function applicaAvanzate() {
+      avanzateIds.forEach(function (id) { var el = $(id); if (el) el.classList.toggle("nascosta-avanzata", !mostrate); });
+      if (avBtn) avBtn.textContent = mostrate ? "Nascondi opzioni avanzate e diagnostica" : "Mostra opzioni avanzate e diagnostica";
+    }
+    applicaAvanzate();
+    if (avBtn) avBtn.onclick = function () { mostrate = !mostrate; applicaAvanzate(); };
+    var rp = $("rapido-prova");
+    if (rp) rp.onclick = function () {
+      var target = $("j-prova") || document.querySelector("#s-jarvis button");
+      if (target) { target.scrollIntoView({ behavior: "smooth" }); target.click(); }
+    };
+  })();
 })();
 </script>
 </body>

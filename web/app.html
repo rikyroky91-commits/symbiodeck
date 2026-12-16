@@ -16,16 +16,19 @@
   html, body { margin: 0; height: 100%; background: var(--sfondo); color: var(--testo);
                font: 14px/1.4 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
   button { font: inherit; color: inherit; cursor: pointer; }
-  header { height: var(--alto); display: flex; align-items: center; gap: 18px; padding: 0 18px;
-           border-bottom: 1px solid var(--bordo); background: linear-gradient(180deg, #0d131b, #0a0e14); }
+  header { height: 58px; display: flex; align-items: center; gap: 14px; padding: 0 18px;
+           border-bottom: 1px solid var(--bordo); background: linear-gradient(180deg, rgba(16,23,34,.92), rgba(10,14,20,.88)); }
   .logo { font-weight: 700; letter-spacing: 3px; font-size: 15px; white-space: nowrap; }
   .logo small { display: block; font-weight: 400; letter-spacing: 1px; font-size: 10px; color: var(--tenue); }
-  nav { display: flex; gap: 4px; }
-  nav button { background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 7px 14px; color: var(--tenue); }
+  nav { display: flex; gap: 6px; padding: 4px; background: rgba(255,255,255,.03); border: 1px solid var(--bordo); border-radius: 13px; }
+  nav button { background: transparent; border: 0; border-radius: 9px; padding: 6px 13px; color: var(--tenue); transition: background .15s, color .15s; }
   nav button:hover { color: var(--testo); }
-  nav button.attiva { color: var(--testo); background: #151c27; border-color: var(--bordo); }
+  nav button.attiva { color: var(--testo); background: rgba(53,200,255,.16); box-shadow: inset 0 0 0 1px rgba(53,200,255,.32); }
   .spazio { flex: 1; }
-  .stato { display: flex; align-items: center; gap: 8px; color: var(--tenue); white-space: nowrap; }
+  .lingua-app { background: #0c131d; color: var(--testo); border: 1px solid var(--bordo); border-radius: 10px;
+                padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
+  .stato { display: flex; align-items: center; gap: 8px; color: var(--tenue); white-space: nowrap; padding: 5px 11px;
+           border-radius: 999px; background: rgba(255,255,255,.03); border: 1px solid var(--bordo); font-size: 12.5px; }
   .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--ko); }
   .punto.vivo { background: var(--ok); }
   .modo { display: flex; align-items: center; gap: 10px; border: 1px solid rgba(255,179,65,.45); background: transparent;
@@ -59,6 +62,7 @@
     <button data-pagina="configura">🧭 Configurazione</button>
   </nav>
   <span class="spazio"></span>
+  <select id="app-lingua" class="lingua-app" title="Lingua"></select>
   <span class="stato"><span class="punto" id="punto"></span><span id="stato">Jarvis: mi collego…</span></span>
   <button id="maverick" class="modo" disabled title="Modalità Maverick: il pilota usa mouse, tastiera e annotazioni sullo schermo del PC. La stessa del tasto ✈ sul tablet.">
     <span>✈</span><b>MAVERICK</b><small id="maverick-stato">spenta</small></button>
@@ -87,6 +91,27 @@
   window.JARVIS_DESKTOP = true;
 
   var PAGINE = { pannello: "/impostazioni#", configura: "/configura#" };
+  // Selettore lingua globale (tutte le 7 lingue): salva su config.json e ricarica l'intera app desktop
+  (function () {
+    var sel = $("app-lingua");
+    if (!sel) return;
+    fetch("/lingua.json").then(function (r) { return r.json(); }).then(function (d) {
+      sel.innerHTML = "";
+      (d.disponibili || [["it","Italiano"],["en","English"],["zh","中文"],["ru","Русский"],["de","Deutsch"],["fr","Français"],["es","Español"]]).forEach(function (x) {
+        var o = document.createElement("option");
+        o.value = x[0]; o.textContent = x[1];
+        if (x[0] === d.lingua) o.selected = true;
+        sel.appendChild(o);
+      });
+    }).catch(function () {});
+    sel.onchange = function () {
+      fetch("/api/lingua", {
+        method: "POST",
+        headers: { "X-Token": chiave, "Content-Type": "application/json" },
+        body: JSON.stringify({ lingua: sel.value })
+      }).then(function () { location.reload(); }).catch(function () {});
+    };
+  })();
   function mostra(nome) {
     if (!$("p-" + nome)) nome = "jarvis";
     Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {

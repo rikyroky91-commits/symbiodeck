@@ -168,9 +168,13 @@
 .j-msg.azione::before { content: "▸ "; }
 .j-msg.errore { align-self: center; color: var(--j-rosso); font-size: 12px; background: none; }
 .j-vuoto { margin: auto; text-align: center; color: rgba(223, 246, 255, .45); font-size: 13px; line-height: 1.6; }
-.j-scrivi { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--j-linea); }
-.j-scrivi input { flex: 1; background: rgba(0, 0, 0, .4); border: 1px solid rgba(57, 213, 255, .3); color: #fff;
-  border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 15px; }
+.j-scrivi { display: flex; align-items: flex-end; gap: 10px; margin: 10px 12px 12px; padding: 8px 10px 8px 14px;
+  border-radius: 18px; background: rgba(7, 15, 25, .76); border: 1px solid rgba(57, 213, 255, .28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 8px 24px rgba(0, 0, 0, .28); transition: border-color .18s, box-shadow .18s; }
+.j-scrivi:focus-within { border-color: rgba(57, 213, 255, .75); box-shadow: 0 0 0 3px rgba(57, 213, 255, .14), 0 10px 28px rgba(0, 0, 0, .35); }
+.j-scrivi textarea, .j-scrivi input { flex: 1; background: transparent; border: 0; color: #fff; outline: none;
+  padding: 6px 2px; font: inherit; font-size: 15px; line-height: 1.4; resize: none; max-height: 112px; overflow-y: auto; }
+.j-scrivi button.forte { border-radius: 12px; padding: 8px 14px; font-weight: 700; flex-shrink: 0; }
 
 /* impostazioni */
 .j-impostazioni { flex: 1; overflow-y: auto; padding: 4px 14px 14px; }

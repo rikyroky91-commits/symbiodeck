@@ -112,8 +112,8 @@ def rettangolo_sfera(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 
 
 
 # Campo per scrivere a Jarvis (2026-12-16, «scrivere invece di parlare: cliccando su jarvis esce dove scrivere»): è
-# una finestrella vera (jarvis/campo_scrivi.py, tkinter) messa nel primo posto del menu; le voci vanno sotto.
-CAMPO_LARGHEZZA, CAMPO_ALTEZZA = 380, 44
+# una finestrella arrotondata (jarvis/campo_scrivi.py, tkinter + DWM) messa nel primo posto del menu; le voci vanno sotto.
+CAMPO_LARGHEZZA, CAMPO_ALTEZZA = 560, 108
 
 
 def _cima_menu(quante: int, offset_y: int, campo: bool, fondo):
@@ -869,6 +869,9 @@ def _esegui_processo_windows():
 
     @WNDPROC
     def _wndproc_icona(h, msg, wp, lp):
+        if msg == 0x0312 and wp == 1:   # WM_HOTKEY Ctrl+Shift+J: apre subito la barra di scrittura
+            menu_icona.append("apri_barra")
+            return 0
         if msg == WM_ICONA and (lp & 0xFFFF) in (0x0202, 0x0205, 0x007B):   # clic sinistro, destro, menu
             _menu_icona(h)
             return 0
@@ -890,6 +893,12 @@ def _esegui_processo_windows():
     icona.hIcon = h_icona or user32.LoadIconW(None, ctypes.c_void_p(32512))  # IDI_APPLICATION
     icona.szTip = "Jarvis: clic per pausa, Symbiodeck o chiudere"
     icona_messa = bool(hwnd_icona) and bool(shell32.Shell_NotifyIconW(0, ctypes.byref(icona)))   # NIM_ADD
+    hotkey_ok = False
+    if hwnd_icona:
+        try:
+            hotkey_ok = bool(user32.RegisterHotKey(hwnd_icona, 1, 0x0002 | 0x0004, ord("J")))   # Ctrl+Shift+J
+        except Exception:
+            hotkey_ok = False
 
     HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wt.WPARAM, wt.LPARAM)
 
@@ -1490,7 +1499,11 @@ def _esegui_processo_windows():
                     stato.menu_scadenza = time.monotonic() + MENU_DURATA     # mentre scrivi non scade
             if menu_icona:
                 azione = menu_icona.pop(0)
-                _azione_menu(azione)
+                if azione == "apri_barra":
+                    stato.apri_menu()
+                    _apri_campo()
+                else:
+                    _azione_menu(azione)
                 sporco = True
             if ferma_ev.is_set():
                 ferma_ev.clear()
