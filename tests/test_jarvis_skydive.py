@@ -1070,6 +1070,10 @@ def _prova_frasi_in_coda(queue, types, _t, Jarvis):
     assert "Ci provo, scrivo il testo." not in dette and dette[0].startswith("Non ci sono campi"), dette
     assert j.gen_voce == 1, "le frasi già sintetizzate della conferma si buttano"
 
+    j = finto(t_compito=ora, inizio_turno=ora - 1)
+    j.da_dire = queue.Queue(); j.da_dire.put(None)
+    assert Jarvis._di_esito(j, "Fatto.") and j.gen_voce == 0, "solo il segno di fine: niente da buttare"
+
     j = finto(t_compito=ora - 30, inizio_turno=ora)
     assert Jarvis._di_esito(j, "Fatto.")
     dette = [j.da_dire.get_nowait() for _ in range(j.da_dire.qsize())]

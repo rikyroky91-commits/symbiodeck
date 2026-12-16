@@ -709,6 +709,8 @@ class PilotaLive:
                         risp = {"risultato": str(out)}
                 except Exception as e:
                     if "PRESA_CONTROLLO_UTENTE" in str(e):
+                        self.registro.append(riga_registro(nome, args, {"errore": "mouse spostato dall'utente"},
+                                                           time.monotonic() - self._t0 if self._t0 else 0.0))
                         self._chiudi_con_esito("Ho lasciato il controllo perché hai spostato il mouse.", None, presa=True)
                         return False
                     self._errori_consecutivi += 1

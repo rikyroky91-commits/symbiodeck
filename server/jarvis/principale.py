@@ -2247,7 +2247,9 @@ class Jarvis:
 
     def _butta_frasi_in_coda(self, motivo):
         """Butta le frasi non ancora dette (in coda o già sintetizzate), senza fermare quella che sta suonando."""
-        if self.da_dire.empty() and self.pronte.empty():
+        with self.da_dire.mutex, self.pronte.mutex:   # solo i segni di fine turno (None): niente da buttare
+            vere = any(x is not None for x in list(self.da_dire.queue) + list(self.pronte.queue))
+        if not vere:
             return False
         self.gen_voce += 1
         self._svuota(self.da_dire)
