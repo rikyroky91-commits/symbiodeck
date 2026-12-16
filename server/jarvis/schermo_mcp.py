@@ -1140,7 +1140,7 @@ def passi(azioni: list, guarda: bool = True):
 
 # ---------------------------------------------------------------- annotazioni
 _TIPI_FORME = {"cerchio", "riquadro", "freccia", "evidenzia", "testo", "passo", "tracciato", "lista", "fumetto",
-               "pillola"}
+               "pillola", "frecce_gruppo"}
 
 
 def normalizza_forme(forme, converti_xy=_vero) -> list:
@@ -1159,8 +1159,29 @@ def normalizza_forme(forme, converti_xy=_vero) -> list:
         prima = len(risultato)
         if tipo == "pillola":
             vx, vy = converti_xy(float(f["x"]), float(f["y"]))
-            risultato.append({"tipo": "pillola", "x": vx, "y": vy, "testo": str(f.get("testo", etichetta))[:60],
-                              "colore": colore})
+            voce = {"tipo": "pillola", "x": vx, "y": vy, "testo": str(f.get("testo", etichetta))[:120], "colore": colore}
+            for k in ("sfondo", "colore_testo"):
+                if f.get(k):
+                    voce[k] = str(f[k])[:16]
+            if f.get("sottotitolo"):
+                voce["sottotitolo"] = str(f["sottotitolo"])[:120]
+            if f.get("dimensione"):
+                voce["dimensione"] = max(10, min(int(f["dimensione"]), 28))
+            risultato.append(voce)
+        elif tipo == "frecce_gruppo":
+            vx, vy = converti_xy(float(f["x"]), float(f["y"]))
+            bersagli = []
+            for pt in (f.get("bersagli") or [])[:20]:
+                if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                    bx, by = converti_xy(float(pt[0]), float(pt[1]))
+                    bersagli.append([bx, by])
+            voce = {"tipo": "frecce_gruppo", "x": vx, "y": vy, "testo": str(f.get("testo", etichetta))[:60],
+                    "colore": colore, "bersagli": bersagli,
+                    "spessore": max(1, min(int(f.get("spessore", 2)), 10))}
+            for k in ("sfondo", "colore_testo"):
+                if f.get(k):
+                    voce[k] = str(f[k])[:16]
+            risultato.append(voce)
         elif tipo in ("cerchio", "testo", "passo"):
             vx, vy = converti_xy(float(f["x"]), float(f["y"]))
             voce = {"tipo": tipo, "x": vx, "y": vy, "colore": colore}
@@ -1241,15 +1262,21 @@ def aggiorna_lista(titolo: str = "", indice: int = 0, fatto: bool = True) -> str
 
 @server.tool()
 def aggiorna_annotazione(id: str, testo: str = "", colore: str = "", x: float = -1, y: float = -1,
-                         secondi: float = 0) -> str:
+                         secondi: float = 0, sfondo: str = "", colore_testo: str = "",
+                         sottotitolo: str = "") -> str:
     """Cambia una forma già mostrata con `annota` (data con un `id`) senza ridisegnare le altre: testo di una pillola
-    o di un fumetto (punteggi, contatori), colore, posizione (coordinate dell'ultimo screenshot); con secondi > 0
-    resta visibile per altri `secondi`."""
+    o di un fumetto (punteggi, contatori), colori, sottotitolo o posizione."""
     msg = {"tipo": "aggiorna_annotazione", "id": str(id)[:32]}
     if testo:
         msg["testo"] = str(testo)[:120]
     if colore:
         msg["colore"] = str(colore)[:16]
+    if sfondo:
+        msg["sfondo"] = str(sfondo)[:16]
+    if colore_testo:
+        msg["colore_testo"] = str(colore_testo)[:16]
+    if sottotitolo:
+        msg["sottotitolo"] = str(sottotitolo)[:120]
     if x >= 0 and y >= 0:
         msg["x"], msg["y"] = _vero(float(x), float(y))
     if secondi and secondi > 0:

@@ -107,6 +107,28 @@ def test_campo_scrivi_cronologia():
     assert len(voci) == 10 and voci[-1] == "cmd 5" and voci.count("cmd 5") == 1
 
 
+def test_lavagna_v4_e_connessione_lenta():
+    from jarvis import schermo_mcp, sovrimpressione
+    forme = schermo_mcp.normalizza_forme([
+        {"tipo": "pillola", "id": "p1", "x": 200, "y": 300, "testo": "3. Cc3",
+         "sottotitolo": "Difende e4", "sfondo": "#000000", "colore_testo": "#00FF41", "dimensione": 18},
+        {"tipo": "frecce_gruppo", "x": 500, "y": 200, "testo": "Pedoni", "colore": "#35C8FF",
+         "bersagli": [[100, 400], [200, 400]]},
+    ], converti_xy=lambda x, y: (int(x), int(y)))
+    assert forme[0]["sfondo"] == "#000000" and forme[0]["colore_testo"] == "#00FF41"
+    assert forme[0]["sottotitolo"] == "Difende e4" and forme[0]["dimensione"] == 18
+    assert forme[1]["tipo"] == "frecce_gruppo" and len(forme[1]["bersagli"]) == 2
+    st = sovrimpressione.StatoSovrimpressione()
+    st.applica({"tipo": "stato", "attivo": True})
+    st.applica({"tipo": "lenta", "attivo": True})
+    assert st.lenta is True
+    st.applica({"tipo": "annota", "forme": forme, "pulisci": True})
+    st.applica({"tipo": "aggiorna_annotazione", "id": "p1", "sfondo": "#E53935", "colore_testo": "#FFFFFF"})
+    assert st.annotazioni[0]["sfondo"] == "#E53935" and st.annotazioni[0]["colore_testo"] == "#FFFFFF"
+    st.applica({"tipo": "stato", "attivo": False})
+    assert st.lenta is False
+
+
 if __name__ == "__main__":
     for nome, f in list(globals().items()):
         if nome.startswith("test_"):

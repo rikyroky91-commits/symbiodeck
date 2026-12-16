@@ -934,8 +934,21 @@ class PilotaLive:
         """Quanto aspettare la continuazione dopo un turno chiuso in silenzio subito dopo un'azione."""
         return min(ATTESA_DOPO_AZIONE, max(ATTESA_DOPO_AZIONE_MIN, 2.0 * self._reazione_max))
 
+    def _notifica_lenta(self, attiva: bool):
+        if getattr(self, "_lenta_notificata", False) == bool(attiva):
+            return
+        self._lenta_notificata = bool(attiva)
+        try:
+            mod = self._modulo_schermo()
+            fn = getattr(mod, "_notifica_overlay", None)
+            if fn is not None:
+                fn({"tipo": "lenta", "attivo": bool(attiva)})
+        except Exception:
+            pass
+
     def _segna_reazione(self, ora):
         """Primo segno di vita del modello dopo la risposta di uno strumento: ne misura il tempo di reazione."""
+        self._notifica_lenta(False)
         if self._risposta_ts:
             self._reazione_max = max(self._reazione_max, ora - self._risposta_ts)
             self._risposta_ts = 0.0
@@ -951,6 +964,7 @@ class PilotaLive:
 
     def _chiudi_con_esito(self, risultato: str, errore, escalation=False, presa=False):
         from .pilota import formatta_metriche
+        self._notifica_lenta(False)
         self._azzera_presa()
         durata = time.monotonic() - self._t0 if self._t0 else 0.0
         esito_lbl = "errore" if errore else ("presa_controllo" if presa else ("escalation" if escalation else "ok"))
@@ -1015,6 +1029,8 @@ class PilotaLive:
             msg = ws.ricevi_json(timeout=0.5)
             ora = time.monotonic()
             if msg is IN_ATTESA:
+                if self._risposta_ts and (ora - self._risposta_ts) > 3.5:
+                    self._notifica_lenta(True)
                 if turno_chiuso_ts and ora - turno_chiuso_ts > self.attesa_dopo_azione():
                     self._chiudi_con_esito("".join(self._testo_turno).strip() or "Fatto.", None)
                     return

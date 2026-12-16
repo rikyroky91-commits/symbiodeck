@@ -6,75 +6,83 @@
 <title>Symbiodeck</title>
 <link rel="icon" href="/icone/jarvis-xr-192.png">
 <link rel="stylesheet" href="/jarvis.css">
-<!-- App desktop: tutte le impostazioni e la configurazione in una finestra sola (pannello.py --app la apre come
-     app di Edge o Chrome, senza barre del browser). Funziona anche senza tablet: Jarvis si usa da qui, con il
-     microfono del PC. Le schede Pannello e Configurazione sono le pagine di sempre, dentro un riquadro. -->
+<!-- App desktop minimalista scura stile Skydive/Codex: sidebar snella a sinistra, area di lavoro pulita a destra -->
 <style>
-  :root { --sfondo:#07090d; --scheda:#10151d; --bordo:rgba(255,255,255,.08); --testo:#e8eef6; --tenue:#7d8a9c;
-          --acc:#35c8ff; --ok:#3ddc97; --ko:#ff4d5e; --ambra:#ffb341; --alto:54px; }
+  :root { --sfondo:#141416; --sidebar:#1A1A1D; --scheda:#202024; --bordo:rgba(255,255,255,.08); --testo:#F4F4F5; --tenue:#8E8E95;
+          --acc:#35c8ff; --ok:#3ddc97; --ko:#ff4d5e; --ambra:#ffb341; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--sfondo); color: var(--testo);
-               font: 14px/1.4 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
-  button { font: inherit; color: inherit; cursor: pointer; }
-  header { height: 58px; display: flex; align-items: center; gap: 14px; padding: 0 18px;
-           border-bottom: 1px solid var(--bordo); background: linear-gradient(180deg, rgba(16,23,34,.92), rgba(10,14,20,.88)); }
-  .logo { font-weight: 700; letter-spacing: 3px; font-size: 15px; white-space: nowrap; }
-  .logo small { display: block; font-weight: 400; letter-spacing: 1px; font-size: 10px; color: var(--tenue); }
-  nav { display: flex; gap: 6px; padding: 4px; background: rgba(255,255,255,.03); border: 1px solid var(--bordo); border-radius: 13px; }
-  nav button { background: transparent; border: 0; border-radius: 9px; padding: 6px 13px; color: var(--tenue); transition: background .15s, color .15s; }
-  nav button:hover { color: var(--testo); }
-  nav button.attiva { color: var(--testo); background: rgba(53,200,255,.16); box-shadow: inset 0 0 0 1px rgba(53,200,255,.32); }
+               font: 14px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  button, select { font: inherit; color: inherit; cursor: pointer; }
+  .shell { display: grid; grid-template-columns: 232px 1fr; height: 100vh; }
+  aside { background: var(--sidebar); border-right: 1px solid var(--bordo); display: flex; flex-direction: column;
+          padding: 16px 12px; gap: 14px; min-width: 0; }
+  .logo { padding: 4px 10px 8px; }
+  .logo b { display: block; font-weight: 700; letter-spacing: 2.5px; font-size: 14px; color: var(--testo); }
+  .logo small { display: block; font-size: 11px; color: var(--tenue); margin-top: 2px; }
+  nav { display: flex; flex-direction: column; gap: 4px; }
+  nav button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent;
+               border: 0; border-radius: 10px; padding: 9px 12px; color: var(--tenue); transition: background .14s, color .14s; }
+  nav button:hover { background: rgba(255,255,255,.05); color: var(--testo); }
+  nav button.attiva { background: #26262B; color: var(--testo); font-weight: 600; }
+  .blocco-modi { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--bordo); }
+  .blocco-modi .tit { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--tenue); padding: 0 8px 2px; }
+  .modo { display: flex; align-items: center; gap: 8px; width: 100%; border: 1px solid var(--bordo); background: var(--scheda);
+          border-radius: 10px; padding: 8px 10px; color: var(--testo); text-align: left; }
+  .modo b { font-size: 12.5px; letter-spacing: .8px; }
+  .modo small { margin-left: auto; color: var(--tenue); font-size: 11px; }
+  .modo.si { background: var(--ambra); color: #1A0E00; border-color: transparent; }
+  .modo.si small { color: #4A2C00; font-weight: 600; }
+  .modo:disabled, .modo.spento { opacity: .45; cursor: default; }
   .spazio { flex: 1; }
-  .lingua-app { background: #0c131d; color: var(--testo); border: 1px solid var(--bordo); border-radius: 10px;
-                padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
-  .stato { display: flex; align-items: center; gap: 8px; color: var(--tenue); white-space: nowrap; padding: 5px 11px;
-           border-radius: 999px; background: rgba(255,255,255,.03); border: 1px solid var(--bordo); font-size: 12.5px; }
-  .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--ko); }
+  .piede-side { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--bordo); }
+  .stato { display: flex; align-items: center; gap: 8px; color: var(--tenue); padding: 4px 8px; font-size: 12.5px; }
+  .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--ko); flex: none; }
   .punto.vivo { background: var(--ok); }
-  .modo { display: flex; align-items: center; gap: 10px; border: 1px solid rgba(255,179,65,.45); background: transparent;
-              border-radius: 12px; padding: 6px 14px; color: #ffe1b0; }
-  .modo b { letter-spacing: 2px; }
-  .modo small { color: var(--tenue); }
-  .modo.si { background: var(--ambra); color: #1a0e00; border-color: transparent; box-shadow: 0 0 16px rgba(255,179,65,.5); }
-  .modo.si small { color: #4a2c00; }
-  .modo:disabled { opacity: .45; cursor: default; }
-  .modo.spento { opacity: .45; }
-  main { position: relative; height: calc(100% - var(--alto)); }
+  .lingua-app { width: 100%; background: var(--scheda); color: var(--testo); border: 1px solid var(--bordo);
+                border-radius: 9px; padding: 7px 10px; font-size: 12.5px; }
+  main { position: relative; height: 100vh; background: var(--sfondo); overflow: hidden; }
   .pagina { position: absolute; inset: 0; display: none; }
   .pagina.attiva { display: block; }
   .pagina iframe { width: 100%; height: 100%; border: 0; background: var(--sfondo); }
   #jarvis-posto { position: absolute; inset: 0; }
   #senza-chiave { display: none; position: absolute; inset: 0; align-items: center; justify-content: center;
                   text-align: center; color: var(--tenue); padding: 40px; }
-  #avviso { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2a1016; color: #ffd3d9;
+  #avviso { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2A1016; color: #FFD3D9;
             border: 1px solid rgba(255,77,94,.5); border-radius: 10px; padding: 8px 14px; display: none; z-index: 50; }
+  @media (max-width: 720px) { .shell { grid-template-columns: 1fr; } aside { display: none; } }
 </style>
-<link rel="stylesheet" href="/vetro.css">
-<script src="/vetro.js"></script>
 <script src="/lingue.js"></script>
 </head>
 <body class="j-desktop">
-<header>
-  <div class="logo">SYMBIODECK<small>PC · Jarvis · tablet</small></div>
-  <nav>
-    <button data-pagina="jarvis">🎙️ Jarvis</button>
-    <button data-pagina="pannello">🖥️ Pannello e casa</button>
-    <button data-pagina="configura">🧭 Configurazione</button>
-  </nav>
-  <span class="spazio"></span>
-  <select id="app-lingua" class="lingua-app" title="Lingua"></select>
-  <span class="stato"><span class="punto" id="punto"></span><span id="stato">Jarvis: mi collego…</span></span>
-  <button id="maverick" class="modo" disabled title="Modalità Maverick: il pilota usa mouse, tastiera e annotazioni sullo schermo del PC. La stessa del tasto ✈ sul tablet.">
-    <span>✈</span><b>MAVERICK</b><small id="maverick-stato">spenta</small></button>
-  <button id="turbo" class="modo" disabled title="Turbo, la marcia veloce di Maverick: apri, clicca, scrivi… vanno dritti al pilota senza passare dalla voce (circa 3 secondi in meno).">
-    <span>⚡</span><b>TURBO</b><small id="turbo-stato">spento</small></button>
-</header>
-<main>
-  <div class="pagina" id="p-jarvis"><div id="jarvis-posto"></div></div>
-  <div class="pagina" id="p-pannello"></div>
-  <div class="pagina" id="p-configura"></div>
-  <div id="senza-chiave"><p>Manca la chiave del PC.<br>Apri l'app dal collegamento <b>Symbiodeck</b> sul Desktop o nel menu Start.</p></div>
-</main>
+<div class="shell">
+  <aside>
+    <div class="logo"><b>SYMBIODECK</b><small>Maverick · Jarvis</small></div>
+    <nav>
+      <button data-pagina="jarvis">🎙️ Jarvis</button>
+      <button data-pagina="pannello">🖥️ Pannello e casa</button>
+      <button data-pagina="configura">🧭 Configurazione</button>
+    </nav>
+    <div class="blocco-modi">
+      <div class="tit">Controllo PC</div>
+      <button id="maverick" class="modo" disabled title="Modalità Maverick: il pilota usa mouse, tastiera e annotazioni sullo schermo del PC. La stessa del tasto ✈ sul tablet.">
+        <span>✈</span><b>MAVERICK</b><small id="maverick-stato">spenta</small></button>
+      <button id="turbo" class="modo" disabled title="Turbo, la marcia veloce di Maverick: apri, clicca, scrivi… vanno dritti al pilota senza passare dalla voce (circa 3 secondi in meno).">
+        <span>⚡</span><b>TURBO</b><small id="turbo-stato">spento</small></button>
+    </div>
+    <span class="spazio"></span>
+    <div class="piede-side">
+      <div class="stato"><span class="punto" id="punto"></span><span id="stato">Jarvis: mi collego…</span></div>
+      <select id="app-lingua" class="lingua-app" title="Lingua"></select>
+    </div>
+  </aside>
+  <main>
+    <div class="pagina" id="p-jarvis"><div id="jarvis-posto"></div></div>
+    <div class="pagina" id="p-pannello"></div>
+    <div class="pagina" id="p-configura"></div>
+    <div id="senza-chiave"><p>Manca la chiave del PC.<br>Apri l'app dal collegamento <b>Symbiodeck</b> sul Desktop o nel menu Start.</p></div>
+  </main>
+</div>
 <div id="avviso"></div>
 <script>
 (function () {
@@ -135,8 +143,7 @@
   try { prima = prima || localStorage.getItem("app-scheda") || "jarvis"; } catch (e) { prima = prima || "jarvis"; }
   mostra(prima);
 
-  // Maverick (pilota_attivo) e Turbo: lo stato arriva da jarvis.js (evento jarvis-impostazioni) e il clic preme i
-  // tasti ✈ e ⚡ del pannello di Jarvis, così le regole (Turbo accende anche Maverick) stanno in un posto solo
+  // Maverick (pilota_attivo) e Turbo: lo stato arriva da jarvis.js (evento jarvis-impostazioni)
   window.addEventListener("jarvis-impostazioni", function (e) {
     var imp = e.detail || {};
     if (imp.attivo === undefined) return;
@@ -159,10 +166,9 @@
   }
   window.addEventListener("jarvis-collegato", function (e) { collegato = !!e.detail; disegnaStato(); });
   window.addEventListener("jarvis-stato", function (e) { statoJ = e.detail; collegato = true; disegnaStato(); });
-  // una conferma di Jarvis si vede anche se si sta guardando un'altra scheda
   window.addEventListener("jarvis-stato", function (e) { if (e.detail === "conferma") mostra("jarvis"); });
 
-  var js = document.createElement("script");   // Jarvis solo con la chiave: senza, niente tentativi a vuoto
+  var js = document.createElement("script");
   js.src = "/jarvis.js";
   document.body.appendChild(js);
 

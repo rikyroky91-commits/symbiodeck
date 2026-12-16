@@ -14,8 +14,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
-SEGNAPOSTO = "Scrivi a Jarvis o Maverick…  (Invio invia · Shift+Invio a capo · Tab cambia motore)"
-SFONDO, SUPERFICIE, BORDO, TESTO, TENUE = "#070D16", "#0D1726", "#39D5FF", "#EAF7FF", "#7693A8"
+SEGNAPOSTO = "Parla o scrivi…  (Invio invia · Shift+Invio a capo · Tab cambia motore)"
+SFONDO, SUPERFICIE, BORDO, TESTO, TENUE = "#18181B", "#222226", "#F4F4F5", "#F4F4F5", "#8E8E95"
 AMBRA, AMBRA_TXT = "#FFB341", "#1A0E00"
 DESTINAZIONI = [
     ("esecutore", "🧠 Esecutore"),
@@ -103,7 +103,7 @@ def main(argv=None):
     testa = tk.Frame(esterno, bg=SFONDO)
     testa.pack(fill="x", padx=12, pady=(7, 2))
     tk.Label(testa, text="●", bg=SFONDO, fg=BORDO, font=("Segoe UI", 9)).pack(side="left", padx=(0, 6))
-    lbl_stato = tk.Label(testa, text="Maverick · Comando diretto (Ctrl+Shift+J)", bg=SFONDO, fg=TENUE,
+    lbl_stato = tk.Label(testa, text="Maverick · Parla o scrivi (Ctrl+Shift+J)", bg=SFONDO, fg=TENUE,
                          font=("Segoe UI", 9, "bold"))
     lbl_stato.pack(side="left")
     btn_chiudi = tk.Label(testa, text="✕", bg=SFONDO, fg=TENUE, font=("Segoe UI", 10, "bold"), cursor="hand2")

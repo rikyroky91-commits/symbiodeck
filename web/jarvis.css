@@ -249,7 +249,15 @@
 .j-turbo.spento { opacity: .4; }
 .j-maverick.si, .j-turbo.si { background: var(--j-ambra); color: #1a0e00; border-color: transparent; font-weight: 700;
   box-shadow: 0 0 14px rgba(255, 179, 65, .55); }
-/* app desktop (web/app.html): il pannello sta dentro la finestra, sempre aperto */
+/* app desktop (web/app.html): minimal scuro opaco stile Skydive/Codex, conversazione ariosa e composer unico */
 #jarvis.desktop { position: absolute; transform: none; transition: none; z-index: 1; }
 #jarvis.desktop .j-chiudi { display: none; }
 body.j-desktop #jarvis-linguetta, body.j-desktop #scia-jarvis { display: none; }
+body.j-desktop .j-lato { background: #141416; border: 0; box-shadow: none; }
+body.j-desktop .j-testata { background: #141416; border-bottom: 1px solid rgba(255,255,255,.07); padding: 10px 22px; }
+body.j-desktop .j-chat, body.j-desktop .j-scrivi { max-width: 820px; width: calc(100% - 32px); margin-left: auto; margin-right: auto; }
+body.j-desktop .j-scrivi { background: #1E1E22; border: 1px solid rgba(255,255,255,.12); border-radius: 22px;
+  padding: 10px 12px 10px 18px; margin-bottom: 18px; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+body.j-desktop .j-scrivi button.forte { background: #F4F4F5; color: #0B0B0D; border-radius: 999px; padding: 7px 16px; }
+body.j-desktop .j-msg.utente { background: #26262C; border-color: rgba(255,255,255,.1); }
+body.j-desktop .j-msg.jarvis { background: transparent; border: 0; padding-left: 2px; }

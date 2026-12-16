@@ -276,6 +276,7 @@ class StatoSovrimpressione:
         self.spostamento = (0, 0)    # dove l'utente ha trascinato la sfera, rispetto al centro in alto
         self.fondo = None            # y del fondo dello schermo (per aprire il menu sopra la sfera se serve)
         self.campo = False           # il campo per scrivere è aperto (primo posto del menu)
+        self.lenta = False           # True quando Gemini Live tarda > 3,5 s a rispondere («Connessione lenta»)
 
     @property
     def solo_riposo(self) -> bool:
@@ -356,6 +357,9 @@ class StatoSovrimpressione:
                 self.cursore_prec = None
                 self.stato_jarvis = "riposo"
                 self.attivita = "riposo"
+                self.lenta = False
+        elif tipo == "lenta":
+            self.lenta = bool(msg.get("attivo", False))
         elif tipo == "livello":
             try:
                 self.livello = max(0.0, min(1.0, float(msg.get("valore", 0.0))))
@@ -413,6 +417,12 @@ class StatoSovrimpressione:
                         a["testo"] = str(msg["testo"])[:120]
                     if "colore" in msg:
                         a["colore"] = str(msg["colore"])[:16]
+                    if "sfondo" in msg:
+                        a["sfondo"] = str(msg["sfondo"])[:16]
+                    if "colore_testo" in msg:
+                        a["colore_testo"] = str(msg["colore_testo"])[:16]
+                    if "sottotitolo" in msg:
+                        a["sottotitolo"] = str(msg["sottotitolo"])[:120]
                     if "x" in msg and "y" in msg and "x" in a:
                         a["x"], a["y"] = int(msg["x"]), int(msg["y"])
                     if msg.get("secondi"):
@@ -1155,22 +1165,25 @@ def _esegui_processo_windows():
         # 2. Sfera olografica Jarvis in alto al centro (animazione distinta per attività) + pillola HUD con STOP
         sfera_ox, sfera_oy = prim_ox + stato.spostamento[0], prim_oy + stato.spostamento[1]   # dove l'ha messa l'utente
         if stato.sfera and stato.solo_riposo:
-            # A riposo: sfera piccola e ferma (si ridisegna solo quando cambia qualcosa), grigia in pausa
+            # A riposo: pillola scura ultra-sottile stile Skydive («Controlla PC» + mic) centrata sulla sfera
             sx, sy = sfera_ox + pw_prim // 2, sfera_oy + 38
             col_r = "#8A96A3" if stato.in_pausa else "#39D5FF"
-            rg = RAGGIO_RIPOSO
-            b_r = _brush(_colore_argb(col_r, 40))
-            gdiplus.GdipFillEllipse(g, b_r, ctypes.c_float(sx - rg), ctypes.c_float(sy - rg),
-                                    ctypes.c_float(rg * 2), ctypes.c_float(rg * 2))
-            gdiplus.GdipDeleteBrush(b_r)
-            p_r = _pen(_colore_argb(col_r, 150), 1.6)
-            gdiplus.GdipDrawArc(g, p_r, ctypes.c_float(sx - 11), ctypes.c_float(sy - 11), ctypes.c_float(22),
-                                ctypes.c_float(22), ctypes.c_float(-60), ctypes.c_float(300))
-            gdiplus.GdipDeletePen(p_r)
-            b_r = _brush(_colore_argb(col_r, 170))
-            gdiplus.GdipFillEllipse(g, b_r, ctypes.c_float(sx - 4), ctypes.c_float(sy - 4),
-                                    ctypes.c_float(8), ctypes.c_float(8))
-            gdiplus.GdipDeleteBrush(b_r)
+            pw_r, ph_r = 188.0, 32.0
+            px_r, py_r = sx - pw_r / 2.0, sy - ph_r / 2.0
+            _pillola(px_r, py_r, pw_r, ph_r, 0xEB1C1C1F, 0x35FFFFFF)
+            b_dot = _brush(_colore_argb(col_r, 220))
+            gdiplus.GdipFillEllipse(g, b_dot, ctypes.c_float(px_r + 12), ctypes.c_float(sy - 4.5),
+                                    ctypes.c_float(9), ctypes.c_float(9))
+            gdiplus.GdipDeleteBrush(b_dot)
+            _testo("Controlla PC", px_r + 28, py_r + 6, 126, 22, 0xFFE4E4E7, font_small)
+            # Piccolo glifo microfono a destra
+            mx = px_r + pw_r - 20
+            p_mic = _pen(0xFFA1A1AA, 1.5)
+            gdiplus.GdipDrawArc(g, p_mic, ctypes.c_float(mx - 4), ctypes.c_float(sy - 6), ctypes.c_float(8),
+                                ctypes.c_float(10), ctypes.c_float(0), ctypes.c_float(360))
+            gdiplus.GdipDrawLine(g, p_mic, ctypes.c_float(mx), ctypes.c_float(sy + 4),
+                                 ctypes.c_float(mx), ctypes.c_float(sy + 7))
+            gdiplus.GdipDeletePen(p_mic)
         elif stato.sfera:
             stile = stato.stile_corrente()
             anim = stile["animazione"]
@@ -1266,6 +1279,10 @@ def _esegui_processo_windows():
                 gdiplus.GdipFillRectangle(g, b_sq, ctypes.c_float(scx - 4), ctypes.c_float(scy - 4),
                                           ctypes.c_float(8), ctypes.c_float(8))
                 gdiplus.GdipDeleteBrush(b_sq)
+                if stato.lenta:
+                    _pillola(px + (pw - 180) / 2, py + ph + 8, 180.0, 26.0, 0xEB261C0E, 0xCCFFB341)
+                    _testo("Connessione lenta", px + (pw - 180) / 2 + 8, py + ph + 8, 164.0, 26.0,
+                           0xFFFFB341, font_small, fmt_centro)
 
         # 2b. Menu della sfera: pulsanti di vetro sotto la pillola (vedi clic_hud)
         if stato.menu:
@@ -1420,10 +1437,51 @@ def _esegui_processo_windows():
                 _testo(txt, fx + 12, fy + 6, bw - 24, bh - 10, argb, fnt_u)
             elif tipo == "pillola":
                 txt = str(f.get("testo", ""))
-                pw_, ph_ = float(max(64, min(360, len(txt) * 10 + 36))), 34.0
+                sub = str(f.get("sottotitolo", ""))
+                sfondo_c = _colore_argb(f.get("sfondo"), 0xEB) if f.get("sfondo") else 0xEB14161B
+                txt_c = _colore_argb(f.get("colore_testo"), 255) if f.get("colore_testo") else argb
+                dim = int(f.get("dimensione", 14))
+                fnt_p = font_big if dim >= 18 else (font_small if dim <= 12 else font)
+                max_len = max(len(txt), len(sub))
+                pw_ = float(max(84, min(480, max_len * (11 if dim >= 18 else 9) + 40)))
+                ph_ = 62.0 if sub else (42.0 if dim >= 18 else 34.0)
                 px_, py_ = f["x"] - vx - pw_ / 2, f["y"] - vy - ph_ / 2   # (x, y) = centro
-                if _pillola(px_, py_, pw_, ph_, 0xE0061019, argb):
-                    _testo(txt, px_ + 10, py_, pw_ - 20, ph_, argb, font, fmt_centro)
+                if sub:
+                    bg_c = _brush(sfondo_c)
+                    gdiplus.GdipFillRectangle(g, bg_c, ctypes.c_float(px_), ctypes.c_float(py_),
+                                              ctypes.c_float(pw_), ctypes.c_float(ph_))
+                    gdiplus.GdipDeleteBrush(bg_c)
+                    pc = _pen(argb, 2.0)
+                    gdiplus.GdipDrawRectangle(g, pc, ctypes.c_float(px_), ctypes.c_float(py_),
+                                              ctypes.c_float(pw_), ctypes.c_float(ph_))
+                    gdiplus.GdipDeletePen(pc)
+                    _testo(txt, px_ + 14, py_ + 8, pw_ - 28, 26, txt_c, fnt_p)
+                    _testo(sub, px_ + 14, py_ + 34, pw_ - 28, 22, txt_c, font_small)
+                elif _pillola(px_, py_, pw_, ph_, sfondo_c, argb):
+                    _testo(txt, px_ + 12, py_, pw_ - 24, ph_, txt_c, fnt_p, fmt_centro)
+            elif tipo == "frecce_gruppo":
+                gx, gy = f["x"] - vx, f["y"] - vy
+                spess = float(f.get("spessore", 2.2))
+                p_fg = _pen(argb, spess)
+                for bx, by in (f.get("bersagli") or [])[:20]:
+                    tx, ty = bx - vx, by - vy
+                    gdiplus.GdipDrawLine(g, p_fg, ctypes.c_float(gx), ctypes.c_float(gy),
+                                         ctypes.c_float(tx), ctypes.c_float(ty))
+                    ang = math.atan2(ty - gy, tx - gx)
+                    for delta in (2.55, -2.55):
+                        gdiplus.GdipDrawLine(g, p_fg, ctypes.c_float(tx), ctypes.c_float(ty),
+                                             ctypes.c_float(tx + 12 * math.cos(ang + delta)),
+                                             ctypes.c_float(ty + 12 * math.sin(ang + delta)))
+                gdiplus.GdipDeletePen(p_fg)
+                txt = str(f.get("testo", ""))
+                if txt:
+                    sfondo_c = _colore_argb(f.get("sfondo"), 0xEB) if f.get("sfondo") else _colore_argb(f.get("colore"), 0xEB)
+                    txt_c = _colore_argb(f.get("colore_testo"), 255) if f.get("colore_testo") else 0xFFFFFFFF
+                    pw_ = float(max(72, min(260, len(txt) * 10 + 30)))
+                    ph_ = 30.0
+                    px_, py_ = gx - pw_ / 2, gy - ph_ / 2
+                    if _pillola(px_, py_, pw_, ph_, sfondo_c, argb):
+                        _testo(txt, px_ + 10, py_, pw_ - 20, ph_, txt_c, font_small, fmt_centro)
 
         gdiplus.GdipDeleteGraphics(g)
         _mostra(compatta)

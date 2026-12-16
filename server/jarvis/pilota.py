@@ -202,12 +202,14 @@ def _decl_schermo():
     }, "required": ["azione"]}
     forma = {"type": "OBJECT", "properties": {
         "tipo": {"type": "STRING", "description": "cerchio, riquadro, freccia, evidenzia, testo, passo, tracciato, "
-                                                  "lista, fumetto o pillola (etichetta arrotondata, testo centrato)"},
+                                                  "lista, fumetto, pillola (stilizzabile con sfondo/colore_testo/sottotitolo) "
+                                                  "o frecce_gruppo (etichetta con più frecce verso bersagli)"},
         "id": {"type": "STRING", "description": "nome per cambiarla dopo con aggiorna_annotazione"},
         "x": num, "y": num, "x0": num, "y0": num, "x1": num, "y1": num, "raggio": intero,
-        "testo": txt, "etichetta": txt, "numero": txt, "colore": txt, "titolo": txt, "spessore": intero,
-        "dimensione": intero,
+        "testo": txt, "etichetta": txt, "numero": txt, "colore": txt, "sfondo": txt, "colore_testo": txt,
+        "sottotitolo": txt, "titolo": txt, "spessore": intero, "dimensione": intero,
         "punti": {"type": "ARRAY", "items": {"type": "ARRAY", "items": num}},
+        "bersagli": {"type": "ARRAY", "items": {"type": "ARRAY", "items": num}},
         "voci": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"testo": txt, "fatto": vero}}},
     }, "required": ["tipo"]}
 
@@ -248,9 +250,10 @@ def _decl_schermo():
                "pulisci": {"type": "BOOLEAN"}}, ("forme",)),
             d("aggiorna_lista", "Spunta o deseleziona una voce (indice 0-based) di una checklist `lista`.",
               {"titolo": {"type": "STRING"}, "indice": {"type": "INTEGER"}, "fatto": {"type": "BOOLEAN"}}, ("indice",)),
-            d("aggiorna_annotazione", "Cambia testo, colore o posizione di una forma di `annota` con quell'`id`, "
+            d("aggiorna_annotazione", "Cambia testo, colori, sottotitolo o posizione di una forma di `annota` con quell'`id`, "
               "senza ridisegnare le altre (punteggi, contatori, etichette che cambiano).",
               {"id": {"type": "STRING"}, "testo": {"type": "STRING"}, "colore": {"type": "STRING"},
+               "sfondo": {"type": "STRING"}, "colore_testo": {"type": "STRING"}, "sottotitolo": {"type": "STRING"},
                "x": {"type": "NUMBER"}, "y": {"type": "NUMBER"}, "secondi": {"type": "NUMBER"}}, ("id",)),
             d("pulisci_annotazioni", "Rimuove le annotazioni dalla sovrimpressione."),
         ]
