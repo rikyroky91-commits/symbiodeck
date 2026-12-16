@@ -1015,6 +1015,27 @@ def test_scrivi_segnala_i_caratteri_persi():
     assert sm._controlla_scritto("Prova", leggi=lambda: None) == "", "campo non leggibile: nessun allarme"
     assert sm._controlla_scritto("riga1\nriga2", leggi=lambda: "x") == "", "testi su più righe non si controllano"
 
+def test_apri_app_nome_sicuro_e_guardia():
+    """apri_app accetta nomi di app e pagine ms-settings:, rifiuta percorsi e comandi; la guardia lo controlla."""
+    from jarvis import guardia, schermo_mcp as sm
+    assert sm._NOME_APP.match("Blocco note") and sm._NOME_APP.match("Microsoft Edge")
+    assert sm._PAGINA_IMPOSTAZIONI.match("ms-settings:bluetooth")
+    for cattivo in ("C:\\Windows\\system32\\cmd.exe", "cmd /c del x", "powershell -c \"x\"", "a" * 80,
+                    "ms-settings:../x"):
+        assert not sm._NOME_APP.match(cattivo) and not sm._PAGINA_IMPOSTAZIONI.match(cattivo), cattivo
+    try:
+        sm._apri_app_interno("cmd /c del x")
+        assert False, "doveva rifiutare"
+    except ValueError:
+        pass
+    assert guardia.valuta("mcp__schermo__apri_app", {"nome": "Blocco note"}) is None
+    assert guardia.valuta("mcp__schermo__apri_app", {"nome": "format c:"}), "comando pericoloso: conferma"
+    passi = {"azioni": [{"azione": "apri_app", "nome": "format c:"}]}
+    assert guardia.valuta("mcp__schermo__passi", passi), "anche dentro passi"
+    from jarvis.pilota import _decl_schermo
+    nomi = {f["name"] for d in _decl_schermo() for f in d["functionDeclarations"]}
+    assert "apri_app" in nomi
+
 
 if __name__ == "__main__":
     for nome, f in list(globals().items()):

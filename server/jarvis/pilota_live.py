@@ -54,7 +54,7 @@ _RIPETIBILI = {"scorri", "tasti", "attendi"}
 # Strumenti che non toccano lo schermo: niente fotogramma nuovo dopo
 _SOLO_LETTURA = {"schermi", "finestre", "controlli", "annota", "aggiorna_lista", "pulisci_annotazioni"}
 # Strumenti che accettano guarda=: in Live l'immagine di ritorno non arriva al modello (vede il flusso)
-_CON_GUARDA = {"clic", "trascina", "scorri", "scrivi", "tasti", "passi", "usa_controllo"}
+_CON_GUARDA = {"clic", "trascina", "scorri", "scrivi", "tasti", "passi", "usa_controllo", "apri_app"}
 
 IN_ATTESA = object()   # ricevi_json: nessun messaggio entro il timeout, la connessione è ancora valida
 

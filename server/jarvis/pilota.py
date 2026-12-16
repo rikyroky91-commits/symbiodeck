@@ -186,10 +186,10 @@ def _decl_schermo():
     num, txt, intero, vero = {"type": "NUMBER"}, {"type": "STRING"}, {"type": "INTEGER"}, {"type": "BOOLEAN"}
     passo = {"type": "OBJECT", "properties": {
         "azione": {"type": "STRING", "description": "clic, doppio_clic, trascina, scorri, scrivi, tasti, attendi, "
-                                                    "porta_davanti o usa_controllo"},
+                                                    "porta_davanti, apri_app o usa_controllo"},
         "x": intero, "y": intero, "x0": intero, "y0": intero, "x1": intero, "y1": intero,
         "pulsante": txt, "doppio": vero, "scatti": intero, "testo": txt, "combinazione": txt, "ms": intero,
-        "titolo": txt, "numero": intero, "tipo_azione": txt,
+        "titolo": txt, "numero": intero, "tipo_azione": txt, "nome": txt,
     }, "required": ["azione"]}
     forma = {"type": "OBJECT", "properties": {
         "tipo": {"type": "STRING", "description": "cerchio, riquadro, freccia, evidenzia, testo, passo, tracciato, "
@@ -222,6 +222,9 @@ def _decl_schermo():
               {"combinazione": {"type": "STRING"}, "guarda": {"type": "BOOLEAN"}}, ("combinazione",)),
             d("passi", "Esegue più azioni GUI in una sola chiamata.",
               {"azioni": {"type": "ARRAY", "items": passo}, "guarda": {"type": "BOOLEAN"}}, ("azioni",)),
+            d("apri_app", "Apre un'app dal nome come nel menu Start (es. «Blocco note») o una pagina delle "
+              "Impostazioni (es. «ms-settings:bluetooth») e aspetta che sia davanti. Molto più veloce che farlo a mano.",
+              {"nome": {"type": "STRING"}, "guarda": {"type": "BOOLEAN"}}, ("nome",)),
             d("finestre", "Elenca le finestre aperte."),
             d("porta_davanti", "Porta davanti la finestra il cui titolo contiene `titolo`.",
               {"titolo": {"type": "STRING"}}, ("titolo",)),

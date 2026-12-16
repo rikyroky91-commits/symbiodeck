@@ -126,6 +126,12 @@ def _valuta_schermo_azione(azione, i, livello):
             if regola.search(testo):
                 return f"scrivere un comando potenzialmente pericoloso sullo schermo ({descrizione}): {_breve(testo, 60)}"
         return f"scrivere sullo schermo: {_breve(testo, 40)}" if livello == "sempre" else None
+    if azione == "apri_app":
+        nome = str(i.get("nome", ""))
+        for regola, descrizione in _COMANDI:
+            if regola.search(nome):
+                return f"aprire dal menu Start un comando potenzialmente pericoloso ({descrizione}): {_breve(nome, 60)}"
+        return f"aprire l'app {_breve(nome, 40)}" if livello == "sempre" else None
     if azione == "passi":
         azioni = i.get("azioni")
         if not isinstance(azioni, list) or not azioni or len(azioni) > 25:

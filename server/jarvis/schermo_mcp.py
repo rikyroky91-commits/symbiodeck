@@ -15,6 +15,7 @@ import io
 import json
 import math
 import os
+import re
 import socket
 import time
 
@@ -517,6 +518,7 @@ def passi(azioni: list, guarda: bool = True):
       - tasti: {azione: "tasti", combinazione}
       - attendi: {azione: "attendi", ms=300}
       - porta_davanti: {azione: "porta_davanti", titolo}
+      - apri_app: {azione: "apri_app", nome}   (aspetta da solo che l'app sia davanti)
       - usa_controllo: {azione: "usa_controllo", numero, tipo_azione="clic", testo=""}
     """
     _notifica_overlay({"tipo": "stato", "testo": f"Eseguo {len(azioni) if isinstance(azioni, list) else 0} passi",
@@ -530,6 +532,7 @@ def passi(azioni: list, guarda: bool = True):
         "scrivi": lambda p: _scrivi_interno(str(p.get("testo", ""))),
         "tasti": lambda p: _tasti_interno(str(p.get("combinazione", ""))),
         "porta_davanti": lambda p: porta_davanti(str(p.get("titolo", ""))),
+        "apri_app": lambda p: _apri_app_interno(str(p.get("nome", ""))),
         "usa_controllo": lambda p: _usa_controllo_interno(int(p["numero"]), str(p.get("tipo_azione", "clic")),
                                                           str(p.get("testo", ""))),
     }
@@ -661,6 +664,52 @@ def finestre() -> str:
     """Elenca le finestre aperte (titolo), la prima è quella davanti."""
     davanti = user32.GetForegroundWindow()
     return "\n".join(("▶ " if h == davanti else "  ") + t for h, t in _elenco()) or "nessuna finestra"
+
+
+_NOME_APP = re.compile(r"^[\w .,'&+()-]{1,60}$")
+_PAGINA_IMPOSTAZIONI = re.compile(r"^ms-settings:[a-z0-9-]{0,60}$")
+
+
+def _titolo_davanti() -> str:
+    h = user32.GetForegroundWindow()
+    n = user32.GetWindowTextLengthW(h)
+    buf = ctypes.create_unicode_buffer(n + 1)
+    user32.GetWindowTextW(h, buf, n + 1)
+    return buf.value
+
+
+def _apri_app_interno(nome: str, attesa: float = 6.0) -> str:
+    nome = str(nome or "").strip()
+    prima = user32.GetForegroundWindow()
+    if _PAGINA_IMPOSTAZIONI.match(nome.lower()):
+        os.startfile(nome.lower())   # solo pagine ms-settings: (niente programmi o percorsi arbitrari)
+    elif _NOME_APP.match(nome):
+        _controlla_presa_mouse()
+        _premi([0x5B])               # Win: si apre Start con la ricerca
+        time.sleep(0.45)
+        _scrivi_interno(nome)
+        time.sleep(0.8)              # i risultati della ricerca arrivano dopo qualche centinaio di ms
+        _premi([0x0D])
+    else:
+        raise ValueError("nome non valido: solo il nome dell'app (es. «Blocco note») o una pagina ms-settings:")
+    fine = time.monotonic() + attesa
+    while time.monotonic() < fine:   # aspetta che davanti ci sia una finestra nuova e stabile
+        time.sleep(0.15)
+        h = user32.GetForegroundWindow()
+        titolo = _titolo_davanti()
+        if h and h != prima and titolo and titolo not in ("Start", "Cerca", "Search"):
+            time.sleep(0.6)          # lascia finire il caricamento prima di scriverci dentro
+            return f"aperta e davanti: «{_titolo_davanti() or titolo}»"
+    return (f"ho cercato «{nome}» ma davanti non vedo una finestra nuova (davanti: «{_titolo_davanti()}»): "
+            "guarda lo schermo")
+
+
+@server.tool()
+def apri_app(nome: str, guarda: bool = True):
+    """Apre un'app dal nome come nel menu Start (es. «Blocco note», «Spotify») o una pagina delle Impostazioni
+    (es. «ms-settings:bluetooth», «ms-settings:display», «ms-settings:sound») e aspetta che sia davanti."""
+    _notifica_overlay({"tipo": "stato", "testo": f"Apro {str(nome)[:30]}", "attivita": "clicca"})
+    return _risposta_con_guarda(_apri_app_interno(nome), guarda)
 
 
 @server.tool()

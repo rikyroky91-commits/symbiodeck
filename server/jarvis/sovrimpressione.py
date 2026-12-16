@@ -343,7 +343,7 @@ class GestoreSovrimpressione:
             self.token = secrets.token_urlsafe(16)
             comando = [sys.executable, "-m", "jarvis.sovrimpressione"]
             env = dict(os.environ, JARVIS_PORTA=str(self.porta_jarvis), JARVIS_INTERNO=self.chiave_interna,
-                       JARVIS_OVERLAY_TOKEN=self.token)
+                       JARVIS_OVERLAY_TOKEN=self.token, JARVIS_PID=str(os.getpid()))
             try:
                 self.proc = subprocess.Popen(
                     comando,
@@ -955,11 +955,29 @@ def _esegui_processo_windows():
         user32.UpdateLayeredWindow(hwnd, scr_dc, ctypes.byref(pt_dst), ctypes.byref(sz),
                                    mem_dc, ctypes.byref(pt_src), 0, ctypes.byref(blend), 2)
 
+    # Jarvis si riavvia con os._exit (niente atexit): senza questo la sovrimpressione restava viva da sola, una in più
+    # a ogni riavvio, ferma nell'ultimo stato e magari con i ganci accesi (4 rimaste il 2026-12-16 mattina).
+    # Un handle al processo padre (non il suo PID, che Windows può riusare) dice quando è uscito.
+    kernel32.OpenProcess.restype = wt.HANDLE
+    kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+    kernel32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+    kernel32.WaitForSingleObject.restype = wt.DWORD
+    try:
+        pid_padre = int(os.environ.get("JARVIS_PID") or os.getppid())
+    except (ValueError, OSError):
+        pid_padre = 0
+    h_padre = kernel32.OpenProcess(0x00100000, False, pid_padre) if pid_padre > 0 else None   # SYNCHRONIZE
+    ultimo_padre = 0.0
+
     msg = wt.MSG()
     ultimo_draw = 0.0
     sporco = True
     try:
         while not stato.chiudi_richiesto:
+            if h_padre and time.monotonic() - ultimo_padre > 1.0:
+                ultimo_padre = time.monotonic()
+                if kernel32.WaitForSingleObject(h_padre, 0) == 0:   # WAIT_OBJECT_0: Jarvis non c'è più
+                    break
             while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
                 if msg.message == 0x0012:
                     stato.chiudi_richiesto = True
