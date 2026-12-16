@@ -19,9 +19,8 @@ uiautomation>=2.0; sys_platform == "win32"
 # modalità emergenza: voce italiana sul PC (senza Internet)
 piper-tts>=1.2
 psutil>=5.9
-# riconoscimento vocale sulla scheda video NVIDIA (se manca: CPU, più lento)
-nvidia-cublas-cu12; sys_platform == "win32"
-nvidia-cudnn-cu12>=9,<10; sys_platform == "win32"
+# riconoscimento vocale sulla scheda video NVIDIA: in requirements-jarvis-nvidia.txt, installato solo se c'è una
+# scheda NVIDIA (installa.ps1 e la Configurazione guidata lo fanno da soli). Senza: CPU (Parakeet v3, Whisper int8)
 # Jarvis XR, cinema: finestre e schermo del PC catturati dalla scheda video (30-60 fotogrammi/s invece di ~12)
 dxcam>=0.3; sys_platform == "win32"
 opencv-python-headless>=4.8

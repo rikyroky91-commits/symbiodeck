@@ -1,0 +1,6 @@
+# Jarvis sulla scheda video NVIDIA (facoltativo, ~1 GB): riconoscimento vocale Whisper in CUDA.
+# Lo installano installa.ps1 e la Configurazione guidata solo se trovano una scheda NVIDIA (nvidia-smi).
+# Senza questi pacchetti Jarvis usa il processore (Parakeet v3 o Whisper int8): stessa funzione, un po' più lento.
+#   python -m pip install --user -r requirements-jarvis-nvidia.txt
+nvidia-cublas-cu12; sys_platform == "win32"
+nvidia-cudnn-cu12>=9,<10; sys_platform == "win32"

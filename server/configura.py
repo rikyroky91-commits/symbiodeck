@@ -130,8 +130,26 @@ def installa_avvio(lavoro):
            env=dict(os.environ, VBS=str(vbs), CARTELLA=str(SERVER)))
 
 
+def ha_nvidia() -> bool:
+    """C'è una scheda NVIDIA con il suo driver (nvidia-smi risponde)?"""
+    try:
+        import modello_locale
+        return bool(modello_locale.gpu())
+    except Exception:
+        return False
+
+
 def installa_jarvis(lavoro):
     pip(lavoro, "requirements-jarvis.txt")
+    if ha_nvidia():
+        # le librerie CUDA (~1 GB) solo con una scheda NVIDIA, e senza bloccare: se non vanno Jarvis usa il processore
+        lavoro.scrivi("Scheda NVIDIA trovata: aggiungo il riconoscimento vocale sulla scheda video…")
+        try:
+            pip(lavoro, "requirements-jarvis-nvidia.txt")
+        except Exception as e:
+            lavoro.scrivi(f"Librerie NVIDIA non installate ({e}): Jarvis userà il processore.")
+    else:
+        lavoro.scrivi("Nessuna scheda NVIDIA: il riconoscimento vocale userà il processore.")
     lavoro.scrivi("Scarico la parola chiave \"Hey Jarvis\"…")
     esegui(lavoro, [sys.executable, "-c",
                     "import openwakeword.utils as u; u.download_models(model_names=['hey_jarvis'])"])

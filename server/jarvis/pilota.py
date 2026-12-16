@@ -524,6 +524,12 @@ class Pilota:
         self._su_testo = self._su_azione = self._su_fine = lambda *a: None
         self._t0 = 0.0
         self._azioni = 0
+        self.esito_detto = False   # l'esito dell'ultimo compito l'ha già detto a voce Gemini Live
+
+    def imposta_audio(self, audio, interruzione):
+        """Audio nativo di Gemini Live (PCM 24 kHz) sulle casse di Jarvis: audio(pcm) -> True se suonato."""
+        self.live.ascoltatori(self._su_testo, self._on_azione, self._on_fine_live, audio=audio,
+                              interruzione=interruzione)
 
     def _usa_gemini(self):
         return self.imp.get("modello_pilota") == "gemini" and gemini.pronto(self.imp)
@@ -576,6 +582,7 @@ class Pilota:
             self.log("pilota azione:", riga)
         if self.live.ultime_metriche:
             self.log(self.live.ultime_metriche)
+        self.esito_detto = bool(getattr(self.live, "audio_detto", False)) and not errore
         self._su_fine(risultato, errore)
 
     def _on_fine_gemini(self, risultato, errore):
@@ -602,6 +609,7 @@ class Pilota:
     def chiedi(self, testo: str):
         self._t0 = time.monotonic()
         self._azioni = 0
+        self.esito_detto = False
         self._attivo().chiedi(testo)
 
     def prepara(self):

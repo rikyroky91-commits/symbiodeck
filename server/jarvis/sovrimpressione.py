@@ -300,6 +300,15 @@ class StatoSovrimpressione:
         self.pota(t)
 
 
+HUD_LARGHEZZA, HUD_ALTEZZA = 460, 130   # sfera (centro a y=38) + pillola (y 74-112) + margine per l'alone
+
+
+def modalita_compatta(stato) -> bool:
+    """True se basta il riquadro della sfera: niente alone del lavoro, cursore o annotazioni sul resto dello schermo
+    (anche quando non c'è niente da mostrare: si svuota solo il riquadro)."""
+    return not (stato.attivo or stato.annotazioni or stato.cursore)
+
+
 def _colore_argb(hex_colore: str, alpha: int = 255) -> int:
     s = str(hex_colore or "").strip().lstrip("#")
     if len(s) == 6:
@@ -729,11 +738,37 @@ def _esegui_processo_windows():
         gdiplus.GdipCreateFont(font_family, ctypes.c_float(18.0), 1, 2, ctypes.byref(font_big))
     gdiplus.GdipCreateStringFormat(0, 0, ctypes.byref(str_fmt))
 
-    def _disegna(ora: float):
-        ctypes.memset(bits, 0, vw * vh * 4)
-        if not stato.visibile:
+    # Riquadro della sfera con la pillola (in alto al centro del monitor principale), in coordinate del DIB
+    hud_w, hud_h = min(HUD_LARGHEZZA, vw), min(HUD_ALTEZZA, vh)
+    hud_x = max(0, min(vw - hud_w, prim_ox + (pw_prim - hud_w) // 2))
+    hud_y = max(0, min(vh - hud_h, prim_oy))
+    pt_dst_hud = wt.POINT(vx + hud_x, vy + hud_y)
+    pt_src_hud = wt.POINT(hud_x, hud_y)
+    sz_hud = wt.SIZE(hud_w, hud_h)
+    base_bits = bits.value or 0
+
+    def _pulisci_hud():
+        for riga in range(hud_y, hud_y + hud_h):
+            ctypes.memset(base_bits + (riga * vw + hud_x) * 4, 0, hud_w * 4)
+
+    def _mostra(compatta: bool):
+        if compatta:
+            user32.UpdateLayeredWindow(hwnd, scr_dc, ctypes.byref(pt_dst_hud), ctypes.byref(sz_hud),
+                                       mem_dc, ctypes.byref(pt_src_hud), 0, ctypes.byref(blend), 2)
+        else:
             user32.UpdateLayeredWindow(hwnd, scr_dc, ctypes.byref(pt_dst), ctypes.byref(sz),
                                        mem_dc, ctypes.byref(pt_src), 0, ctypes.byref(blend), 2)
+
+    def _disegna(ora: float):
+        # Solo la sfera (presenza: ascolto, penso, parlo): si pulisce e si mostra solo il suo riquadro, ~240 KB a
+        # fotogramma invece dell'intero schermo virtuale (33 MB a 30 fotogrammi/s su un 4K, ~1 GB/s per niente).
+        compatta = modalita_compatta(stato)
+        if compatta:
+            _pulisci_hud()
+        else:
+            ctypes.memset(bits, 0, vw * vh * 4)
+        if not stato.visibile:
+            _mostra(compatta)
             return
         g = ctypes.c_void_p()
         gdiplus.GdipCreateFromHDC(mem_dc, ctypes.byref(g))
@@ -1026,8 +1061,7 @@ def _esegui_processo_windows():
                 _testo(txt, fx + 12, fy + 6, bw - 24, bh - 10, argb, fnt_u)
 
         gdiplus.GdipDeleteGraphics(g)
-        user32.UpdateLayeredWindow(hwnd, scr_dc, ctypes.byref(pt_dst), ctypes.byref(sz),
-                                   mem_dc, ctypes.byref(pt_src), 0, ctypes.byref(blend), 2)
+        _mostra(compatta)
 
     # Jarvis si riavvia con os._exit (niente atexit): senza questo la sovrimpressione restava viva da sola, una in più
     # a ogni riavvio, ferma nell'ultimo stato e magari con i ganci accesi (4 rimaste il 2026-12-16 mattina).

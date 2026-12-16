@@ -49,17 +49,27 @@ if (-not $SoloBase) {
 }
 function Chiedi($domanda) { if ($SoloBase) { return "n" } return Read-Host $domanda }
 
-# 2b. Jarvis (facoltativo): comandi vocali con Claude Code, circa 3 GB di librerie e modelli
-$jarvis = Chiedi "Installare anche Jarvis, i comandi vocali ('Hey Jarvis')? Servono ~3 GB e Claude Code. [s/N]"
+# 2b. Jarvis (facoltativo): comandi vocali, circa 2-3 GB di librerie e modelli. Il cervello si sceglie dopo nella
+# Configurazione guidata: Gemini (solo una chiave Google), Claude Code (abbonamento Claude) o tutto in locale.
+$jarvis = Chiedi "Installare anche Jarvis, i comandi vocali ('Hey Jarvis')? Servono ~2-3 GB; poi scegli Gemini, Claude Code o solo locale. [s/N]"
 if ($jarvis -match '^[sSyY]') {
     & python.exe -m pip install --user --quiet --disable-pip-version-check -r (Join-Path $qui "requirements-jarvis.txt")
+    # librerie CUDA (~1 GB) solo con una scheda NVIDIA; se l'installazione non va, Jarvis usa il processore
+    $nvidia = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'NVIDIA' }
+    if ($nvidia) {
+        Write-Host "      Scheda NVIDIA trovata: riconoscimento vocale sulla scheda video"
+        & python.exe -m pip install --user --quiet --disable-pip-version-check -r (Join-Path $qui "requirements-jarvis-nvidia.txt")
+        if ($LASTEXITCODE -ne 0) { Write-Host "      Librerie NVIDIA non installate: Jarvis usera' il processore" -ForegroundColor Yellow }
+    } else {
+        Write-Host "      Nessuna scheda NVIDIA: il riconoscimento vocale usera' il processore"
+    }
     & python.exe -c "import openwakeword.utils as u; u.download_models(model_names=['hey_jarvis'])"
     # voce italiana per la modalità emergenza (senza Internet)
     $piper = Join-Path $server "jarvis-dati\piper"
     New-Item -ItemType Directory -Force $piper | Out-Null
     & python.exe -m piper.download_voices --download-dir $piper it_IT-paola-medium
     if (-not (Get-Command claude -ErrorAction SilentlyContinue) -and -not (Test-Path "$env:USERPROFILE\.local\bin\claude.exe")) {
-        Write-Host "      Claude Code non trovato: installalo e accedi dalla Configurazione guidata (o da https://claude.com/claude-code)" -ForegroundColor Yellow
+        Write-Host "      Claude Code non trovato: non serve se usi Gemini o solo il locale (si sceglie nella Configurazione guidata)." -ForegroundColor Yellow
     }
     Write-Host "      Jarvis installato: parte con il pannello. Sul tablet: scorri dal bordo sinistro verso destra."
 }

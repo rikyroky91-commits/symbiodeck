@@ -227,6 +227,126 @@ def test_sfera_riceve_il_livello_della_voce_limitato():
     assert st.livello == 1.0 and st.presenza == "ascolto", "il livello non cambia lo stato"
 
 
+def test_live_attesa_dopo_azione_si_adatta_al_modello():
+    p = pilota_live.PilotaLive(Path(tempfile.mkdtemp()), {}, 1, "k", "c")
+    assert p.attesa_dopo_azione() == pilota_live.ATTESA_DOPO_AZIONE_MIN, "modello rapido: 2,5 s"
+    p._risposta_ts = 100.0
+    p._segna_reazione(103.2)                  # ci ha messo 3,2 s a decidere il passo dopo
+    assert abs(p.attesa_dopo_azione() - 6.4) < 1e-6, "il doppio della reazione più lenta"
+    p._segna_reazione(110.0)                  # senza una risposta nuova non si misura
+    assert abs(p.attesa_dopo_azione() - 6.4) < 1e-6
+    p._risposta_ts, p._reazione_max = 100.0, 0.0
+    p._segna_reazione(130.0)
+    assert p.attesa_dopo_azione() == pilota_live.ATTESA_DOPO_AZIONE, "al massimo 8 s"
+
+
+def test_esito_gia_detto_da_live_non_si_ripete():
+    """Gemini Live ha detto l'esito con la sua voce: Jarvis chiude il turno senza risintetizzarlo; la voce lo sa."""
+    import queue
+    import types as _types
+    c = Cervello.__new__(Cervello)
+    c.log = lambda *a: None
+    c.su_errore = lambda e: False
+    chiamate = []
+    c.di_esito = lambda esito, detto=False: chiamate.append((esito, detto)) or True
+    c.voce = SimpleNamespace(chiedi=lambda t: chiamate.append(("voce", t)), occupato=False)
+    c._scambi, c._nota_per_voce = [], ""
+    c._consegna_esito("pilota", "scrivi ciao", "Ho scritto ciao.", None, gia_detto=True)
+    assert chiamate == [("Ho scritto ciao.", True)] and "già sentito" in c._nota_per_voce
+    chiamate.clear()
+    c._consegna_esito("pilota", "x", "", "rete caduta", gia_detto=True)
+    assert chiamate and chiamate[0][0] == "voce", "gli errori li racconta sempre la voce"
+
+    from jarvis.principale import Jarvis
+    j = _types.SimpleNamespace(da_dire=queue.Queue(), scarta=False, imp={"esito_diretto": False}, inizio_turno=0,
+                               richiesta="", eventi=[])
+    j.claude = _types.SimpleNamespace(t_compito=-1.0, lavora_in_sottofondo=lambda: True)
+    j.evento = lambda **d: j.eventi.append(d)
+    assert Jarvis._di_esito(j, "Fatto, ho scritto ciao.", detto=True)
+    assert [j.da_dire.get_nowait() for _ in range(j.da_dire.qsize())] == [None], "solo la fine del turno, niente voce"
+    assert not Jarvis._di_esito(j, "Fatto.") , "senza detto vale ancora esito_diretto"
+
+
+def test_incolla_testi_lunghi_e_rimette_gli_appunti():
+    sm = schermo_mcp
+
+    class Appunti:
+        def __init__(self, ok, testo):
+            self.ok, self.testo, self.scritti = ok, testo, []
+
+        def leggi(self):
+            return self.ok, self.testo
+
+        def scrivi(self, testo, escludi=True):
+            self.scritti.append((testo, escludi))
+            return True
+    campo = {"t": "Caro Mario, "}
+    a = Appunti(True, "copiato dall'utente")
+
+    def premi():
+        campo["t"] += a.scritti[-1][0]
+    testo = "ti scrivo per confermare l'appuntamento di domani alle dieci in ufficio."
+    esito = sm._incolla_interno(testo, appunti=a, leggi_campo=lambda: campo["t"], premi=premi, attesa=0)
+    assert esito and campo["t"].endswith("ufficio.")
+    assert a.scritti == [(testo, True), ("copiato dall'utente", False)], "appunti rimessi com'erano"
+    img = Appunti(False, None)                  # negli appunti un'immagine: non si toccano
+    assert sm._incolla_interno(testo, appunti=img, leggi_campo=lambda: "", premi=lambda: None, attesa=0) is None
+    assert img.scritti == []
+    fermo = Appunti(True, None)                 # app che rifiuta l'incolla: il campo non cambia
+    assert sm._incolla_interno(testo, appunti=fermo, leggi_campo=lambda: "x", premi=lambda: None, attesa=0) is None
+    assert fermo.scritti[-1] == (None, False), "appunti vuoti rimessi vuoti"
+
+
+def test_indice_app_del_menu_start():
+    sm = schermo_mcp
+    cartella = Path(tempfile.mkdtemp())
+    (cartella / "Mozilla Firefox.lnk").write_text("x")
+    (cartella / "Google Chrome.lnk").write_text("x")
+    (cartella / "Visual Studio Code").mkdir()
+    (cartella / "Visual Studio Code" / "Visual Studio Code.lnk").write_text("x")
+    (cartella / "Visual Studio Code" / "Uninstall Visual Studio Code.lnk").write_text("x")
+    (cartella / "Visual Studio 2022.lnk").write_text("x")
+    (cartella / "Spotify.lnk").write_text("x")
+    (cartella / "leggimi.txt").write_text("x")
+    indice = sm.costruisci_indice_app([str(cartella)])
+    assert "mozilla firefox" in indice and not any("uninstall" in k for k in indice) and len(indice) == 5
+    assert sm.trova_app("Blocco note", indice) == "notepad.exe", "alias"
+    assert sm.trova_app("Spotify", indice).endswith("Spotify.lnk"), "nome esatto"
+    assert sm.trova_app("firefox", indice).endswith("Mozilla Firefox.lnk"), "parola intera, una sola app"
+    assert sm.trova_app("Spotfy", indice).endswith("Spotify.lnk"), "errore di trascrizione"
+    assert sm.trova_app("visual studio", indice) is None, "due app possibili: si cerca con Win"
+    assert sm.trova_app("WhatsApp", indice) is None, "app dello Store: si cerca con Win"
+
+
+def test_sovrimpressione_compatta_con_la_sola_sfera():
+    st = sovrimpressione.StatoSovrimpressione()
+    assert sovrimpressione.modalita_compatta(st), "a riposo: niente schermo intero"
+    st.applica({"tipo": "presenza", "attivita": "parlo"}, ora=1.0)
+    assert st.visibile and sovrimpressione.modalita_compatta(st), "solo la sfera: riquadro 460x130"
+    st.applica({"tipo": "cursore", "x": 900, "y": 700}, ora=1.0)
+    assert not sovrimpressione.modalita_compatta(st), "cursore di Jarvis: schermo intero"
+    st.applica({"tipo": "pulisci"}, ora=1.1)
+    st.applica({"tipo": "stato", "attivo": True}, ora=1.1)
+    assert not sovrimpressione.modalita_compatta(st), "alone del lavoro: schermo intero"
+    # la pillola e lo STOP stanno dentro il riquadro sul monitor principale
+    x0, y0, x1, y1 = sovrimpressione.rettangolo_tasto_stop(3840)
+    hx = (3840 - sovrimpressione.HUD_LARGHEZZA) // 2
+    assert hx <= x0 and x1 <= hx + sovrimpressione.HUD_LARGHEZZA and y1 <= sovrimpressione.HUD_ALTEZZA
+
+
+def test_prova_adesso_dice_cosa_va_e_cosa_no():
+    from jarvis.principale import Jarvis
+    dette = []
+    j = SimpleNamespace(livello=0.0, ultimo_blocco_mic=0.0, imp={"microfono": "pc", "sovrimpressione": False},
+                        stato="riposo", prova_voce=lambda: dette.append("voce"))
+    esiti = Jarvis.prova_adesso(j, attesa=0)
+    assert not esiti["microfono"]["ok"] and "microfono" in esiti["microfono"]["testo"]
+    assert not esiti["sfera"]["ok"] and "impostazioni" in esiti["sfera"]["testo"]
+    assert "schermo" in esiti and esiti["voce"]["ok"] and dette == ["voce"]
+    j.ultimo_blocco_mic = time.time()
+    assert Jarvis.prova_adesso(j, attesa=0)["microfono"]["ok"]
+
+
 def test_rileva_presa_controllo_e_differenza_immagini():
     assert schermo_mcp.rileva_presa_controllo((100, 100), (120, 110)) is False
     assert schermo_mcp.rileva_presa_controllo((100, 100), (220, 100)) is True

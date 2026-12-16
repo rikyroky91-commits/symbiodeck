@@ -393,7 +393,15 @@
         return b;
       },
       audio: function (v) { return sceltaAudio(v); },
-      acceso: function (v) { return v.ok ? [bottone("▶ Prova la voce", function () { return jarvis("/jarvis/prova-voce", {}); })] : []; }
+      acceso: function (v) { return v.ok ? [bottone("▶ Prova adesso", function () {
+        avviso("Provo microfono, sfera, schermo e voce… parla pure");
+        return jarvis("/jarvis/prova-adesso", {}).then(function (r) {
+          var e = r.esiti || {}, nomi = { microfono: "Microfono", sfera: "Sfera", schermo: "Schermo", voce: "Voce" };
+          var ko = Object.keys(e).filter(function (k) { return !e[k].ok; });
+          avviso(Object.keys(nomi).filter(function (k) { return e[k]; }).map(function (k) {
+            return (e[k].ok ? "✓ " : "✗ ") + nomi[k] + ": " + e[k].testo; }).join(" · "), ko.length > 0);
+        });
+      }, true)] : []; }
     });
     var extra = { casa: function (v) {
                     if (v.ok) return [];

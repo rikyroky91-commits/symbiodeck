@@ -23,6 +23,12 @@ Benvenuto! Questa guida ti spiega passo per passo come installare e usare **Jarv
    - **Luce rossa** = clicca il pulsante **Installa** lì accanto e aspetta che finisca.
    - **Luce grigia** = cosa facoltativa (puoi ignorarla).
 
+   - Le librerie per la scheda video **NVIDIA** (~1 GB) si installano da sole **solo se il PC ne ha una**: su PC con
+     AMD, Intel o senza scheda video Jarvis usa il processore, senza errori.
+4. Quando Jarvis è acceso, nel **Passo 3** clicca **▶ Prova adesso**: in pochi secondi controlla che il microfono
+   mandi suono, accende la sfera in alto sullo schermo principale, legge le misure dello schermo (l'immagine non va da
+   nessuna parte) e ti dice «Eccomi». Ogni voce ha ✓ o ✗ con cosa controllare.
+
 > 💡 Se Windows ti chiede il permesso del Firewall per Python, scegli **"Reti private"**.
 
 ---
@@ -80,7 +86,12 @@ Se Jarvis sta facendo qualcosa che non vuoi, puoi fermarlo **in meno di 1 second
 3. **Clicca il tasto rosso `■` (STOP)** dentro la pillola sotto la sfera in alto.
 4. **Di' "stop"** (o *"fermati"*, *"basta"*) a voce.
 
-Inoltre, prima di azioni pericolose (cancellare file, chiudere finestre con `Alt+F4`, comandi di sistema), Jarvis si ferma da solo e ti chiede **conferma a voce**.
+Inoltre, prima di azioni pericolose (cancellare file, chiudere finestre con `Alt+F4`, comandi di sistema) e prima di
+cliccare pulsanti come **Invia**, **Elimina**, **Paga**, **Acquista** o **Svuota cestino**, Jarvis si ferma da solo e
+ti chiede **conferma a voce**.
+
+> Il mouse conta solo se lo muovi **tu** con la mano: i movimenti fatti da Jarvis o da programmi di controllo remoto
+> non lo fermano, e quello che hai fatto col mouse prima di dargli il comando non conta.
 
 ---
 
@@ -90,6 +101,9 @@ Inoltre, prima di azioni pericolose (cancellare file, chiudere finestre con `Alt
   Sì! Nella Configurazione guidata (Passo 2) clicca **"Non ho un tablet"**: userà microfono e casse del PC.
 - **"Non ho una chiave Gemini, si blocca tutto?"**
   No: se manca la chiave Gemini, Jarvis usa automaticamente Claude Code (o il modello locale se impostato).
+- **"Con Gemini Live sento una voce diversa da quella di Jarvis"**
+  È la voce di Gemini Live, che parla mentre lavora (risposte 2-4 secondi prima). Se preferisci sempre la voce di
+  Jarvis: Impostazioni → **Voce di Gemini Live** → no.
 - **"Jarvis non mi sente"**
   Controlla nel Passo 3 / Impostazioni che sia selezionato il microfono giusto (`PC` o `Tablet`) e che Windows non abbia il microfono in muto.
 - **"Si muove troppo veloce / troppo lento"**

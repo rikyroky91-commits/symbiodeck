@@ -234,6 +234,7 @@ class Uscita:
         self._cv = threading.Condition()
         self._coda = []           # frasi da suonare: dict(c=campioni, pos, finito=Event, fine, ok)
         self._parlanti = 0
+        self._asincrone = 0       # pezzi accodati con accoda() non ancora suonati (audio di Gemini Live)
         self._orologio = None     # orario teorico (monotonic) in cui suonerà il prossimo pezzo
         self._silenzio_fino = 0.0
         self._dest = None
@@ -279,7 +280,30 @@ class Uscita:
         finally:
             with self._cv:
                 self._parlanti -= 1
-                self.parla = self._parlanti > 0
+                self.parla = self._parlanti > 0 or self._asincrone > 0
+
+    def accoda(self, pcm):
+        """Come riproduci, ma senza aspettare: per l'audio che arriva a pezzi da 20-40 ms (Gemini Live, PCM 24 kHz,
+        la stessa frequenza delle casse). I pezzi accodati di fila suonano senza buchi. False se interrotto."""
+        if not pcm or self.interrotta.is_set():
+            return False
+        campioni = np.frombuffer(pcm, dtype=np.int16)
+        if self.volume != 1.0:
+            campioni = np.clip(campioni.astype(np.float32) * self.volume, -32768, 32767).astype(np.int16)
+        voce = {"c": campioni, "pos": 0, "finito": threading.Event(), "fine": None, "ok": True, "asincrona": True}
+        with self._cv:
+            self._asincrone += 1
+            self.parla = True
+            self._coda.append(voce)
+            self._cv.notify_all()
+        self._sveglia.set()
+        return True
+
+    def _finita_asincrona(self, voce):
+        """(con _cv preso) un pezzo di accoda() è stato suonato o buttato."""
+        if voce.get("asincrona"):
+            self._asincrone = max(0, self._asincrone - 1)
+            self.parla = self._parlanti > 0 or self._asincrone > 0
 
     def _pompa(self):
         while True:
@@ -305,6 +329,7 @@ class Uscita:
                 self._coda.pop(0)
                 voce["ok"] = False
                 voce["finito"].set()
+                self._finita_asincrona(voce)
                 return
             if voce is not None:
                 pezzo = voce["c"][voce["pos"]:voce["pos"] + self.PEZZO]
@@ -324,6 +349,7 @@ class Uscita:
                 self.fine_audio = self._orologio
                 self._silenzio_fino = self._orologio + self.CODA_SILENZIO
                 voce["finito"].set()
+                self._finita_asincrona(voce)
             anticipo = self.ANTICIPO if self._coda else self.ANTICIPO_SILENZIO
             attesa = self._orologio - anticipo - time.monotonic()
         if attesa > 0:
@@ -337,6 +363,8 @@ class Uscita:
                 voce["ok"] = False
                 voce["finito"].set()
             self._coda.clear()
+            self._asincrone = 0
+            self.parla = self._parlanti > 0
             self._orologio = None         # le casse buttano il loro buffer: si riparte da zero
             self._silenzio_fino = 0.0
             self.fine_audio = min(self.fine_audio, time.monotonic()) if self.fine_audio else 0.0

@@ -45,7 +45,12 @@ LATO_FLUSSO = 1024
 SCALA_MODELLO = 1000      # coordinate dei modelli Gemini: 0-1000 su entrambi gli assi
 ATTESA_SETUP = 15.0       # secondi per il setupComplete del server
 RIUSO_MAX = 60.0          # una connessione ferma da più di così si riapre (comandi a raffica = niente handshake)
-ATTESA_DOPO_AZIONE = 8.0  # turno chiuso subito dopo un'azione: aspetta che il modello reagisca all'esito
+# Turno chiuso subito dopo un'azione senza una parola: si aspetta che il modello continui. Prima 8 s fissi (5,5 s
+# persi a ogni compito finito in silenzio). La scheda v2 proponeva 2,5 s fissi, ma un modello che ci mette 3 s a
+# decidere il passo dopo avrebbe chiuso a metà un compito non finito («Fatto.» falso): ora il doppio del tempo di
+# reazione più lento visto nel compito, tra 2,5 e 8 s.
+ATTESA_DOPO_AZIONE = 8.0
+ATTESA_DOPO_AZIONE_MIN = 2.5
 SILENZIO_MAX = 60.0       # nessun messaggio dal server per così tanto mentre lavora = bloccato
 MAX_AZIONI = 120
 MAX_RIPETIZIONI = 4       # stessa azione con gli stessi valori di fila = lo schermo non risponde: ci si ferma
@@ -329,7 +334,8 @@ class StreamSchermo:
             self._thread.join(timeout=1.5)
 
     def _cattura(self):
-        """(immagine PIL, zona dello schermo che ritrae)."""
+        """(immagine PIL, zona dello schermo che ritrae). Con la scheda video (dxcam, Desktop Duplication) se c'è ed è
+        lo stesso schermo di mss, se no mss (desktop remoto, macchine virtuali, driver che si riavvia)."""
         if self._cattura_fn is not None:
             img = self._cattura_fn()
             zona = {"left": 0, "top": 0, "width": img.width, "height": img.height} if img is not None else None
@@ -337,9 +343,50 @@ class StreamSchermo:
         import mss
         with mss.mss() as m:
             mon = m.monitors[1]
+            zona = {"left": mon["left"], "top": mon["top"], "width": mon["width"], "height": mon["height"]}
+            img = self._cattura_gpu(zona)
+            if img is not None:
+                return img, zona
             grezza = m.grab(mon)
-        zona = {"left": mon["left"], "top": mon["top"], "width": mon["width"], "height": mon["height"]}
         return PILImage.frombytes("RGB", grezza.size, grezza.bgra, "raw", "BGRX"), zona
+
+    _gpu = {"camera": None, "provata": False, "ultima": None, "blocco": threading.Lock()}
+
+    def _cattura_gpu(self, zona):
+        """Fotogramma da dxcam, solo se ritrae esattamente la zona di mss: dxcam prende lo schermo principale, che
+        su Windows sta in (0,0); se monitors[1] di mss è un altro schermo le coordinate dei clic sarebbero sbagliate.
+        None = si usa mss."""
+        g = StreamSchermo._gpu
+        if os.name != "nt" or os.environ.get("JARVIS_NO_DXCAM") == "1":
+            return None
+        with g["blocco"]:   # il ciclo del flusso e il fotogramma dopo un'azione arrivano da due thread
+            return self._cattura_gpu_bloccata(g, zona)
+
+    @staticmethod
+    def _cattura_gpu_bloccata(g, zona):
+        if not g["provata"]:
+            g["provata"] = True
+            try:
+                import dxcam
+                g["camera"] = dxcam.create(output_color="RGB")
+            except Exception:
+                g["camera"] = None
+        cam = g["camera"]
+        if cam is None or zona["left"] != 0 or zona["top"] != 0:
+            return None
+        try:
+            fotogramma = cam.grab()
+        except Exception:
+            g["camera"] = None   # driver riavviato o sessione remota: da qui in poi mss
+            return None
+        if fotogramma is None:   # dxcam dà None se lo schermo non è cambiato dall'ultima presa
+            img = g["ultima"]
+        else:
+            img = PILImage.fromarray(fotogramma)
+            g["ultima"] = img
+        if img is None or img.size != (zona["width"], zona["height"]):
+            return None
+        return img
 
     def _diff(self, img_a, img_b) -> float:
         if self._diff_fn is not None:
@@ -351,7 +398,9 @@ class StreamSchermo:
     def _comprimi(img: PILImage.Image, lato_max=LATO_FLUSSO, qualita=65):
         im = img.copy()
         if max(im.size) > lato_max:
-            im.thumbnail((lato_max, lato_max), PILImage.LANCZOS)
+            # BILINEAR (con il filtro proporzionato alla riduzione di PIL): 4K -> 1024 in ~30 ms invece di ~85 ms con
+            # LANCZOS, testo dell'interfaccia ancora leggibile
+            im.thumbnail((lato_max, lato_max), PILImage.BILINEAR)
         buf = io.BytesIO()
         im.convert("RGB").save(buf, "JPEG", quality=qualita)
         return buf.getvalue(), im.width, im.height
@@ -465,8 +514,11 @@ class PilotaLive:
         self._setup_ev = threading.Event()
 
         self._su_testo = self._su_azione = self._su_fine = lambda *a: None
-        self._su_audio = lambda pcm: None
+        self._su_audio = lambda pcm: False      # True = suonato (lo collega principale.py: Uscita.accoda)
         self._su_interruzione = lambda: None
+        self.audio_detto = False                # l'esito finale l'ha già detto a voce Gemini Live
+        self._risposta_ts = 0.0                 # quando è partita l'ultima risposta di uno strumento
+        self._reazione_max = 0.0                # il tempo di reazione più lungo del modello in questo compito
         self.ultime_metriche = None
 
         self._t0 = 0.0
@@ -607,6 +659,9 @@ class PilotaLive:
             self._errori_consecutivi = 0
             self._testo_turno = []
             self.registro = []
+            self.audio_detto = False
+            self._risposta_ts = 0.0
+            self._reazione_max = 0.0
         threading.Thread(target=self._sessione, args=(testo,), daemon=True).start()
 
     def _apri_ws(self):
@@ -734,9 +789,20 @@ class PilotaLive:
         if ws is not None and not self._ferma_ev.is_set():
             try:
                 ws.invia_json({"toolResponse": {"functionResponses": [{"id": call_id, "name": nome, "response": risp}]}})
+                self._risposta_ts = time.monotonic()
             except OSError:
                 pass
         return True
+
+    def attesa_dopo_azione(self) -> float:
+        """Quanto aspettare la continuazione dopo un turno chiuso in silenzio subito dopo un'azione."""
+        return min(ATTESA_DOPO_AZIONE, max(ATTESA_DOPO_AZIONE_MIN, 2.0 * self._reazione_max))
+
+    def _segna_reazione(self, ora):
+        """Primo segno di vita del modello dopo la risposta di uno strumento: ne misura il tempo di reazione."""
+        if self._risposta_ts:
+            self._reazione_max = max(self._reazione_max, ora - self._risposta_ts)
+            self._risposta_ts = 0.0
 
     def _azzera_presa(self):
         """Inizio e fine compito: dimentica posizioni e movimenti del mouse del compito prima."""
@@ -811,7 +877,7 @@ class PilotaLive:
             msg = ws.ricevi_json(timeout=0.5)
             ora = time.monotonic()
             if msg is IN_ATTESA:
-                if turno_chiuso_ts and ora - turno_chiuso_ts > ATTESA_DOPO_AZIONE:
+                if turno_chiuso_ts and ora - turno_chiuso_ts > self.attesa_dopo_azione():
                     self._chiudi_con_esito("".join(self._testo_turno).strip() or "Fatto.", None)
                     return
                 if ora - ultimo_msg > SILENZIO_MAX:
@@ -827,8 +893,10 @@ class PilotaLive:
                 self._ws_scaduta = True   # il server chiuderà presto: non la si riusa
                 continue
             if "toolCall" in msg:
+                self._segna_reazione(ora)
                 turno_chiuso_ts = 0.0
                 self._testo_turno = []    # l'esito finale è quello che dice dopo l'ultima azione
+                self.audio_detto = False  # conta solo l'audio detto dopo l'ultima azione
                 for fc in (msg["toolCall"] or {}).get("functionCalls") or []:
                     nome = fc.get("name", "")
                     args = fc.get("args") or {}
@@ -858,6 +926,8 @@ class PilotaLive:
                 if sc.get("interrupted"):
                     self._su_interruzione()
                 trascritto = (sc.get("outputTranscription") or {}).get("text")
+                if trascritto or sc.get("modelTurn"):
+                    self._segna_reazione(ora)
                 if trascritto:   # quello che il modello dice a voce, come testo: diventa l'esito
                     dopo_azione = False
                     turno_chiuso_ts = 0.0
@@ -873,7 +943,8 @@ class PilotaLive:
                     if str(inl.get("mimeType", "")).startswith("audio/") and inl.get("data"):
                         dopo_azione = False
                         try:
-                            self._su_audio(base64.b64decode(inl["data"]))
+                            if self._su_audio(base64.b64decode(inl["data"])) is True:
+                                self.audio_detto = True
                         except Exception:
                             pass
                 if sc.get("turnComplete"):

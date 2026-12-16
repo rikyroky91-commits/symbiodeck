@@ -108,6 +108,7 @@ PREDEFINITE = {
     "fine_turno": True,            # Smart Turn (fine_turno.py): capisce dalla voce che hai finito, a 0,3 s di silenzio
     "soglia_fine_turno": 0.8,      # al primo controllo (0,3 s) serve questa certezza; al secondo (1 s) basta 0,5
     "esito_diretto": True,         # esito breve dell'esecutore detto subito, senza un altro turno della voce
+    "audio_live": True,            # il pilota Gemini Live parla con la sua voce (24 kHz) mentre lavora, senza risintesi
     "rinfresca_voce": 20,          # minuti senza turni dopo cui la voce riparte leggera (con riassunto); 0 = mai
     "preavvio": True,              # voce ed esecutore avviati prima della domanda (zero token)
     "conferme": "irreversibili",   # irreversibili | sempre | mai
@@ -1102,6 +1103,7 @@ class Jarvis:
                         inizio_ascolto = ora
                     verifica = None
             rms = float(np.sqrt(np.mean((blocco.astype(np.float32) / 32768) ** 2)))
+            self.ultimo_blocco_mic = time.time()
             if self.ultron_attiva:           # l'udito di Ultron: pezzi da ~1 s a YAMNet, in un altro thread
                 self.orecchio.blocco(blocco, rms, self.uscita.parla or self.stato == "parlo")
             self.livello = max(rms * 6, self.livello * 0.6)
@@ -2155,6 +2157,8 @@ class Jarvis:
             if not locale:
                 nuovo.su_errore = self.emergenza.errore_claude
                 nuovo.di_esito = self._di_esito
+                if getattr(nuovo, "pilota", None) is not None and hasattr(nuovo.pilota, "imposta_audio"):
+                    nuovo.pilota.imposta_audio(self._audio_pilota, self._interruzione_pilota)
                 nuovo.su_stato_schermo = self._stato_schermo
                 if hasattr(self, "overlay") and hasattr(nuovo, "imposta_overlay"):
                     nuovo.imposta_overlay(self.overlay.env())
@@ -2209,9 +2213,10 @@ class Jarvis:
             return
         threading.Thread(target=c.prepara, kwargs={"esecutore": esecutore}, daemon=True, name="preavvio").start()
 
-    def _di_esito(self, esito):
-        """L'esito breve dell'esecutore, detto subito (vedi Cervello._diretto). False: lo racconta la voce."""
-        if not self.imp.get("esito_diretto", True) or self.scarta:
+    def _di_esito(self, esito, detto=False):
+        """L'esito breve dell'esecutore, detto subito (vedi Cervello._diretto). False: lo racconta la voce.
+        detto=True: l'ha già detto Gemini Live con la sua voce, qui si chiude solo il turno (niente sintesi)."""
+        if self.scarta or (not detto and not self.imp.get("esito_diretto", True)):
             return False
         frasi = Frasi()
         parti = frasi.aggiungi(esito) + frasi.fine()
@@ -2222,7 +2227,7 @@ class Jarvis:
         if getattr(self.claude, "t_compito", 0.0) >= self.inizio_turno:
             self._butta_frasi_in_coda("esito pronto: la conferma ancora non detta si salta")
         self.evento(jarvis=" ".join(parti), fine=True)
-        for f in parti:
+        for f in ([] if detto else parti):
             self.da_dire.put(f)
         self.da_dire.put(None)
         if not self.claude.lavora_in_sottofondo():
@@ -2230,6 +2235,19 @@ class Jarvis:
             self.lezioni.dopo_il_turno(self.richiesta, esito)
             self.diario.dopo_il_turno(self.richiesta, esito)
         return True
+
+    def _audio_pilota(self, pcm):
+        """Audio nativo di Gemini Live (PCM 24 kHz, la frequenza delle casse) suonato man mano che arriva, invece di
+        aspettare la fine del turno e rifare la voce con la sintesi (2,5-4 s in meno a risposta). Non mentre l'utente
+        parla o c'è una domanda aperta. True se accodato."""
+        if not self.imp.get("audio_live", True) or self.conferma or self.stato == "ascolto":
+            return False
+        return bool(self.uscita.accoda(pcm))
+
+    def _interruzione_pilota(self):
+        """Gemini Live ha smesso di parlare (interrotto da una correzione): via l'audio già in coda."""
+        self.uscita.taci()
+        self.uscita.riprendi()
 
     def _riassumi_per_voce(self, testo):
         """Riassunto della conversazione per la voce che riparte: il modello locale se è già acceso (zero token),
@@ -2661,6 +2679,43 @@ class Jarvis:
     def prova_voce(self):
         self.uscita.riprendi()
         self.di("Eccomi. Tutto acceso e funzionante, dimmi pure.")
+
+    def prova_adesso(self, attesa=2.5):
+        """«Prova adesso» della Configurazione guidata, su un PC appena installato: il microfono manda suono, la sfera
+        compare in alto sullo schermo principale, una lettura dello schermo innocua (solo le misure, l'immagine non va
+        da nessuna parte) e la voce. Restituisce {voce: {ok, testo}} per la pagina."""
+        esiti = {}
+        livelli = []
+        fine = time.monotonic() + attesa
+        while time.monotonic() < fine:                  # il microfono: blocchi che arrivano e un livello
+            livelli.append(float(getattr(self, "livello", 0.0) or 0.0))
+            time.sleep(0.1)
+        ultimo = getattr(self, "ultimo_blocco_mic", 0.0)
+        arriva = bool(ultimo and time.time() - ultimo < 2)
+        esiti["microfono"] = {"ok": arriva, "testo": (
+            ("arriva suono" + (" (parla per vedere il livello salire)" if max(livelli or [0]) < 0.05 else ""))
+            if arriva else f"nessun suono dal microfono «{self.imp.get('microfono', 'pc')}»: controlla la scelta")}
+        sfera = False
+        if hasattr(self, "overlay") and self.imp.get("sovrimpressione", True):
+            sfera = self.overlay.avvia()
+            if sfera:
+                self.overlay.imposta_presenza("ascolto")
+                threading.Timer(4.0, lambda: self.overlay.imposta_presenza(
+                    {"ascolto": "ascolto", "seguito": "seguito"}.get(self.stato, ""))).start()
+        esiti["sfera"] = {"ok": sfera, "testo": "in alto al centro dello schermo principale" if sfera else
+                          ("spenta nelle impostazioni" if not self.imp.get("sovrimpressione", True)
+                           else "non partita (solo Windows)")}
+        try:
+            import mss
+            with mss.mss() as m:
+                mon = m.monitors[1]
+                m.grab({"left": mon["left"], "top": mon["top"], "width": 64, "height": 64})
+            esiti["schermo"] = {"ok": True, "testo": f"schermo principale {mon['width']}x{mon['height']} leggibile"}
+        except Exception as e:
+            esiti["schermo"] = {"ok": False, "testo": f"lettura dello schermo non riuscita: {e}"[:160]}
+        self.prova_voce()
+        esiti["voce"] = {"ok": True, "testo": "dovresti sentire «Eccomi»"}
+        return esiti
 
     def avvia(self):
         self._applica()
@@ -3215,7 +3270,8 @@ class Gestore(BaseHTTPRequestHandler):
                     return self.manda(403, {"errore": "impostazione riservata al PC"})
                 j.cambia(d)
                 return self.manda(200, j.istantanea())
-            if u.path in ("/jarvis/scrivi", "/jarvis/tocca", "/jarvis/prova-voce", "/jarvis/risposta", "/jarvis/rapporto"):
+            if u.path in ("/jarvis/scrivi", "/jarvis/tocca", "/jarvis/prova-voce", "/jarvis/prova-adesso",
+                          "/jarvis/risposta", "/jarvis/rapporto"):
                 # scritto dal telefono (o da qualunque cosa che non sia il PC, il tablet o il visore): risposta solo
                 # scritta, il tablet non parla ("quando scrivo dal telefono il tablet non deve parlare", 2026-12-07)
                 j.solo_remoto = not self.da_casa()
@@ -3330,6 +3386,8 @@ class Gestore(BaseHTTPRequestHandler):
             if u.path == "/jarvis/prova-voce":
                 j.prova_voce()
                 return self.manda(200, {"ok": True})
+            if u.path == "/jarvis/prova-adesso":
+                return self.manda(200, {"ok": True, "esiti": j.prova_adesso()})
         except ValueError as e:
             return self.manda(400, {"errore": str(e)})
         except Exception as e:

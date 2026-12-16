@@ -608,11 +608,158 @@ def _scrivi_interno(testo: str) -> str:
     return f"scritti {len(testo)} caratteri"
 
 
+# ---------------------------------------------------------------- testi lunghi: incolla dagli appunti
+# 12 ms a carattere: 500 caratteri sono 6 s. Sopra SOGLIA_INCOLLA si incolla (Ctrl+V) e poi si rimettono gli appunti
+# com'erano. Solo testo su una riga (un "a capo" digitato è Invio: in una chat manda il messaggio, incollato no) e solo
+# se negli appunti c'è testo o niente: un'immagine o dei file copiati dall'utente non si saprebbero rimettere.
+SOGLIA_INCOLLA = 60
+ATTESA_INCOLLA = 0.3     # l'app legge gli appunti dopo Ctrl+V: rimetterli prima le farebbe incollare quelli vecchi
+CF_UNICODETEXT = 13
+_FORMATI_TESTO = {1, 7, 13, 16}   # CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, CF_LOCALE
+
+
+class _Appunti:
+    """Appunti di Windows in sola ctypes, con firme proprie (non tocca quelle di ctypes.windll condivise)."""
+
+    def __init__(self):
+        self.u = ctypes.WinDLL("user32")
+        self.k = ctypes.WinDLL("kernel32")
+        self.u.OpenClipboard.argtypes = [wt.HWND]
+        self.u.OpenClipboard.restype = wt.BOOL
+        self.u.CloseClipboard.restype = wt.BOOL
+        self.u.EmptyClipboard.restype = wt.BOOL
+        self.u.GetClipboardData.argtypes = [wt.UINT]
+        self.u.GetClipboardData.restype = wt.HANDLE
+        self.u.SetClipboardData.argtypes = [wt.UINT, wt.HANDLE]
+        self.u.SetClipboardData.restype = wt.HANDLE
+        self.u.EnumClipboardFormats.argtypes = [wt.UINT]
+        self.u.EnumClipboardFormats.restype = wt.UINT
+        self.u.RegisterClipboardFormatW.argtypes = [wt.LPCWSTR]
+        self.u.RegisterClipboardFormatW.restype = wt.UINT
+        self.k.GlobalAlloc.argtypes = [wt.UINT, ctypes.c_size_t]
+        self.k.GlobalAlloc.restype = wt.HGLOBAL
+        self.k.GlobalLock.argtypes = [wt.HGLOBAL]
+        self.k.GlobalLock.restype = ctypes.c_void_p
+        self.k.GlobalUnlock.argtypes = [wt.HGLOBAL]
+        self.k.GlobalFree.argtypes = [wt.HGLOBAL]
+        # fuori dalla cronologia degli appunti (Win+V) e dalla sincronizzazione nel cloud
+        self.escludi = self.u.RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing")
+        # proprietaria degli appunti: con OpenClipboard(NULL) EmptyClipboard lascia gli appunti senza proprietario e
+        # SetClipboardData può fallire (documentazione di OpenClipboard). Finestra invisibile solo-messaggi.
+        self.u.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int, ctypes.c_int,
+                                           ctypes.c_int, ctypes.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID]
+        self.u.CreateWindowExW.restype = wt.HWND
+        self.finestra = self.u.CreateWindowExW(0, "STATIC", "Jarvis appunti", 0, 0, 0, 0, 0,
+                                               wt.HWND(-3), None, None, None)   # HWND_MESSAGE
+
+    def _apri(self):
+        for _ in range(10):             # un altro programma può averli aperti per un attimo
+            if self.u.OpenClipboard(self.finestra):
+                return True
+            time.sleep(0.02)
+        return False
+
+    def leggi(self):
+        """(ok, testo): ok False se ci sono formati che non sono testo (immagini, file); testo None se vuoti."""
+        if not self._apri():
+            return False, None
+        try:
+            formati, f = set(), 0
+            while True:
+                f = self.u.EnumClipboardFormats(f)
+                if not f:
+                    break
+                formati.add(f)
+            if not formati:
+                return True, None
+            if formati & {2, 3, 8, 14, 15, 17}:     # bitmap, metafile, DIB, file (CF_HDROP)
+                return False, None
+            if CF_UNICODETEXT not in formati:
+                return not (formati - _FORMATI_TESTO), None
+            h = self.u.GetClipboardData(CF_UNICODETEXT)
+            p = self.k.GlobalLock(h) if h else None
+            if not p:
+                return False, None
+            try:
+                return True, ctypes.wstring_at(p)
+            finally:
+                self.k.GlobalUnlock(h)
+        finally:
+            self.u.CloseClipboard()
+
+    def scrivi(self, testo, escludi=True):
+        if not self._apri():
+            return False
+        try:
+            self.u.EmptyClipboard()
+            if testo is None:
+                return True
+            dati = ctypes.create_unicode_buffer(testo)
+            h = self.k.GlobalAlloc(0x0002, ctypes.sizeof(dati))   # GMEM_MOVEABLE
+            p = self.k.GlobalLock(h) if h else None
+            if not p:
+                return False
+            ctypes.memmove(p, dati, ctypes.sizeof(dati))
+            self.k.GlobalUnlock(h)
+            if not self.u.SetClipboardData(CF_UNICODETEXT, h):
+                self.k.GlobalFree(h)
+                return False
+            if escludi and self.escludi:
+                vuoto = self.k.GlobalAlloc(0x0002, 4)
+                if vuoto and not self.u.SetClipboardData(self.escludi, vuoto):
+                    self.k.GlobalFree(vuoto)
+            return True
+        finally:
+            self.u.CloseClipboard()
+
+
+_appunti = {"api": None}
+
+
+def _incolla_interno(testo: str, appunti=None, leggi_campo=None, premi=None, attesa=ATTESA_INCOLLA):
+    """Scrive `testo` incollandolo. None se non si è potuto (appunti occupati o con immagini/file, incolla rifiutato):
+    allora lo si digita."""
+    if appunti is None:
+        if _appunti["api"] is None:
+            _appunti["api"] = _Appunti()
+        appunti = _appunti["api"]
+    leggi_campo = leggi_campo or _testo_campo_attivo
+    premi = premi or (lambda: _premi([0x11, 0x56]))   # ctrl+v
+    ok, vecchi = appunti.leggi()
+    if not ok:
+        return None
+    prima = leggi_campo()
+    if not appunti.scrivi(testo):
+        return None
+    try:
+        premi()
+        time.sleep(attesa)
+    finally:
+        appunti.scrivi(vecchi, escludi=False)
+    dopo = leggi_campo()
+    if prima is not None and dopo is not None and dopo == prima:
+        return None       # il campo non è cambiato: l'app non accetta l'incolla
+    return f"incollati {len(testo)} caratteri"
+
+
+def _scrivi_veloce(testo: str) -> str:
+    """Testi lunghi su una riga incollati (~0,4 s invece di 12 ms a carattere), gli altri digitati."""
+    if len(testo) > SOGLIA_INCOLLA and "\n" not in testo and user32 is not None:
+        _controlla_presa_mouse()
+        try:
+            esito = _incolla_interno(testo)
+        except Exception:
+            esito = None
+        if esito:
+            return esito
+    return _scrivi_interno(testo)
+
+
 @server.tool()
 def scrivi(testo: str, guarda: bool = True):
     """Scrive il testo nella finestra attiva (qualsiasi carattere, anche accentato). Per Invio usa tasti("enter")."""
     _notifica_overlay({"tipo": "stato", "testo": f"Scrivo: {testo[:30]}", "attivita": "scrive"})
-    esito = _scrivi_interno(testo)
+    esito = _scrivi_veloce(testo)
     controllo = _controlla_scritto(testo)
     if controllo:
         esito = f"{esito}. {controllo}"
@@ -621,7 +768,7 @@ def scrivi(testo: str, guarda: bool = True):
 
 def _scrivi_e_controlla(testo: str) -> str:
     """scrivi dentro passi: stesso controllo del testo dello strumento scrivi."""
-    esito = _scrivi_interno(testo)
+    esito = _scrivi_veloce(testo)
     controllo = _controlla_scritto(testo)
     return f"{esito}. {controllo}" if controllo else esito
 
@@ -913,33 +1060,130 @@ def _titolo_davanti() -> str:
     return buf.value
 
 
+# ---------------------------------------------------------------- app dal menu Start senza digitare la ricerca
+# Prima: tasto Win, 0,45 s, nome digitato, 0,8 s per i risultati, Invio (~2,5-3,5 s). Ora i collegamenti del menu
+# Start (di tutti e dell'utente) stanno in un indice fatto in sottofondo all'avvio e l'app si apre direttamente.
+# La ricerca con Win resta per quello che nell'indice non c'è (app dello Store, nomi ambigui).
+ALIAS_APP = {"blocco note": "notepad.exe", "notepad": "notepad.exe", "calcolatrice": "calc.exe",
+             "calculator": "calc.exe", "paint": "mspaint.exe", "esplora file": "explorer.exe",
+             "esplora risorse": "explorer.exe", "file explorer": "explorer.exe",
+             "impostazioni": "ms-settings:", "settings": "ms-settings:"}
+_ESCLUSI_INDICE = re.compile(r"uninstall|disinstalla|readme|leggimi|license|licenza|help|guida|website|sito web|"
+                             r"release notes|note di rilascio", re.I)
+_indice_app = {"pronto": threading.Event(), "app": {}}
+
+
+def normalizza_nome_app(nome: str) -> str:
+    return " ".join(_senza_accenti(str(nome or "")).lower().replace("_", " ").split())
+
+
+def costruisci_indice_app(cartelle=None) -> dict:
+    """{nome normalizzato: percorso del collegamento} dai menu Start. Senza programmi di disinstallazione e guide."""
+    if cartelle is None:
+        cartelle = [os.path.expandvars(r"%ProgramData%\Microsoft\Windows\Start Menu\Programs"),
+                    os.path.expandvars(r"%AppData%\Microsoft\Windows\Start Menu\Programs")]
+    indice = {}
+    for cartella in cartelle:
+        for radice, _dirs, file in os.walk(cartella):
+            for f in file:
+                base, est = os.path.splitext(f)
+                if est.lower() not in (".lnk", ".url") or _ESCLUSI_INDICE.search(base):
+                    continue
+                indice.setdefault(normalizza_nome_app(base), os.path.join(radice, f))
+    return indice
+
+
+def _prepara_indice_app():
+    def lavora():
+        try:
+            _indice_app["app"] = costruisci_indice_app()
+        except Exception:
+            _indice_app["app"] = {}
+        _indice_app["pronto"].set()
+    threading.Thread(target=lavora, daemon=True, name="indice-app").start()
+
+
+def trova_app(nome: str, indice: dict):
+    """Percorso (o alias) da aprire per `nome`, o None: nome esatto, alias, una sola app che contiene il nome come
+    parola intera («chrome» → «Google Chrome»), o un nome quasi uguale (errori di trascrizione, soglia 0,82)."""
+    import difflib
+    n = normalizza_nome_app(nome)
+    if not n:
+        return None
+    if n in ALIAS_APP:
+        return ALIAS_APP[n]
+    if n in indice:
+        return indice[n]
+    parola = re.compile(r"\b" + re.escape(n) + r"\b")
+    contengono = [k for k in indice if parola.search(k)]
+    if len(contengono) == 1:
+        return indice[contengono[0]]
+    simili = difflib.get_close_matches(n, list(indice), n=2, cutoff=0.82)
+    if len(simili) == 1 or (len(simili) == 2 and difflib.SequenceMatcher(None, n, simili[0]).ratio()
+                            - difflib.SequenceMatcher(None, n, simili[1]).ratio() > 0.08):
+        return indice[simili[0]]
+    return None
+
+
+if os.name == "nt":
+    _prepara_indice_app()
+
+
+def _avvia_diretto(percorso: str):
+    """Apre il collegamento lasciando alla nuova finestra il diritto di venire davanti (Windows lo nega ai processi
+    che non sono in primo piano: Alt premuto e rilasciato, come in porta_davanti)."""
+    user32.keybd_event(0x12, 0, 0, 0)
+    user32.keybd_event(0x12, 0, 0x0002, 0)
+    try:
+        user32.AllowSetForegroundWindow(-1)   # ASFW_ANY
+    except Exception:
+        pass
+    os.startfile(percorso)
+
+
 def _apri_app_interno(nome: str, attesa: float = 6.0) -> str:
     nome = str(nome or "").strip()
     if not (_PAGINA_IMPOSTAZIONI.match(nome.lower()) or _NOME_APP.match(nome)):
         raise ValueError("nome non valido: solo il nome dell'app (es. «Blocco note») o una pagina ms-settings:")
     prima = user32.GetForegroundWindow()
+    finestre_prima = {h for h, _t in _elenco()}
+    diretto = None
     if _PAGINA_IMPOSTAZIONI.match(nome.lower()):
         os.startfile(nome.lower())   # solo pagine ms-settings: (niente programmi o percorsi arbitrari)
-    elif _NOME_APP.match(nome):
-        _controlla_presa_mouse()
-        _premi([0x5B])               # Win: si apre Start con la ricerca
-        time.sleep(0.45)
-        _scrivi_interno(nome)
-        time.sleep(0.8)              # i risultati della ricerca arrivano dopo qualche centinaio di ms
-        _premi([0x0D])
     else:
-        raise ValueError("nome non valido: solo il nome dell'app (es. «Blocco note») o una pagina ms-settings:")
+        _indice_app["pronto"].wait(1.0)
+        diretto = trova_app(nome, _indice_app["app"])
+        _controlla_presa_mouse()
+        if diretto:
+            _avvia_diretto(diretto)
+        else:
+            _premi([0x5B])               # Win: si apre Start con la ricerca
+            time.sleep(0.45)
+            _scrivi_interno(nome)
+            time.sleep(0.8)              # i risultati della ricerca arrivano dopo qualche centinaio di ms
+            _premi([0x0D])
     inizio = time.monotonic()
     fine = inizio + attesa
+    portata = False
     while time.monotonic() < fine:   # aspetta che davanti ci sia la finestra dell'app (nuova, o già aperta e riusata)
-        time.sleep(0.15)
+        time.sleep(0.05)
         h = user32.GetForegroundWindow()
         titolo = _titolo_davanti()
+        if diretto and not portata and time.monotonic() - inizio > 1.5:
+            # aperta dietro (Windows non le ha dato il primo piano): la finestra nuova si porta davanti
+            nuove = [(hw, t) for hw, t in _elenco() if hw not in finestre_prima]
+            if nuove and nuove[0][0] != h:
+                portata = True
+                try:
+                    porta_davanti(nuove[0][1])
+                except ValueError:
+                    pass
+                continue
         if not h or not titolo or titolo in ("Start", "Cerca", "Search"):
             continue
         # finestra nuova, oppure dopo 1,2 s quella che c'è (Impostazioni o un'app già aperta riusano la loro)
         if h != prima or time.monotonic() - inizio > 1.2:
-            time.sleep(0.5)          # lascia finire il caricamento prima di scriverci dentro
+            time.sleep(0.4)          # lascia finire il caricamento prima di scriverci dentro
             return f"davanti: «{_titolo_davanti() or titolo}»"
     return (f"ho cercato «{nome}» ma davanti non vedo una finestra nuova (davanti: «{_titolo_davanti()}»): "
             "guarda lo schermo")
