@@ -37,11 +37,32 @@ def _jarvis(percorso, corpo=None, attesa=10):
         return json.loads(risposta.read())
 
 
+_ESITI_AFFIDAMENTO = {
+    "aggiunta": "Aggiunto al lavoro in corso dell'esecutore.",
+    "coda": "L'esecutore era occupato: il compito è in coda, {posizione}° dopo il lavoro in corso, e partirà da solo "
+            "appena è libero. Dillo all'utente in una frase (può dire «nel frattempo» per farlo subito).",
+    "parallelo": "Partito subito in parallelo in un altro esecutore, accanto al lavoro in corso.",
+    "piena": "NON affidato: ci sono già {posizione} compiti in coda. Dillo all'utente: aspetti o dica «stop».",
+}
+
+
 @server.tool()
-def esegui(richiesta: str) -> str:
+def esegui(richiesta: str, modo: str = "") -> str:
     """Affida all'esecutore (Claude Code completo sul PC) un compito: qualsiasi cosa da fare o controllare sul PC o
     in rete. Scrivi istruzioni complete in italiano, con il contesto che serve. Torna subito: l'esito ti arriverà
-    più tardi come messaggio, e allora lo racconterai all'utente."""
+    più tardi come messaggio, e allora lo racconterai all'utente.
+    modo, solo se l'esecutore sta già lavorando (di solito lascialo vuoto, decidono le parole dell'utente):
+    "aggiunta" = aggiunta o correzione al lavoro in corso; "coda" = compito nuovo da fare dopo; "parallelo" = compito
+    nuovo da fare subito accanto (l'utente ha detto «nel frattempo», «intanto», «in parallelo»)."""
+    import time
+    time.sleep(0.1)   # Jarvis vede la chiamata e decide (cervello.py): qui si legge com'è andata
+    try:
+        ultimo = _jarvis("lavoro").get("ultimo") or {}
+    except (OSError, ValueError):
+        ultimo = {}
+    if ultimo and time.time() - float(ultimo.get("t") or 0) < 15 and ultimo.get("modo") in _ESITI_AFFIDAMENTO:
+        return _ESITI_AFFIDAMENTO[ultimo["modo"]].format(posizione=ultimo.get("posizione") or 1) + \
+            " Intanto rispondi all'utente in una frase breve."
     return "Affidato all'esecutore: ci sta lavorando. Intanto rispondi all'utente in una frase breve."
 
 

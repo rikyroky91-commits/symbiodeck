@@ -2122,6 +2122,28 @@ di velocità con modello finto.
 provare sul PC di casa: profilo Gemini + Claude, «trova» su 5 compiti veri, sottofondo nel Blocco note e in Chrome,
 una sola app con due finestre, e `python -m jarvis.orologi` dopo una giornata d'uso.
 
+## Idee da airglide: frase a metà, coda e «nel frattempo», stop pulito, conferma legata al bersaglio (2026-12-16)
+Richiesta dell'utente: «analizza questo repo [castor639/airglide] e vedi se hai altre idee da prendere», poi «Le
+prime 4». Idee da airglide (MIT, https://github.com/castor639/airglide, app Swift per Mac), riscritte; analisi
+completa nella memoria (`progetti/symbiodeck-idee-airglide.md`).
+1. **Frase finita dalle parole** (`principale.py`, da `VoiceEndpoint.swift`): oltre a «e», «di», «per», ora anche
+   gli attacchi («puoi», «voglio», «fammi», «mi serve», «e poi») e le preposizioni articolate tengono aperta la
+   frase. Se resta a metà anche dopo `attesa_bozza` (6 s) **non parte niente**: la frase va nel campo di testo del
+   tablet e del PC (evento `bozza`), da finire a voce o scrivendo. In dettatura no. Le frasi di soli intercalari
+   («Ehm…», «Jarvis?») si buttano. «Mi senti?» ha risposta subito, anche mentre lavora.
+2. **Coda e «nel frattempo»** (`cervello.py`, da `WorkerCoordinator.swift`): prima un compito nuovo detto mentre
+   l'esecutore lavorava finiva mescolato a quello in corso. Ora aspetta il suo turno (coda di 3, «Coda piena» oltre)
+   e parte da solo quando l'esecutore è libero; con «nel frattempo», «intanto», «in parallelo» parte subito in un
+   secondo Claude Code (`jarvis-dati/parallelo-N`, al massimo 3 al lavoro). Aggiunte e correzioni («e poi…»,
+   «anzi…») restano nel lavoro in corso. `esegui` della voce ha il parametro `modo` e risponde com'è andata.
+3. **Esiti dei compiti fermati buttati** (`cervello.py`, da `OperationGuard`): dopo «stop» l'esito che il compito
+   fermato manda ancora (l'interruzione, o un risultato già in viaggio) non si racconta; la coda si svuota.
+4. **Conferma legata al bersaglio** (`schermo_mcp.py`, da `TargetFingerprint`): il «sì» vale per il pulsante che
+   avevi davanti. Dopo il sì si rilegge cosa c'è sotto il punto (pulsante, dialogo, finestra): se è cambiato, il
+   clic non parte e il pilota deve riguardare lo schermo.
+**Provato**: `tests/test_idee_airglide.py` (13 test), suite completa 64 ok. **Non provato dal vivo**: voce vera
+(tempi della bozza), due Claude Code insieme sullo stesso PC, conferma su un dialogo vero che cambia.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

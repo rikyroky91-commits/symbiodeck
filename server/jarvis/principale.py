@@ -93,6 +93,7 @@ PREDEFINITE = {
     # frase lasciata a metà ("…e", "…perché", "…,"): si aspetta ancora questo, così non parte a elaborare mentre
     # stai pensando (2026-12-07: "mentre parlo smette di ascoltare e perde dei pezzi")
     "pausa_sospesa": 1.2,
+    "attesa_bozza": 6,             # frase a metà ("apri la cartella e"): secondi in più prima di farne una bozza
     "telefono_parla": False,       # True: l'opzione "Parla anche dal tablet a casa" dell'app per iPhone vale
     # Muse di Meta (muse.py; serve la chiave in jarvis-dati/muse.json): riserva, lavori leggeri, seconda opinione
     "muse": False,                 # sospeso il 2026-12-08: la chiave di Meta si paga a parte (vedi LEGGIMI)
@@ -265,16 +266,41 @@ _IMPARATO = re.compile(r"^(?:cosa|che cosa|che) (?:hai imparato|stai imparando|i
                        r"|^(?:dimmi|elenca|leggi) (?:le )?(?:cose che hai imparato|lezioni)\b.*")
 
 
+# preposizioni articolate e attacchi di richiesta: dopo questi la frase non è finita (dal 2026-12-16, idea da airglide,
+# https://github.com/castor639/airglide, MIT, `VoiceEndpoint.swift`, TaskCompleteness: openEndings e leadIns)
+_SOSPESE |= {"sul", "sullo", "sulla", "sui", "sugli", "sulle", "dal", "dallo", "dalla", "dai", "dagli", "dalle",
+             "nello", "nei", "negli", "nelle", "allo", "ai", "agli", "alle", "dello", "degli", "delle", "col", "coi",
+             "verso", "senza", "tuo", "tua", "suo", "sua", "nostro", "nostra", "quel", "ogni", "mi", "ti", "ci", "vi",
+             "puoi", "potresti", "può", "voglio", "vorrei", "devo", "devi", "fammi", "mettimi", "vorresti"}
+_ATTACCHI = [tuple(a.split()) for a in ("e poi", "e dopo", "mi serve", "ho bisogno di", "ti chiedo di", "sai se",
+                                        "per favore", "puoi per favore")]
+# parole che da sole non sono una richiesta: si buttano e si resta in ascolto
+_RIEMPITIVI = {"ehm", "eh", "uhm", "mmm", "mh", "ah", "oh", "ehi", "hey", "jarvis", "allora", "dunque", "cioè",
+               "tipo", "boh", "beh"}
+
+
+_MI_SENTI = re.compile(r"^(?:mi senti|mi ascolti|ci sei|sei li|sei lì|sei ancora li|sei ancora lì|mi hai sentito|"
+                       r"funzioni|sei sveglio)(?: jarvis)?$")
+
+
 def frase_sospesa(testo):
-    """True se la trascrizione finisce a metà ("Devo vedere se l'iPad e", "perché...", "allora,"): chi parla sta
-    pensando e continuerà, quindi la frase non si chiude con la pausa normale."""
+    """True se la trascrizione finisce a metà ("Devo vedere se l'iPad e", "perché...", "allora,", "puoi"): chi parla
+    sta pensando e continuerà, quindi la frase non si chiude con la pausa normale."""
     t = (testo or "").strip()
     if not t:
         return False
     if t.endswith((",", "...", "…", "-", ":")):
         return True
     parole = re.findall(r"[\wàèéìòù']+", t.lower())
-    return bool(parole) and parole[-1] in _SOSPESE
+    if not parole:
+        return False
+    return parole[-1] in _SOSPESE or any(tuple(parole[-len(a):]) == a for a in _ATTACCHI)
+
+
+def solo_riempitivi(testo):
+    """True se nella frase ci sono solo intercalari o il nome ("Ehm…", "Jarvis?", "Allora"): non è una richiesta."""
+    parole = re.findall(r"[\wàèéìòù']+", (testo or "").lower())
+    return bool(parole) and all(p in _RIEMPITIVI for p in parole)
 
 
 def domanda_completa(testo):
@@ -1475,6 +1501,9 @@ class Jarvis:
                             self.imposta_stato("riposo")
                         continue
                     testo = self._unisci_seguito(testo)
+                    if solo_riempitivi(testo):
+                        log("solo intercalari, nessuna richiesta:", repr(testo))
+                        testo = ""
                     if not testo:
                         if not self.claude.occupato and not self.claude.lavora_in_sottofondo():
                             self.imposta_stato("seguito" if self.conversazione else "riposo")
@@ -1581,6 +1610,12 @@ class Jarvis:
         t = re.sub(r"^(?:ehi |hey )?jarvis\W*", "", t)
         if self.dettatura:
             return self._detta(testo, t)
+        if _MI_SENTI.match(t):
+            # risposta subito, anche mentre lavora: niente modello e niente coda (idea da airglide)
+            occupato = self.claude.occupato or self.claude.lavora_in_sottofondo()
+            self.di("Sì, ti sento." + (" Sto ancora lavorando." if occupato else ""))
+            self._torna_libero()
+            return True
         if _DETTATURA_SI.match(t):
             self.dettatura = True
             self.conversazione = True
@@ -1960,11 +1995,19 @@ class Jarvis:
         # (prima la richiesta partiva e il pezzo dopo la pausa arrivava a risposta già cominciata). Non per le
         # domande già complete.
         ripresa = time.time() + (0 if domanda_completa(testo) else 0.5)
+        # rimasta a metà ("apri la cartella e", "puoi"): si aspetta di più che riprendi (idea da airglide); se non
+        # riprendi, non parte niente: diventa una bozza da finire (_bozza)
+        bozza = time.time() + self.imp.get("attesa_bozza", 6) if frase_sospesa(testo) and not self.dettatura else 0
         while time.time() < fine:
             try:
                 tipo, dato = self.richieste.get_nowait()
             except queue.Empty:
                 if not self.utente_parla and time.time() >= ripresa:
+                    if bozza and frase_sospesa(testo):
+                        if time.time() < bozza:
+                            time.sleep(0.1)
+                            continue
+                        return self._bozza(testo)
                     return testo
                 time.sleep(0.1)
                 continue
@@ -1975,7 +2018,17 @@ class Jarvis:
             log("seguito unito:", seguito)
             testo = (testo.rstrip(" .") + " " + seguito).strip() if seguito else testo
             fine = time.time() + attesa
+            if bozza:
+                bozza = time.time() + self.imp.get("attesa_bozza", 6) if frase_sospesa(testo) else 0
         return testo
+
+    def _bozza(self, testo):
+        """Frase rimasta a metà anche dopo l'attesa: non si esegue (mezza richiesta = azione sbagliata). Va nel campo
+        di testo del tablet e del PC, da finire a voce o scrivendo. Restituisce "" (nessuna richiesta)."""
+        log("frase rimasta a metà: niente richiesta, bozza nel campo di testo:", testo)
+        self.evento(bozza=testo, azione="Frase a metà: finiscila a voce o nel campo di testo")
+        self._suona("fine")
+        return ""
 
     def _claude_testo(self, pezzo):
         if self.scarta:

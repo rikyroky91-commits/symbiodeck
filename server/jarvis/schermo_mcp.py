@@ -569,9 +569,52 @@ def _chiedi_conferma_http(descrizione: str) -> bool:
 conferma_clic = None
 
 
-def controlla_clic_rischioso(etichetta: str, chiedi=None, dialogo: str = ""):
+def _finestra_radice(vx: int, vy: int):
+    """La finestra principale sotto il punto (0 se non si sa)."""
+    if user32 is None:
+        return 0
+    try:
+        user32.WindowFromPoint.restype = ctypes.c_void_p
+        user32.WindowFromPoint.argtypes = [_PUNTO]
+        h = user32.WindowFromPoint(_PUNTO(int(vx), int(vy)))
+        if not h:
+            return 0
+        user32.GetAncestor.restype = ctypes.c_void_p
+        user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        return user32.GetAncestor(h, 2) or h
+    except Exception:
+        return 0
+
+
+def impronta_punto(vx: int, vy: int):
+    """Cosa c'è sotto il punto: (pulsante, dialogo, finestra). Una conferma vale solo per questo (dal 2026-12-16)."""
+    nome, dialogo = contesto_al_punto(vx, vy)
+    return nome, dialogo, _finestra_radice(vx, vy)
+
+
+def bersaglio_cambiato(prima, adesso) -> str:
+    """Il motivo se il bersaglio non è più quello mostrato nella richiesta di conferma, "" se è lo stesso.
+
+    Idea da airglide (https://github.com/castor639/airglide, MIT, `ReviewPolicy.swift`, TargetFingerprint): il «sì»
+    dell'utente vale per il pulsante che ha visto. Se nel frattempo (fino a 110 s) è arrivata un'altra finestra o
+    il pulsante è cambiato, lo stesso clic colpirebbe altro: si richiede invece di cliccare."""
+    if not prima or not adesso:
+        return ""
+    nome_p, dialogo_p, fin_p = prima
+    nome_a, dialogo_a, fin_a = adesso
+    if fin_p and fin_a and fin_p != fin_a:
+        return "sotto quel punto ora c'è un'altra finestra"
+    if rischio.normalizza(nome_p) != rischio.normalizza(nome_a):
+        return f"il pulsante ora è «{rischio.normalizza(nome_a)[:40] or 'un altro'}»"
+    if rischio.normalizza(dialogo_p)[:200] != rischio.normalizza(dialogo_a)[:200]:
+        return "il dialogo è cambiato"
+    return ""
+
+
+def controlla_clic_rischioso(etichetta: str, chiedi=None, dialogo: str = "", ricontrolla=None):
     """Se l'etichetta (o il dialogo in cui sta il pulsante) è di un'azione irreversibile chiede conferma; ValueError
-    se l'utente non la dà."""
+    se l'utente non la dà. `ricontrolla`: (impronta di prima, funzione che rilegge quella di adesso): dopo il sì, se
+    il bersaglio è cambiato, ValueError invece del clic."""
     if os.environ.get("JARVIS_CONFERME", "irreversibili") == "mai":
         return
     descrizione = rischio.motivo_conferma(etichetta, dialogo)
@@ -583,6 +626,12 @@ def controlla_clic_rischioso(etichetta: str, chiedi=None, dialogo: str = ""):
     if not chiedi(descrizione):
         raise ValueError(f"Clic su «{etichetta[:50]}» non eseguito: l'utente non l'ha confermato. Non riprovare in "
                          "altro modo; diglielo in una frase.")
+    if ricontrolla:
+        prima, rileggi = ricontrolla
+        motivo = bersaglio_cambiato(prima, rileggi())
+        if motivo:
+            raise ValueError(f"Clic su «{etichetta[:50]}» non eseguito: mentre aspettavo il sì dell'utente lo schermo "
+                             f"è cambiato ({motivo}). Riguarda lo schermo; se serve ancora, la conferma va richiesta.")
 
 
 # ---------------------------------------------------------------- mouse
@@ -604,8 +653,8 @@ def _clic_interno(x: int, y: int, pulsante: str = "sinistro", doppio: bool = Fal
     vx, vy = _vero(x, y)
     solo_app.controlla_punto(vx, vy)
     if pulsante == "sinistro":
-        nome, dialogo = contesto_al_punto(vx, vy)
-        controlla_clic_rischioso(nome, dialogo=dialogo)
+        prima = impronta_punto(vx, vy)
+        controlla_clic_rischioso(prima[0], dialogo=prima[1], ricontrolla=(prima, lambda: impronta_punto(vx, vy)))
     _notifica_overlay({"tipo": "cursore", "x": vx, "y": vy, "pulsante": pulsante, "doppio": doppio})
     if _in_sottofondo():
         return sottofondo.clic(vx, vy, pulsante, doppio)
@@ -704,8 +753,8 @@ def clic_qui(pulsante: str = "sinistro", doppio: bool = False) -> str:
     user32.GetCursorPos(ctypes.byref(p))
     solo_app.controlla_punto(p.x, p.y)
     if pulsante == "sinistro":
-        nome, dialogo = contesto_al_punto(p.x, p.y)
-        controlla_clic_rischioso(nome, dialogo=dialogo)
+        prima = impronta_punto(p.x, p.y)
+        controlla_clic_rischioso(prima[0], dialogo=prima[1], ricontrolla=(prima, lambda: impronta_punto(p.x, p.y)))
     _notifica_overlay({"tipo": "cursore", "x": p.x, "y": p.y, "pulsante": pulsante, "doppio": doppio})
     giu, su = SU_GIU.get(pulsante, SU_GIU["sinistro"])
     for _ in range(2 if doppio else 1):
@@ -1535,7 +1584,19 @@ def _usa_controllo_interno(numero: int, azione: str = "clic", testo: str = "") -
             return f"aperto «{c.Name}»"
         if c.ControlTypeName in _TIPI_AZIONABILI:
             nome = c.Name or ""
-            controlla_clic_rischioso(nome, dialogo="" if rischio.rischio_etichetta(nome) else testo_dialogo(c))
+            dialogo = "" if rischio.rischio_etichetta(nome) else testo_dialogo(c)
+
+            def rileggi():     # lo stesso elemento: nome, dialogo e la sua finestra (sparito = cambiato)
+                try:
+                    attuale = c.Name or ""
+                except Exception:
+                    return "(sparito)", dialogo, 0
+                try:
+                    finestra = c.GetTopLevelControl().NativeWindowHandle
+                except Exception:
+                    finestra = 0
+                return attuale, dialogo, finestra
+            controlla_clic_rischioso(nome, dialogo=dialogo, ricontrolla=(rileggi(), rileggi))
         try:
             c.GetInvokePattern().Invoke()
         except Exception:

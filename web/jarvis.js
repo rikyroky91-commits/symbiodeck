@@ -169,6 +169,8 @@
     if (d.livello !== undefined) livello = d.livello;
     if (d.utente || d.jarvis_pezzo || d.jarvis || d.azione || d.conferma) attivita();
     if (d.utente) { chiudiCorrente(); messaggio("utente", d.utente); }
+    // frase rimasta a metà ("apri la cartella e"): non è partita, la trovi da finire nel campo di testo
+    if (d.bozza) { var campo = $("j-testo"); if (campo && !campo.value) { campo.value = d.bozza + " "; } }
     if (d.jarvis_pezzo) {
       if (!corrente) corrente = messaggio("jarvis", "");
       corrente.textContent += d.jarvis_pezzo;
