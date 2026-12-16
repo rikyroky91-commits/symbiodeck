@@ -380,7 +380,9 @@ def _scrivi_interno(testo: str) -> str:
             u = int.from_bytes(b[i:i + 2], "little")
             _invia(scan=u, flag=0x0004)            # KEYEVENTF_UNICODE
             _invia(scan=u, flag=0x0004 | 0x0002)   # + KEYUP
-        time.sleep(0.004)
+        # 12 ms: con 4 ms il Blocco note di Windows 11 perdeva lettere («Prova i Jarvis», «prova Jarvis»), provato
+        # il 2026-12-16; a 16 ms nessuna persa. 30 caratteri = ~0,4 s
+        time.sleep(0.012)
     return f"scritti {len(testo)} caratteri"
 
 
@@ -393,6 +395,13 @@ def scrivi(testo: str, guarda: bool = True):
     if controllo:
         esito = f"{esito}. {controllo}"
     return _risposta_con_guarda(esito, guarda)
+
+
+def _scrivi_e_controlla(testo: str) -> str:
+    """scrivi dentro passi: stesso controllo del testo dello strumento scrivi."""
+    esito = _scrivi_interno(testo)
+    controllo = _controlla_scritto(testo)
+    return f"{esito}. {controllo}" if controllo else esito
 
 
 def _testo_campo_attivo():
@@ -529,7 +538,7 @@ def passi(azioni: list, guarda: bool = True):
         "doppio_clic": lambda p: _clic_interno(int(p["x"]), int(p["y"]), "sinistro", True),
         "trascina": lambda p: _trascina_interno(int(p["x0"]), int(p["y0"]), int(p["x1"]), int(p["y1"])),
         "scorri": lambda p: _scorri_interno(int(p["x"]), int(p["y"]), int(p.get("scatti", -3))),
-        "scrivi": lambda p: _scrivi_interno(str(p.get("testo", ""))),
+        "scrivi": lambda p: _scrivi_e_controlla(str(p.get("testo", ""))),
         "tasti": lambda p: _tasti_interno(str(p.get("combinazione", ""))),
         "porta_davanti": lambda p: porta_davanti(str(p.get("titolo", ""))),
         "apri_app": lambda p: _apri_app_interno(str(p.get("nome", ""))),
@@ -538,6 +547,10 @@ def passi(azioni: list, guarda: bool = True):
     }
     eseguiti, totale, errore, presa = _esegui_passi(azioni, esecutori, controlla_presa=_controlla_presa_mouse)
     riepilogo = f"Eseguiti {len(eseguiti)}/{totale} passi" + (f" — {errore}" if errore else ".")
+    # gli esiti che contano (finestra aperta, testo non scritto giusto) arrivano al modello, non solo il conteggio
+    utili = [e for e in eseguiti if "ATTENZIONE" in e or "davanti:" in e or "ho cercato" in e]
+    if utili:
+        riepilogo += " " + " ".join(utili)[:600]
     if presa:
         raise PresaControlloUtente(riepilogo)
     return _risposta_con_guarda(riepilogo, guarda)
