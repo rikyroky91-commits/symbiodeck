@@ -816,6 +816,36 @@
     }, function (e) { avviso(e.message); });
   };
 
+  // ------------------------------------------------------------ dimostrazione senza PC (?demo=1, dal 2026-12-16)
+  // Dati finti ma plausibili (un gioco a 140 FPS circa), app e scorciatoie d'esempio: per vedere la grafica e girare
+  // le clip del README. Non chiama niente sul PC.
+  if (parametri.get("demo")) {   // ?demo=1 (con Jarvis aperto) o ?demo=pannello
+    config = { versione: "demo", app: [
+      { nome: "Steam" }, { nome: "Spotify" }, { nome: "Discord" }, { nome: "Chrome" }, { nome: "OBS" }, { nome: "VS Code" }
+    ], scorciatoie: [{ nome: "Screenshot" }, { nome: "Muto mic" }, { nome: "Clip 30 s" }] };
+    try { costruisci(); } catch (e) { /* le tessere vogliono il PC: si lascia la griglia vuota */ }
+    var passo = 0;
+    var finto = function () {
+      passo++;
+      var onda = function (base, ampiezza, periodo) { return base + ampiezza * Math.sin(passo / periodo) + (Math.random() - 0.5) * ampiezza * 0.4; };
+      mostra({
+        cpu: { carico: onda(38, 9, 7), temp: onda(64, 4, 11), watt: onda(88, 14, 9), clock: onda(4950, 120, 5) },
+        gpu: { carico: onda(92, 5, 6), temp: onda(69, 3, 13), watt: onda(318, 25, 8), clock: onda(1890, 40, 7),
+          ventola: onda(58, 4, 15), vram: onda(9300, 200, 20), vram_tot: 12288 },
+        ram: { usata: onda(17800, 300, 25), totale: 32768 },
+        fps: { ora: onda(141, 9, 4), low1: 104, media: 138 },
+        primo_piano: { titolo: "Cyber Racer 2077" }
+      });
+      $("punto").classList.add("vivo");
+      document.body.classList.remove("scollegato");
+    };
+    for (var i = 0; i < STORIA; i++) finto();
+    setInterval(finto, 1000);
+    ultimoDato = Date.now() + 1e12;   // il controllo del flusso non lo dà mai per caduto
+    sorgente = { close: function () {} };
+    return;
+  }
+
   // ------------------------------------------------------------ avvio
   if (!token) avviso("Manca il token: apri il pannello dall'app o dal link del PC");
   caricaConfig();

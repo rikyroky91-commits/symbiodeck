@@ -10,9 +10,57 @@ an old Android tablet becomes its eyes and ears, and a Meta Quest 3 brings it in
 
 ![Windows](https://img.shields.io/badge/PC-Windows%2010%2F11-0078D6) ![Python](https://img.shields.io/badge/server-Python%20stdlib-3776AB) ![Maverick](https://img.shields.io/badge/Maverick-Gemini%20Live%2024%20kHz-35C8FF) ![Desktop App](https://img.shields.io/badge/app-Symbiodeck%20Desktop-FFB341) ![Jarvis](https://img.shields.io/badge/agent-Claude%20Code%20%2B%20MCP-D97757) ![Speech](https://img.shields.io/badge/speech-openWakeWord%20%C2%B7%20Whisper-6E56CF) ![Vision](https://img.shields.io/badge/perception-MediaPipe%20%C2%B7%20YAMNet-0097A7) ![Quest 3](https://img.shields.io/badge/mixed%20reality-Quest%203%20%C2%B7%20Moonlight-1C1E20) ![Android](https://img.shields.io/badge/tablet-Android%208%2B-3DDC84) ![iPhone](https://img.shields.io/badge/iPhone%20%26%20Watch-SwiftUI-000000) ![Local first](https://img.shields.io/badge/privacy-local%20first-3ddc97)
 
+## 🎬 Clips
+
+**Talk to it, it answers out loud and works on your PC.** Ask for something while it is busy and say *"meanwhile…"*:
+the second task runs alongside in another agent.
+
+![Jarvis demo: it hears the request, drives Spotify, answers, then runs a second task in parallel](docs/clip/jarvis-demo.gif)
+
+**Maverick drives the screen in real time** with Gemini Live: it names the button it wants and Jarvis finds it
+(UI Automation first, then vision), instead of clicking pixels by eye.
+
 ![SymbioDeck Maverick & Turbo Demo](docs/symbiodeck-maverick-demo.gif)
 
-![Jarvis on the tablet: the animated orb, the conversation and the actions it took on the PC](docs/jarvis-tablet.png)
+| Liquid glass, on every screen | The tablet deck | One choice for every model |
+|---|---|---|
+| ![Jarvis with the liquid glass look](docs/clip/jarvis-vetro.png) | ![The deck on the tablet](docs/clip/pannello-vetro.png) | ![Setup with the Gemini + Claude profile](docs/clip/configura-vetro.png) |
+
+> No PC at hand? Open `web/index.html?demo=1` (served by the panel, or any static server): Jarvis plays the demo
+> above with the real interface, connecting to nothing. `python docs/clip/gira_clip.py docs/clip` re-records these
+> clips with headless Edge.
+
+## ✨ New in December 2026
+
+- 🧩 **Model profiles**: one tap sets every model. **Gemini + Claude** (recommended) puts Gemini where speed matters
+  (Maverick on `gemini-4-live`, target finding and REST fallback on `gemini-3.8-flash`) and Claude where reliability
+  matters (voice on Haiku, tasks on Opus). *Claude only*, *Gemini* and *Local (offline)* are one tap away, and every
+  model can still be picked one by one
+- 🎯 **Find, don't guess**: the Live pilot names its target (*"the Send button"*, *"the second result"*) and Jarvis
+  resolves it from the UI Automation tree, then from a Gemini bounding box. Ideas from
+  [Freefall](https://github.com/walidboulanouar/freefall) (MIT)
+- ⚡ **Instant commands, no model at all**: *"scroll down"*, *"more"*, *"next tab"*, *"zoom in"*, *"press ctrl s"*,
+  *"type …"*, *"open Steam"* run in about **20 ms**, still behind the safety gate
+- 🗒️ **Notes per app**: *"note for WhatsApp: no full stop at the end"*; the pilot gets them only when that app is in front
+- 🫥 **Background mode** (clicks and keys sent to the window, your mouse stays yours) and **one-app sharing** (the
+  pilot sees only the app that was in front; everything else is black and off limits)
+- 🌊 **Streaming Gemini pilot**: each action starts as soon as the model writes it, and a stream guard never repeats a
+  click if the connection drops mid-answer
+- 🧵 **Queue and "meanwhile"**: a new task asked while Jarvis works waits its turn (up to 3); *"meanwhile…"* starts it
+  right away in a second Claude Code. *"Can you hear me?"* is answered at once, even while busy. Ideas from
+  [airglide](https://github.com/castor639/airglide) (MIT)
+- ✋ **Half sentences never run**: if you stop on *"open the folder and"*, Jarvis waits, and if you do not go on the
+  words land in the text box as a draft instead of becoming half a command. Lone fillers (*"uhm"*) are ignored
+- 🛑 **Clean stop**: after *"stop"*, late results from stopped tasks are never read out
+- 🔐 **Your "yes" is bound to what you saw**: after you confirm a risky click, Jarvis re-reads the button, dialog and
+  window under the pointer; if anything changed, it does not click. Dialog text counts too (*"cannot be undone"*
+  makes even an *OK* risky) and look-alike letters cannot fool it
+- ⏱️ **Speed you can measure**: every task logs observation, inference, safety check, action and settle time
+  (`python -m jarvis.orologi` for p50/p95). Bench with a 900 ms model: a click lands in ~0.95 s, an instant command in
+  ~20 ms ([results](docs/banco-velocita/))
+- 🫧 **Liquid glass interface**: translucent panels with light-catching edges, pill buttons, iOS-style switches and an
+  aurora backdrop that takes Jarvis's state colour. Real backdrop blur where the device can afford it (desktop,
+  iPhone, recent tablets), a blur-free glass on the old tablet so it stays smooth
 
 ## 🧠 How it works
 

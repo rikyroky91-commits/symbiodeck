@@ -10,9 +10,59 @@ Android diventa i suoi occhi e le sue orecchie, e il Meta Quest 3 lo porta nella
 
 ![Windows](https://img.shields.io/badge/PC-Windows%2010%2F11-0078D6) ![Python](https://img.shields.io/badge/server-Python%20stdlib-3776AB) ![Maverick](https://img.shields.io/badge/Maverick-Gemini%20Live%2024%20kHz-35C8FF) ![App Desktop](https://img.shields.io/badge/app-Symbiodeck%20Desktop-FFB341) ![Jarvis](https://img.shields.io/badge/agente-Claude%20Code%20%2B%20MCP-D97757) ![Voce](https://img.shields.io/badge/voce-openWakeWord%20%C2%B7%20Whisper-6E56CF) ![Percezione](https://img.shields.io/badge/percezione-MediaPipe%20%C2%B7%20YAMNet-0097A7) ![Quest 3](https://img.shields.io/badge/realt%C3%A0%20mista-Quest%203%20%C2%B7%20Moonlight-1C1E20) ![Android](https://img.shields.io/badge/tablet-Android%208%2B-3DDC84) ![iPhone](https://img.shields.io/badge/iPhone%20%26%20Watch-SwiftUI-000000) ![Local first](https://img.shields.io/badge/privacy-prima%20in%20locale-3ddc97)
 
+## 🎬 Clip
+
+**Gli parli, ti risponde a voce e lavora sul PC.** Se gli chiedi qualcosa mentre è occupato e dici *«nel
+frattempo…»*, il secondo compito parte accanto in un altro agente.
+
+![Demo di Jarvis: capisce la richiesta, guida Spotify, risponde, poi fa un secondo compito in parallelo](docs/clip/jarvis-demo.gif)
+
+**Maverick guida lo schermo in tempo reale** con Gemini Live: nomina il pulsante che vuole e Jarvis lo trova (prima
+UI Automation, poi la vista), invece di cliccare pixel a occhio.
+
 ![SymbioDeck Maverick & Turbo Demo](docs/symbiodeck-maverick-demo.gif)
 
-![Jarvis sul tablet: la sfera animata, la conversazione e le azioni fatte sul PC](docs/jarvis-tablet.png)
+| Vetro liquido, su ogni schermo | Il pannello sul tablet | Una scelta per tutti i modelli |
+|---|---|---|
+| ![Jarvis con l'effetto vetro](docs/clip/jarvis-vetro.png) | ![Il pannello sul tablet](docs/clip/pannello-vetro.png) | ![Configurazione con il profilo Gemini + Claude](docs/clip/configura-vetro.png) |
+
+> Niente PC a portata di mano? Apri `web/index.html?demo=1` (dal pannello o da un qualsiasi server statico): Jarvis
+> recita la demo qui sopra con l'interfaccia vera, senza collegarsi a niente. `python docs/clip/gira_clip.py
+> docs/clip` rigira queste clip con Edge senza finestra.
+
+## ✨ Novità di dicembre 2026
+
+- 🧩 **Profili dei modelli**: un tocco imposta tutti i modelli. **Gemini + Claude** (consigliato) mette Gemini dove
+  conta la velocità (Maverick con `gemini-4-live`, ricerca dei bersagli e riserva REST con `gemini-3.8-flash`) e Claude
+  dove conta l'affidabilità (voce con Haiku, compiti con Opus). *Solo Claude*, *Gemini* e *Locale (offline)* sono a un
+  tocco, e ogni modello si sceglie ancora uno per uno
+- 🎯 **Trova, non indovina**: il pilota Live nomina il bersaglio (*«il pulsante Invia»*, *«il secondo risultato»*) e
+  Jarvis lo trova nell'albero di UI Automation, poi con un riquadro di Gemini. Idee da
+  [Freefall](https://github.com/walidboulanouar/freefall) (MIT)
+- ⚡ **Comandi istantanei, senza nessun modello**: *«scorri giù»*, *«ancora»*, *«scheda successiva»*, *«ingrandisci»*,
+  *«premi ctrl s»*, *«digita …»*, *«apri Steam»* in circa **20 ms**, sempre dietro la guardia
+- 🗒️ **Note per app**: *«nota per WhatsApp: niente punto finale»*; il pilota le riceve solo quando quell'app è davanti
+- 🫥 **Modalità in sottofondo** (clic e tasti mandati alla finestra, il mouse resta tuo) e **una sola app condivisa**
+  (il pilota vede solo l'app che era davanti; il resto è nero e intoccabile)
+- 🌊 **Pilota Gemini in streaming**: ogni azione parte appena il modello la scrive, e una guardia non ripete mai un clic
+  se la connessione cade a metà risposta
+- 🧵 **Coda e «nel frattempo»**: un compito nuovo chiesto mentre Jarvis lavora aspetta il suo turno (fino a 3); con
+  *«nel frattempo…»* parte subito in un secondo Claude Code. *«Mi senti?»* ha risposta subito, anche se è occupato.
+  Idee da [airglide](https://github.com/castor639/airglide) (MIT)
+- ✋ **Le mezze frasi non partono mai**: se ti fermi su *«apri la cartella e»*, Jarvis aspetta, e se non continui le
+  parole finiscono nel campo di testo come bozza invece di diventare mezzo comando. Gli intercalari da soli
+  (*«ehm»*) si ignorano
+- 🛑 **Stop pulito**: dopo *«stop»* gli esiti in ritardo dei compiti fermati non vengono mai letti
+- 🔐 **Il tuo «sì» vale per quello che hai visto**: dopo la conferma di un clic rischioso Jarvis rilegge pulsante,
+  dialogo e finestra sotto il puntatore; se qualcosa è cambiato non clicca. Conta anche il testo del dialogo (*«non
+  potrà essere annullata»* rende rischioso anche un *OK*) e le lettere sosia non lo ingannano
+- ⏱️ **Velocità misurabile**: ogni compito registra osservazione, inferenza, guardia, azione e assestamento
+  (`python -m jarvis.orologi` per p50/p95). Banco con un modello da 900 ms: un clic arriva in circa 0,95 s, un comando
+  istantaneo in circa 20 ms ([risultati](docs/banco-velocita/))
+- 🫧 **Interfaccia a vetro liquido**: pannelli traslucidi con i bordi che prendono la luce, pulsanti a pillola,
+  interruttori come su iOS e un fondale aurora che prende il colore dello stato di Jarvis. Sfocatura vera dove il
+  dispositivo la regge (desktop, iPhone, tablet recenti), un vetro senza sfocatura sul vecchio tablet perché resti
+  fluido
 
 ## 🧠 Come funziona
 

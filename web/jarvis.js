@@ -1152,6 +1152,45 @@
     });
   })();
 
+  // dimostrazione senza PC (?demo=1, dal 2026-12-16; idea dal --demo di airglide, MIT): Jarvis si apre e recita un
+  // copione con gli eventi veri (ascolto, azioni, risposta), per vedere la grafica e girare le clip del README.
+  // Non si collega a niente e non manda niente.
+  var demo = /[?&]demo=(1|jarvis)\b/.test(location.search);   // ?demo=pannello: solo il pannello
+  if (demo) {
+    var COPIONE = [
+      [400, { stato: "ascolto" }],
+      [1600, { utente: "Jarvis, apri Spotify e metti la mia playlist del mattino" }],
+      [300, { stato: "lavoro", azione: "Passo al pilota: apri Spotify" }],
+      [900, { azione: "⚡ Apro Spotify" }],
+      [900, { azione: "Clic su «Playlist del mattino»" }],
+      [800, { stato: "parlo", jarvis: "Fatto: Spotify è aperto e la playlist del mattino sta suonando." }],
+      [2600, { stato: "ascolto" }],
+      [1500, { utente: "Nel frattempo controlla quanto spazio resta sul disco C" }],
+      [300, { stato: "lavoro", azione: "In parallelo (2°): controlla lo spazio sul disco C" }],
+      [1800, { stato: "parlo", jarvis: "Sul disco C restano 182 GB liberi su 1 TB." }],
+      [2400, { stato: "conferma" }],
+      [1800, { stato: "riposo" }]
+    ];
+    var passo = 0;
+    var recita = function () {
+      var p = COPIONE[passo % COPIONE.length];
+      if (passo % COPIONE.length === 0 && passo) { $("j-chat").innerHTML = ""; corrente = null; }
+      passo++;
+      setTimeout(function () {
+        if (p[1].stato === "conferma") { impostaStato("conferma"); }
+        else evento(p[1]);
+        livello = p[1].stato === "ascolto" ? 0.5 : 0;
+        recita();
+      }, p[0]);
+    };
+    aperto = true;
+    radice.classList.add("aperto");
+    requestAnimationFrame(disegna);
+    chip("j-chip-pc", "DEMO", true);
+    recita();
+    return;
+  }
+
   // la linguetta segue lo stato anche a pannello chiuso (si collega subito)
   collega();
   setInterval(function () { if (!collegato) collega(); }, 15000);

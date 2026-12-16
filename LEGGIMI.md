@@ -2141,8 +2141,30 @@ completa nella memoria (`progetti/symbiodeck-idee-airglide.md`).
 4. **Conferma legata al bersaglio** (`schermo_mcp.py`, da `TargetFingerprint`): il «sì» vale per il pulsante che
    avevi davanti. Dopo il sì si rilegge cosa c'è sotto il punto (pulsante, dialogo, finestra): se è cambiato, il
    clic non parte e il pilota deve riguardare lo schermo.
-**Provato**: `tests/test_idee_airglide.py` (13 test), suite completa 64 ok. **Non provato dal vivo**: voce vera
+**Provato**: `tests/test_idee_airglide.py` (11 test), suite completa 64 ok. **Non provato dal vivo**: voce vera
 (tempi della bozza), due Claude Code insieme sullo stesso PC, conferma su un dialogo vero che cambia.
+
+## Vetro liquido, modalità dimostrativa e README con le clip (2026-12-16)
+Richiesta dell'utente: «migliora la descrizione della repo con le funzioni aggiornate e clip come nella repo che ti
+ho mandato [airglide]. migliora la grafica di jarvis e dai un carattere meno spoglio a tutta la grafica. magari
+introducendo anche un effetto vetro stile ios 27».
+- **Vetro** (`web/vetro.css`, `web/vetro.js`), collegato in `index.html`, `impostazioni.html`, `configura.html` e
+  `app.html` dopo gli stili di sempre, quindi si toglie levando due righe. Fondale aurora che prende il colore dello
+  stato di Jarvis, pannelli traslucidi con il bordo che prende la luce, pulsanti e navigazione a pillola, interruttori
+  come su iOS, lente che respira dietro la sfera, bolle di vetro, conferma in vetro rosso. La sfocatura vera
+  (`backdrop-filter`) solo con `html.vetro-vero`: desktop, iPhone e Android recenti con più di 4 core; sul tablet
+  SHIELD (Android vecchio, 4 core) vetro senza sfocatura e niente fondale animato, perché resti fluido. Anche con
+  «riduci trasparenza» o «riduci movimento» del sistema. Si forza con `localStorage.vetro = "si"` o `"no"`. `xr.html`
+  (Quest) resta com'era: è una scena 3D sopra la stanza.
+- **Modalità dimostrativa** (idea dal `--demo` di airglide): `index.html?demo=1` apre Jarvis che recita un copione con
+  gli eventi veri (ascolto, pilota, risposta, «nel frattempo» in parallelo); `?demo=pannello` mostra il pannello con
+  dati finti di un gioco. Non si collega al PC e non manda niente.
+- **README** (inglese e italiano): sezione «Clip» con la GIF della demo, la GIF di Maverick di prima e tre screenshot
+  del vetro (`docs/clip/`), e «Novità di dicembre 2026» con tutto il lavoro da Freefall e airglide.
+  `docs/clip/gira_clip.py` rigira le clip con Edge senza finestra (tempo virtuale, un fotogramma alla volta, GIF con
+  Pillow, senza ffmpeg).
+**Provato**: le pagine nel browser integrato e in Edge senza finestra, a 960x600 e 1280x860; la demo di Jarvis e del
+pannello. **Non provato**: sul tablet SHIELD vero (fluidità), su iPhone e nel visore; `app.html` dentro l'app desktop.
 
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,

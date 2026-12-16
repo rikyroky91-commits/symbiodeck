@@ -1,0 +1,228 @@
+/* Vetro liquido (dal 2026-12-16): un solo strato sopra gli stili di sempre (stile.css, jarvis.css e quelli delle
+   pagine), così si toglie levando un <link>. Stile iOS 27: superfici traslucide con un riflesso di luce sul bordo alto,
+   ombre morbide, pulsanti a pillola e un fondale «aurora» che cambia colore con lo stato di Jarvis.
+   html.vetro: sempre (vetro.js). html.vetro-vero: anche la sfocatura di ciò che sta dietro, solo dove regge. */
+:root {
+  --v-tinta: rgba(20, 28, 42, .46);
+  --v-tinta-forte: rgba(14, 20, 32, .70);
+  --v-riflesso: linear-gradient(160deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .03) 38%, rgba(255, 255, 255, 0) 60%,
+    rgba(255, 255, 255, .04));
+  --v-bordo: rgba(255, 255, 255, .13);
+  --v-luce: rgba(255, 255, 255, .30);
+  --v-ombra: 0 18px 48px rgba(0, 0, 0, .42), 0 2px 8px rgba(0, 0, 0, .22);
+  --v-sfoca: blur(26px) saturate(190%);
+  --v-raggio: 22px;
+  --v-carattere: "Segoe UI Variable Display", "SF Pro Display", "Segoe UI", Roboto, system-ui, sans-serif;
+  --v-testo: "Segoe UI Variable Text", "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  --v-aurora-1: rgba(53, 200, 255, .20);
+  --v-aurora-2: rgba(138, 92, 255, .16);
+  --v-aurora-3: rgba(255, 140, 66, .12);
+  --v-aurora-4: rgba(61, 220, 151, .10);
+}
+
+/* ------------------------------------------------------------ fondale aurora */
+html.vetro body { font-family: var(--v-testo); }
+html.vetro body::before {
+  content: ""; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(38% 42% at 18% 22%, var(--v-aurora-1), transparent 70%),
+    radial-gradient(34% 40% at 82% 18%, var(--v-aurora-2), transparent 70%),
+    radial-gradient(40% 44% at 70% 88%, var(--v-aurora-3), transparent 70%),
+    radial-gradient(30% 36% at 20% 86%, var(--v-aurora-4), transparent 70%);
+}
+html.vetro-vero body::before { animation: v-deriva 38s ease-in-out infinite alternate; will-change: transform; }
+@keyframes v-deriva {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(3%, -2%, 0) rotate(6deg) scale(1.06); }
+  100% { transform: translate3d(-3%, 2%, 0) rotate(-5deg) scale(1.02); }
+}
+/* grana sottile: il vetro ha bisogno di qualcosa da «piegare» */
+html.vetro body::after {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .05;
+  background-image: radial-gradient(rgba(255, 255, 255, .9) .6px, transparent .7px); background-size: 3px 3px;
+}
+
+/* ------------------------------------------------------------ superfici di vetro */
+html.vetro .scheda, html.vetro .media, html.vetro #modifica, html.vetro section, html.vetro .voce,
+html.vetro .carta, html.vetro .riga, html.vetro .modello, html.vetro .lavoro, html.vetro .j-lato,
+html.vetro .j-msg.jarvis, html.vetro .j-msg.scheda, html.vetro .avviso, html.vetro #avviso {
+  background: var(--v-riflesso), var(--v-tinta);
+  border: 1px solid var(--v-bordo);
+  box-shadow: inset 0 1px 0 var(--v-luce), inset 0 -1px 0 rgba(255, 255, 255, .04), var(--v-ombra);
+}
+html.vetro .scheda, html.vetro section, html.vetro .j-lato { border-radius: var(--v-raggio); }
+html.vetro .voce, html.vetro .carta, html.vetro .riga, html.vetro .modello { border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 6px 18px rgba(0, 0, 0, .25); }
+html.vetro-vero .scheda, html.vetro-vero .media, html.vetro-vero section, html.vetro-vero .j-lato,
+html.vetro-vero .avviso, html.vetro-vero #avviso, html.vetro-vero .j-msg.jarvis, html.vetro-vero header {
+  -webkit-backdrop-filter: var(--v-sfoca); backdrop-filter: var(--v-sfoca);
+}
+/* la linea colorata in cima alle schede del pannello diventa un riflesso del loro colore */
+html.vetro .scheda::before { height: 1px; left: 18px; right: 18px; opacity: 1;
+  background: linear-gradient(90deg, transparent, var(--accento), transparent); box-shadow: 0 0 14px var(--accento); }
+html.vetro .scheda { background: radial-gradient(120% 60% at 50% -10%, color-mix(in srgb, var(--accento) 14%, transparent),
+  transparent 60%), var(--v-riflesso), var(--v-tinta); }
+
+/* testate: barre di vetro */
+html.vetro header { background: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .015)), rgba(10, 14, 22, .55);
+  border-bottom: 1px solid rgba(255, 255, 255, .09); box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .3); }
+html.vetro header h1, html.vetro .logo, html.vetro #ora {
+  font-family: var(--v-carattere); letter-spacing: -.2px; }
+html.vetro header h1, html.vetro .logo {
+  background: linear-gradient(100deg, #fff 10%, #9be8ff 45%, #c6b2ff 80%); -webkit-background-clip: text;
+  background-clip: text; color: transparent; }
+html.vetro .logo { letter-spacing: 4px; }
+html.vetro .logo small { -webkit-text-fill-color: rgba(200, 214, 232, .7); }
+html.vetro #ora { font-weight: 200; font-size: 32px; }
+
+/* ------------------------------------------------------------ pulsanti liquidi */
+html.vetro button:not(.j-interruttore):not(.j-c-btn):not(.via):not(.j-scheda-x) {
+  transition: transform .14s cubic-bezier(.3, 1.5, .5, 1), background .2s, box-shadow .2s, border-color .2s; }
+html.vetro button:not(.j-interruttore):not(.j-c-btn):not(.via):not(.j-scheda-x):active { transform: scale(.95); }
+html.vetro main button:not(.primario):not(.scelto):not(.j-interruttore):not(.via):not(.j-scheda-x),
+html.vetro .media button, html.vetro .j-btn:not(.forte):not(.si) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .035));
+  border: 1px solid rgba(255, 255, 255, .15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 4px 14px rgba(0, 0, 0, .22); }
+html.vetro .media button { border-color: transparent; box-shadow: none; background: transparent; }
+html.vetro .media button:active { background: rgba(255, 255, 255, .14); }
+html.vetro main button:hover:not(:disabled):not(.primario) { border-color: rgba(155, 232, 255, .45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .34), 0 0 0 3px rgba(53, 200, 255, .10), 0 6px 18px rgba(0, 0, 0, .25); }
+html.vetro button.primario, html.vetro .j-btn.forte {
+  background: linear-gradient(180deg, #7fe3ff, #2fb6f0 55%, #1d8fd8); color: #001521; border: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 -2px 6px rgba(0, 40, 80, .35),
+    0 6px 20px rgba(53, 200, 255, .38); }
+html.vetro .modi button.scelto { background: linear-gradient(160deg, rgba(53, 200, 255, .30), rgba(53, 200, 255, .08)), var(--v-tinta);
+  border-color: rgba(127, 227, 255, .8); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 0 24px rgba(53, 200, 255, .22); }
+html.vetro select, html.vetro input[type=text], html.vetro input[type=search], html.vetro input[type=password] {
+  background: rgba(0, 0, 0, .28); border: 1px solid rgba(255, 255, 255, .12); border-radius: 14px;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .35); }
+html.vetro input:focus, html.vetro select:focus { outline: none; border-color: rgba(127, 227, 255, .7);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .35), 0 0 0 4px rgba(53, 200, 255, .16); }
+html.vetro section > h2 { font-family: var(--v-carattere); font-weight: 600; letter-spacing: -.1px; }
+html.vetro section > h2 .num { background: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .04));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3); color: #dfe8f5; }
+html.vetro section.pronta > h2 .num { background: linear-gradient(180deg, #7dffc4, #2fcf87); color: #00140a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 0 14px rgba(61, 220, 151, .45); }
+
+/* app desktop: schede di navigazione a pillola */
+html.vetro nav { background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .08); border-radius: 999px;
+  padding: 3px; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .35); }
+html.vetro nav button { border-radius: 999px !important; }
+html.vetro nav button.attiva { background: linear-gradient(180deg, rgba(255, 255, 255, .20), rgba(255, 255, 255, .06)) !important;
+  border-color: rgba(255, 255, 255, .18) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 4px 14px rgba(0, 0, 0, .3); }
+html.vetro .modo { border-radius: 999px; }
+
+/* ------------------------------------------------------------ Jarvis */
+html.vetro #jarvis {
+  --j-alone: rgba(57, 213, 255, .22);
+  background:
+    radial-gradient(560px 560px at 24% 50%, var(--j-alone), transparent 70%),
+    radial-gradient(48% 60% at 90% 0%, rgba(138, 92, 255, .16), transparent 70%),
+    radial-gradient(40% 50% at 70% 110%, rgba(53, 200, 255, .10), transparent 70%),
+    repeating-linear-gradient(0deg, rgba(57, 213, 255, .022) 0 1px, transparent 1px 32px),
+    repeating-linear-gradient(90deg, rgba(57, 213, 255, .022) 0 1px, transparent 1px 32px),
+    linear-gradient(160deg, #050a14, #03060c 60%, #060512);
+  transition: transform .42s cubic-bezier(.2, .8, .2, 1), background .6s;
+}
+/* l'alone prende il colore dello stato (color-mix: dove non c'è resta il ciano) */
+html.vetro #jarvis { --j-alone: color-mix(in srgb, var(--j-colore) 24%, transparent); }
+html.vetro #jarvis::after { opacity: .5; }
+html.vetro .j-logo { font-family: var(--v-carattere); font-weight: 700; letter-spacing: 9px;
+  background: linear-gradient(100deg, #ffffff, var(--j-ciano-2) 40%, var(--j-colore)); -webkit-background-clip: text;
+  background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 0 10px rgba(57, 213, 255, .45)); }
+html.vetro .j-logo small { -webkit-text-fill-color: rgba(143, 240, 255, .6); font-family: var(--v-testo); font-weight: 600; }
+html.vetro .j-chip { border-radius: 999px; padding: 4px 10px; background: rgba(255, 255, 255, .05);
+  border-color: rgba(255, 255, 255, .12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); }
+html.vetro .j-btn { border-radius: 999px; padding: 9px 16px; color: #eefaff; }
+html.vetro .j-btn.rosso { background: linear-gradient(180deg, rgba(255, 84, 104, .30), rgba(255, 84, 104, .10)) !important;
+  border-color: rgba(255, 120, 136, .55) !important; }
+html.vetro .j-maverick.si, html.vetro .j-turbo.si {
+  background: linear-gradient(180deg, #ffd27a, #ffb341 55%, #f08d1c); color: #1a0e00;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 0 18px rgba(255, 179, 65, .55); }
+html.vetro .j-chiudi { border-radius: 50%; width: 40px; height: 40px; }
+
+/* la sfera: una lente di vetro dietro il disegno, con l'alone che respira nel colore dello stato */
+html.vetro .j-hud::before {
+  content: ""; position: absolute; left: 50%; top: 20px; width: 340px; height: 340px; margin-left: -170px;
+  border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 35% 28%, rgba(255, 255, 255, .16), rgba(255, 255, 255, .02) 38%, transparent 60%),
+    radial-gradient(circle, color-mix(in srgb, var(--j-colore) 14%, transparent), transparent 68%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 0 40px rgba(255, 255, 255, .04),
+    0 0 80px color-mix(in srgb, var(--j-colore) 22%, transparent);
+  border: 1px solid rgba(255, 255, 255, .07);
+  animation: v-respiro 5s ease-in-out infinite;
+}
+html.vetro #j-tela { position: relative; }
+@keyframes v-respiro { 50% { transform: scale(1.035); opacity: .85; } }
+html.vetro .j-stato { font-family: var(--v-carattere); font-weight: 600; letter-spacing: 7px; }
+html.vetro .j-azione { font-family: var(--v-testo); color: rgba(223, 246, 255, .72); }
+html.vetro .j-comandi .j-btn { min-width: 98px; }
+
+/* pannello delle schede: vetro, senza gli angoli da HUD che stonano sui bordi tondi */
+html.vetro .j-lato { background: var(--v-riflesso), rgba(8, 16, 28, .52); }
+html.vetro .j-lato::before, html.vetro .j-lato::after { display: none; }
+html.vetro .j-schede { margin: 8px 8px 0; padding: 3px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 999px;
+  background: rgba(0, 0, 0, .22); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .4); }
+html.vetro .j-schede button { border-radius: 999px; padding: 8px; font-family: var(--v-carattere); letter-spacing: 2px; }
+html.vetro .j-schede button.attiva { color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 4px 14px rgba(0, 0, 0, .35);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, .05)); }
+
+/* conversazione: bolle di vetro */
+html.vetro .j-msg { border-radius: 18px; padding: 9px 13px; font-size: 14.5px; }
+html.vetro .j-msg.utente { border-bottom-right-radius: 6px; border: 1px solid rgba(127, 227, 255, .35);
+  background: linear-gradient(160deg, rgba(57, 213, 255, .34), rgba(40, 120, 255, .18));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 6px 18px rgba(20, 120, 200, .22); }
+html.vetro .j-msg.jarvis { border-bottom-left-radius: 6px; }
+html.vetro .j-msg.jarvis::before { font-family: var(--v-carattere); letter-spacing: 3px;
+  background: linear-gradient(90deg, var(--j-ciano-2), #c6b2ff); -webkit-background-clip: text; background-clip: text;
+  color: transparent; }
+html.vetro .j-msg.azione { font-family: var(--v-testo); font-size: 12px; padding: 3px 10px; border-radius: 999px;
+  background: rgba(255, 179, 65, .09); border: 1px solid rgba(255, 179, 65, .22); }
+html.vetro .j-msg.azione::before { content: "▸ "; opacity: .7; }
+html.vetro .j-scrivi { border-top: 0; padding: 10px 12px 12px; }
+html.vetro .j-scrivi input { border-radius: 999px; padding: 11px 18px; background: rgba(0, 0, 0, .3);
+  border: 1px solid rgba(255, 255, 255, .12); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .4); }
+html.vetro .j-scrivi input:focus { outline: none; border-color: rgba(127, 227, 255, .6);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .4), 0 0 0 4px rgba(57, 213, 255, .14); }
+
+/* impostazioni di Jarvis: controlli segmentati e interruttori come su iOS */
+html.vetro .j-gruppo { font-family: var(--v-carattere); letter-spacing: 3px; margin-top: 18px;
+  background: linear-gradient(90deg, var(--j-ciano-2), #c6b2ff); -webkit-background-clip: text; background-clip: text;
+  color: transparent; }
+html.vetro .j-riga { border-bottom-color: rgba(255, 255, 255, .06); }
+html.vetro .j-scelte { border: 1px solid rgba(255, 255, 255, .1); border-radius: 999px; padding: 2px;
+  background: rgba(0, 0, 0, .26); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .4); }
+html.vetro .j-scelte button { border-radius: 999px; border-left: 0 !important; padding: 6px 12px; }
+html.vetro .j-scelte button.si { color: #001521; background: linear-gradient(180deg, #9cebff, #39c6f5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 2px 10px rgba(57, 213, 255, .35); }
+html.vetro .j-interruttore { width: 52px; height: 30px; border-radius: 15px; background: rgba(120, 130, 150, .28);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .4); }
+html.vetro .j-interruttore::after { left: 2px; top: 2px; width: 26px; height: 26px; background: #f4f7fb;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .4), inset 0 -1px 2px rgba(0, 0, 0, .1); transition: transform .28s cubic-bezier(.3, 1.4, .5, 1); }
+html.vetro .j-interruttore.si { background: linear-gradient(180deg, #4ff0a8, #22c47f); }
+html.vetro .j-interruttore.si::after { transform: translateX(22px); background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+html.vetro .j-riga select, html.vetro .j-riga input[type=password], html.vetro .j-riga input[type=text], html.vetro .j-testo {
+  background: rgba(0, 0, 0, .28); border-color: rgba(255, 255, 255, .12); border-radius: 12px; }
+
+/* conferme: un foglio di vetro rosso invece del muro pieno */
+html.vetro .j-conferma { background: radial-gradient(900px 520px at 50% 40%, rgba(255, 84, 104, .22), transparent 70%),
+  rgba(18, 2, 8, .82); }
+html.vetro-vero .j-conferma { -webkit-backdrop-filter: blur(30px) saturate(160%); backdrop-filter: blur(30px) saturate(160%); }
+html.vetro .j-c-btn { border-width: 1px; border-radius: 28px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 14px 40px rgba(0, 0, 0, .35) !important; }
+html.vetro .j-c-btn b { font-family: var(--v-carattere); }
+html.vetro .j-avviso { border-radius: 999px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 10px 34px rgba(255, 179, 65, .5); }
+
+/* linguetta sul bordo: una goccia di vetro */
+html.vetro #jarvis-linguetta { width: 7px; border-radius: 0 8px 8px 0; }
+
+/* ------------------------------------------------------------ chi vuole meno movimento */
+@media (prefers-reduced-motion: reduce) {
+  html.vetro body::before, html.vetro .j-hud::before { animation: none; }
+}
+
+/* il fondale aurora sta sotto il body: il body diventa trasparente, il colore di fondo passa a html */
+html.vetro { background: #06080d; }
+html.vetro body { background: transparent; }
