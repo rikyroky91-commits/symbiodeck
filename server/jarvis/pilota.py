@@ -559,6 +559,8 @@ class Pilota:
         self._su_azione(desc)
 
     def _on_fine_live(self, risultato, errore):
+        for riga in getattr(self.live, "registro", None) or []:
+            self.log("pilota azione:", riga)
         if self.live.ultime_metriche:
             self.log(self.live.ultime_metriche)
         self._su_fine(risultato, errore)

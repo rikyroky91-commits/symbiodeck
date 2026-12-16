@@ -424,6 +424,19 @@ def _dichiarazioni_live():
     return [{"functionDeclarations": decls}]
 
 
+def riga_registro(nome: str, args: dict, risp: dict, secondi: float) -> str:
+    """Una riga leggibile per il log: strumento, argomenti accorciati, esito. Niente immagini né testi lunghi."""
+    def corto(v):
+        t = json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else repr(v)
+        return t if len(t) <= 80 else t[:77] + "..."
+    a = ", ".join(f"{k}={corto(v)}" for k, v in (args or {}).items() if k != "guarda")
+    if "errore" in risp:
+        esito = "ERRORE " + str(risp["errore"])[:120]
+    else:
+        esito = str(risp.get("risultato", ""))[:120]
+    return f"{secondi:5.1f}s {nome}({a}) -> {esito}".replace("\n", " ")
+
+
 class PilotaLive:
     """Pilota streaming continuo via Gemini Live API (`BidiGenerateContent`)."""
 
@@ -441,6 +454,7 @@ class PilotaLive:
 
         self.occupato = False
         self.progressi = []
+        self.registro = []      # una riga per ogni strumento usato nell'ultima sessione (va nel log di Jarvis)
         self._overlay_env = {}
         self._ws = None
         self._ws_scaduta = False
@@ -592,6 +606,7 @@ class PilotaLive:
             self._turni = 0
             self._errori_consecutivi = 0
             self._testo_turno = []
+            self.registro = []
         threading.Thread(target=self._sessione, args=(testo,), daemon=True).start()
 
     def _apri_ws(self):
@@ -699,6 +714,7 @@ class PilotaLive:
                     self._errori_consecutivi += 1
                     risp = {"errore": str(e)}
 
+        self.registro.append(riga_registro(nome, args, risp, time.monotonic() - self._t0 if self._t0 else 0.0))
         if self._errori_consecutivi >= 3:
             self._chiudi_con_esito("[PASSA_ESECUTORE] Il pilota Live ha incontrato 3 errori consecutivi.", None,
                                    escalation=True)

@@ -995,6 +995,18 @@ def test_sovrimpressione_presenza_mostra_la_sfera_senza_lavoro():
     st.applica({"tipo": "presenza", "attivita": "inventata"})
     assert not st.visibile
 
+
+def test_live_registro_azioni_leggibile():
+    """Ogni strumento usato dal pilota Live finisce nel log di Jarvis in una riga corta, senza immagini."""
+    from jarvis.pilota_live import riga_registro
+    r = riga_registro("scrivi", {"testo": "Prova di Jarvis", "guarda": False}, {"risultato": "Scritto."}, 2.34)
+    assert r == "  2.3s scrivi(testo='Prova di Jarvis') -> Scritto.", r
+    r = riga_registro("clic", {"x": 500, "y": 520}, {"errore": "fuori dallo schermo"}, 0.5)
+    assert "ERRORE fuori dallo schermo" in r and "x=500" in r
+    lungo = riga_registro("passi", {"azioni": [{"tipo": "scrivi", "testo": "x" * 300}]}, {"risultato": "ok"}, 1)
+    assert len(lungo) < 200
+
+
 if __name__ == "__main__":
     for nome, f in list(globals().items()):
         if nome.startswith("test_") and callable(f):
