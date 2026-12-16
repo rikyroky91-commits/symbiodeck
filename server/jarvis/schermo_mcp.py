@@ -388,7 +388,51 @@ def scrivi(testo: str, guarda: bool = True):
     """Scrive il testo nella finestra attiva (qualsiasi carattere, anche accentato). Per Invio usa tasti("enter")."""
     _notifica_overlay({"tipo": "stato", "testo": f"Scrivo: {testo[:30]}", "attivita": "scrive"})
     esito = _scrivi_interno(testo)
+    controllo = _controlla_scritto(testo)
+    if controllo:
+        esito = f"{esito}. {controllo}"
     return _risposta_con_guarda(esito, guarda)
+
+
+def _testo_campo_attivo():
+    """Il testo del campo con il focus (UI Automation), o None se non si legge. Al massimo ~2000 caratteri."""
+    try:
+        auto = _uia()
+        with auto.UIAutomationInitializerInThread():
+            el = auto.GetFocusedControl()
+            if el is None:
+                return None
+            for nome in ("GetTextPattern", "GetValuePattern"):
+                try:
+                    pat = getattr(el, nome)()
+                except Exception:
+                    pat = None
+                if not pat:
+                    continue
+                if nome == "GetTextPattern":
+                    return pat.DocumentRange.GetText(2000)
+                return pat.Value
+    except Exception:
+        return None
+    return None
+
+
+def _controlla_scritto(testo: str, leggi=None) -> str:
+    """Dopo `scrivi`: se il campo attivo si legge e non contiene il testo, lo dice (un'app appena aperta può perdere
+    tasti: provato nel Blocco note il 2026-12-16, «Prova i Jarvis» invece di «Prova di Jarvis»). Vuoto = tutto ok
+    o non verificabile (campi password, giochi, app senza UI Automation)."""
+    atteso = testo.replace("\r", "").strip()
+    if not atteso or "\n" in atteso or len(atteso) > 1500:
+        return ""
+    time.sleep(0.05)
+    letto = (leggi or _testo_campo_attivo)()
+    if not letto:
+        return ""
+    if atteso in letto.replace("\r", ""):
+        return ""
+    finale = letto.replace("\r", " ")[-max(40, len(atteso) + 20):]
+    return (f"ATTENZIONE: nel campo attivo il testo non risulta scritto giusto. Si legge: «{finale}». "
+            "Correggi (seleziona e riscrivi) prima di dire che è fatto.")
 
 
 VK = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B, "tab": 0x09, "esc": 0x1B, "enter": 0x0D, "invio": 0x0D,

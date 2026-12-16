@@ -1006,6 +1006,15 @@ def test_live_registro_azioni_leggibile():
     lungo = riga_registro("passi", {"azioni": [{"tipo": "scrivi", "testo": "x" * 300}]}, {"risultato": "ok"}, 1)
     assert len(lungo) < 200
 
+def test_scrivi_segnala_i_caratteri_persi():
+    """Se il campo attivo si legge e il testo non c'è (tasti persi), scrivi lo dice al modello."""
+    from jarvis import schermo_mcp as sm
+    assert sm._controlla_scritto("Prova di Jarvis", leggi=lambda: "Prova di Jarvis, tutto ok.") == ""
+    msg = sm._controlla_scritto("Prova di Jarvis", leggi=lambda: "Prova i Jarvis")
+    assert msg.startswith("ATTENZIONE") and "Prova i Jarvis" in msg
+    assert sm._controlla_scritto("Prova", leggi=lambda: None) == "", "campo non leggibile: nessun allarme"
+    assert sm._controlla_scritto("riga1\nriga2", leggi=lambda: "x") == "", "testi su più righe non si controllano"
+
 
 if __name__ == "__main__":
     for nome, f in list(globals().items()):
