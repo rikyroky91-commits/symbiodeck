@@ -194,7 +194,9 @@ def capisci(testo, ultimo_scorrimento=None, adesso=None, browser=False, app_esis
 
     m = _APRI.match(t)
     if m:
-        nome = m.group("nome").strip()
+        # «apri la calcolatrice», «apri il blocco note»: l'articolo non fa parte del nome dell'app (provato il
+        # 2026-12-16: senza toglierlo la frase passava al pilota, con 10 s in più)
+        nome = re.sub(r"^(?:il |lo |la |i |gli |le |l'|un |una |uno )", "", m.group("nome").strip())
         if (len(nome) <= 40 and not re.search(r"\b(?:e|poi|per|dove|che|con|su|in|sul|nel|nella)\b", nome)
                 and app_esiste(nome)):
             return [("apri_app", {"nome": nome})]

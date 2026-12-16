@@ -199,6 +199,8 @@ def test_istantanei_grammatica():
     assert c("Digita Ciao Marco, a dopo!") == [("scrivi", {"testo": "Ciao Marco, a dopo!"})]
     assert c("scrivi una mail a Marco") is None
     assert c("apri Spotify", app_esiste=lambda n: n == "spotify") == [("apri_app", {"nome": "spotify"})]
+    assert c("Apri la calcolatrice", app_esiste=lambda n: n == "calcolatrice") == \
+        [("apri_app", {"nome": "calcolatrice"})]                         # l'articolo non è nel nome dell'app
     assert c("apri Spotify e metti una canzone", app_esiste=lambda n: True) is None
     assert c("apri la cartella dei documenti", app_esiste=lambda n: False) is None
     assert c("che tempo fa domani?") is None

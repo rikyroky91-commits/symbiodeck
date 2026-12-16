@@ -2325,6 +2325,7 @@ class Jarvis:
         """Ogni conversazione di Jarvis compare nell'app Claude sotto il progetto pc-panel, appena c'è stata la
         prima risposta e Jarvis è fermo: da lì la si segue e la si riprende. Mai con un gioco a schermo intero
         davanti (l'app potrebbe venire in primo piano): si aspetta che non ci sia più."""
+        falliti = 0
         while True:
             time.sleep(5)
             c = self.claude
@@ -2332,7 +2333,7 @@ class Jarvis:
             if minuti and hasattr(c, "rinfresca_voce") and self.stato in ("riposo", "spento") \
                     and self.online_permesso() and not self.uscita.parla:
                 c.rinfresca_voce(minuti * 60, self._riassumi_per_voce)
-            if not self.imp.get("consegna_app") or not c.sessione or c.nell_app():
+            if not self.imp.get("consegna_app") or not c.sessione or c.nell_app() or falliti >= 2:
                 continue
             if c.occupato or c.lavora_in_sottofondo() or self.uscita.parla or not self.da_dire.empty():
                 continue
@@ -2345,7 +2346,13 @@ class Jarvis:
                     self.evento(nell_app=sessione)
                     self._preavvia()   # l'esecutore riprende subito la sessione (--resume), senza messaggi
             except Exception as e:
-                log("conversazione non mostrata nell'app:", repr(e))
+                # Per provarci la voce è stata chiusa: si riavvia subito, se no la prossima domanda parte a freddo.
+                # Dopo 2 tentativi andati male non si riprova fino al riavvio di Jarvis: prima la voce veniva chiusa
+                # ogni minuto per sempre (visto il 2026-12-16 sul portatile, Claude Code dell'app Claude).
+                falliti += 1
+                log("conversazione non mostrata nell'app:", repr(e),
+                    "(non riprovo fino al riavvio)" if falliti >= 2 else "")
+                self._preavvia()
                 time.sleep(60)
 
     def cambia_cervello(self, locale):

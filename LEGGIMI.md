@@ -2189,7 +2189,20 @@ funzionante per chi vuole solo maverick senza tablet».
 - **«Gemini Live (più veloce)»** nella configurazione prometteva «zero quota Claude» ma lasciava la voce a Haiku: ora
   sceglie il profilo `gemini` (voce e Maverick con Gemini). Con solo Gemini Claude Code e il suo accesso sono
   facoltativi (servono per i compiti lunghi).
-**Provato**: `tests/test_senza_tablet.py` (5 test), suite 65 ok; dal vivo su questo portatile (Intel UHD, nessun
+- **Errori della prova dal vivo sul portatile** (l'utente: «sta facendo tanti errori»):
+  - *«Il lavoro è andato storto» a ogni compito*: l'esecutore riprendeva con `--resume` una sessione che non aveva mai
+    scritto il suo registro (chiusa prima del primo turno, o con l'accesso a Claude che mancava): Claude Code
+    rispondeva subito `error_during_execution`, per sempre. Ora senza registro si parte da una sessione nuova.
+  - *La voce chiusa ogni minuto*: «mostra la conversazione nell'app Claude» (`consegna_app`) chiude la voce per
+    passarla all'app; `claude --desktop` falliva («can't run … redirected output», Jarvis ha l'uscita rediretta) e
+    ci si riprovava ogni 66 s. Ora `--desktop` parte in una console sua nascosta, dopo un errore la voce si riavvia
+    subito e dopo 2 errori non si riprova fino al riavvio. Sul portatile fallisce ancora (non indagato oltre: non si
+    apre la tua app Claude su una conversazione di prova).
+  - *«Apri la calcolatrice» passato al pilota, 11 s*: il comando istantaneo non toglieva l'articolo («la
+    calcolatrice» non è un'app). Ora sì.
+  - *«Clicca il tasto 1» in 22 s*: prima di Gemini si leggevano i controlli della finestra davanti con UI
+    Automation, e su Chrome ci volevano 10,6 s per non trovare niente. Ora al massimo 1,5 s, poi Gemini.
+**Provato**: `tests/test_senza_tablet.py` (6 test), suite 65 ok; dal vivo su questo portatile (Intel UHD, nessun
 tablet, Python 3.14 in un venv): Jarvis trova il Claude Code dell'app, «nessun tablet abbinato: microfono e casse del
 PC», l'abbinamento non scatta più da solo, la configurazione mostra tablet facoltativo e audio del PC. Corretti anche due
 test che dipendevano dal PC (`test_configura` fingeva il tablet con urllib; `test_jarvis_fine_turno` senza

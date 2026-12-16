@@ -47,6 +47,26 @@ def test_niente_variabili_della_sessione_di_claude():
     assert esecutore.ambiente_senza_sessione(fuori) == fuori           # scelte dell'utente: restano
 
 
+def test_sessione_senza_registro_si_ricomincia():
+    with tempfile.TemporaryDirectory() as d:
+        e = esecutore.Esecutore.__new__(esecutore.Esecutore)
+        e.file_sessione = Path(d) / "sessione.txt"
+        e.file_sessione.write_text("7dfde8ed-finta", encoding="utf-8")
+        e.sessione, e.imp = "7dfde8ed-finta", {}
+        e.registro = lambda: Path(d) / "non-c-e.jsonl"
+        avviati = []
+        e._comando = lambda exe: avviati.append(e.sessione) or (_ for _ in ()).throw(RuntimeError("basta così"))
+        vecchio = esecutore.trova_claude
+        esecutore.trova_claude = lambda s="": "claude"
+        try:
+            e._avvia()
+        except RuntimeError:
+            pass
+        finally:
+            esecutore.trova_claude = vecchio
+        assert avviati == [None] and not e.file_sessione.exists()     # niente --resume di una sessione che non c'è
+
+
 def _cartella(abbinato, jarvis=None):
     d = Path(tempfile.mkdtemp())
     (d / "config.json").write_text(json.dumps({"token": "t", "abbinato": abbinato}), encoding="utf-8")

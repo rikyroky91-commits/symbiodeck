@@ -1502,14 +1502,19 @@ def _chromium(finestra):
         return False
 
 
-def _raccogli(finestra, cerca, massimo):
+def _raccogli(finestra, cerca, massimo, secondi=None):
     """(titolo, [(controllo, tipo, nome, valore, attivo)]) in ordine di lettura. Si rilegge a ogni uso: gli
-    oggetti COM non passano bene da un thread all'altro e la finestra può essere cambiata."""
+    oggetti COM non passano bene da un thread all'altro e la finestra può essere cambiata. Con `secondi` la visita
+    si ferma lì e restituisce quello che ha trovato: Chrome e le app Electron hanno alberi enormi e lenti (10,6 s
+    per niente, misurato il 2026-12-16 sul portatile), e chi cerca un bersaglio fa prima a chiedere a Gemini."""
     radice, titolo = _finestra_uia(finestra)
     trovati, cerca = [], cerca.lower()
+    entro = time.monotonic() + secondi if secondi else None
 
     def visita(c, profondita):
         if len(trovati) >= max(10, min(massimo, 400)) or profondita > 25:
+            return
+        if entro is not None and time.monotonic() > entro:
             return
         try:
             figli = c.GetChildren()

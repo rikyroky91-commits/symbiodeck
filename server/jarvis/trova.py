@@ -174,13 +174,14 @@ def punti_grezzi(nome, args):
 
 
 # ---------------------------------------------------------------- Windows: UI Automation e Gemini
-def da_uia(finestra=""):
-    """I controlli della finestra davanti (o di `finestra`) come Candidati, in ordine di lettura."""
+def da_uia(finestra="", secondi=1.5):
+    """I controlli della finestra davanti (o di `finestra`) come Candidati, in ordine di lettura. Al massimo
+    `secondi` di lettura: oltre, meglio Gemini sul fotogramma (vedi schermo_mcp._raccogli)."""
     from . import schermo_mcp
     auto = schermo_mcp._uia()
     out = []
     with auto.UIAutomationInitializerInThread():
-        _titolo, trovati = schermo_mcp._raccogli(finestra, "", 300)
+        _titolo, trovati = schermo_mcp._raccogli(finestra, "", 300, secondi)
         for c, tipo, nome, valore, attivo in trovati:
             if not attivo:
                 continue

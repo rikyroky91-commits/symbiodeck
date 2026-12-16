@@ -133,8 +133,14 @@ def apri_nell_app_claude(exe, sessione, cartella):
     if not exe or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", str(sessione or "")):
         return False
     if not amministratore():
+        # In una console sua, nascosta (2026-12-16): Claude Code 2.1.3xx rifiuta --desktop con l'uscita rediretta
+        # («can't run non-interactively … redirected output») e Jarvis, avviato dal pannello senza finestra, l'ha
+        # sempre rediretta: ogni tentativo falliva. Una console nuova dà a claude un'uscita vera, senza finestre.
+        nascosta = subprocess.STARTUPINFO()
+        nascosta.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        nascosta.wShowWindow = 0                      # SW_HIDE
         r = subprocess.run([exe, "--desktop", "--resume", sessione], timeout=60, cwd=str(cartella),
-                           creationflags=SENZA_FINESTRA)
+                           creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=nascosta)
         return r.returncode == 0
     nome = f"Jarvis apri {sessione[:8]}"
     comando = f'cmd /c cd /d "{cartella}" && "{exe}" --desktop --resume "{sessione}"'
@@ -244,6 +250,12 @@ class Esecutore:
         exe = trova_claude(self.imp.get("claude_exe", ""))
         if not exe:
             raise RuntimeError("Claude Code non trovato sul PC")
+        # Una sessione senza il suo registro non si riprende: Claude Code risponde subito error_during_execution, a
+        # ogni compito, per sempre. Succede se il processo è stato chiuso prima del primo turno (l'id arriva con
+        # l'avvio, il registro solo col primo messaggio) o se mancava l'accesso a Claude (visto il 2026-12-16 sul
+        # portatile: «il lavoro è andato storto» a ogni richiesta). Allora si parte da una sessione nuova.
+        if self.sessione and not self.registro().exists():
+            self._cambia_sessione(None)
         cmd = self._comando(exe)
         env = dict(self._ambiente(), JARVIS_PORTA=str(self.porta), JARVIS_INTERNO=self.chiave_interna,
                    JARVIS_CONFIG=str(self.file_config))
