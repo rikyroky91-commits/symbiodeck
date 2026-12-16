@@ -1,0 +1,1941 @@
+{
+ "parametri": {
+  "giri": 30,
+  "modello_ms": 900,
+  "variazione": 0.15,
+  "seme": 1,
+  "salva": true,
+  "scenari": "clic_trova,clic_libero,risposta,istantaneo"
+ },
+ "intestazione": "Banco di velocità: 30 giri per scenario, modello finto 900 ms ±15%, seme 1, 2026-12-16, Python 3.14.6",
+ "giri": {
+  "clic_trova": [
+   {
+    "quando": "2026-12-16 11:51:48",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 3390,
+    "feedback": 975,
+    "puntatore": 975,
+    "azione": 997,
+    "risposta": 3389,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 853,
+      "inferenza": 852,
+      "guardia": 0,
+      "azione": 22,
+      "assestamento": 1382,
+      "totale": 1404
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:51:50",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2242,
+    "feedback": 1004,
+    "puntatore": 1004,
+    "azione": 1025,
+    "risposta": 2242,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 986,
+      "inferenza": 985,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 371,
+      "totale": 392
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:51:53",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2211,
+    "feedback": 923,
+    "puntatore": 923,
+    "azione": 944,
+    "risposta": 2211,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 905,
+      "inferenza": 904,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 373,
+      "totale": 394
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:51:55",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2343,
+    "feedback": 971,
+    "puntatore": 971,
+    "azione": 991,
+    "risposta": 2343,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 954,
+      "inferenza": 953,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 373,
+      "totale": 394
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:51:57",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 1994,
+    "feedback": 824,
+    "puntatore": 824,
+    "azione": 845,
+    "risposta": 1994,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 807,
+      "inferenza": 806,
+      "guardia": 0,
+      "azione": 20,
+      "assestamento": 374,
+      "totale": 394
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:51:59",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2306,
+    "feedback": 1017,
+    "puntatore": 1017,
+    "azione": 1038,
+    "risposta": 2306,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 1001,
+      "inferenza": 1000,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 378,
+      "totale": 399
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:01",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2171,
+    "feedback": 996,
+    "puntatore": 997,
+    "azione": 1017,
+    "risposta": 2171,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 979,
+      "inferenza": 978,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 375,
+      "totale": 396
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:04",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2274,
+    "feedback": 908,
+    "puntatore": 908,
+    "azione": 929,
+    "risposta": 2274,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 892,
+      "inferenza": 891,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 370,
+      "totale": 391
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:06",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2277,
+    "feedback": 848,
+    "puntatore": 848,
+    "azione": 869,
+    "risposta": 2277,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 831,
+      "inferenza": 830,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 378,
+      "totale": 398
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:08",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2206,
+    "feedback": 1034,
+    "puntatore": 1034,
+    "azione": 1054,
+    "risposta": 2206,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 1016,
+      "inferenza": 1015,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 376,
+      "totale": 396
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:10",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2123,
+    "feedback": 797,
+    "puntatore": 797,
+    "azione": 818,
+    "risposta": 2123,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 779,
+      "inferenza": 778,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 380,
+      "totale": 401
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:13",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2324,
+    "feedback": 1041,
+    "puntatore": 1041,
+    "azione": 1061,
+    "risposta": 2324,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 1021,
+      "inferenza": 1020,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 385,
+      "totale": 406
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:15",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2148,
+    "feedback": 853,
+    "puntatore": 853,
+    "azione": 874,
+    "risposta": 2148,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 836,
+      "inferenza": 836,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 380,
+      "totale": 401
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:17",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2051,
+    "feedback": 805,
+    "puntatore": 805,
+    "azione": 825,
+    "risposta": 2051,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 780,
+      "inferenza": 780,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 388,
+      "totale": 408
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:19",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2222,
+    "feedback": 913,
+    "puntatore": 913,
+    "azione": 934,
+    "risposta": 2221,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 894,
+      "inferenza": 893,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 385,
+      "totale": 406
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:21",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2104,
+    "feedback": 857,
+    "puntatore": 857,
+    "azione": 877,
+    "risposta": 2104,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 838,
+      "inferenza": 837,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 392,
+      "totale": 413
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:23",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2169,
+    "feedback": 857,
+    "puntatore": 857,
+    "azione": 878,
+    "risposta": 2169,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 840,
+      "inferenza": 839,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 387,
+      "totale": 408
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:25",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2058,
+    "feedback": 868,
+    "puntatore": 868,
+    "azione": 888,
+    "risposta": 2058,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 847,
+      "inferenza": 846,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 396,
+      "totale": 416
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:28",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2354,
+    "feedback": 1019,
+    "puntatore": 1019,
+    "azione": 1039,
+    "risposta": 2354,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 999,
+      "inferenza": 998,
+      "guardia": 0,
+      "azione": 20,
+      "assestamento": 384,
+      "totale": 405
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:30",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2195,
+    "feedback": 964,
+    "puntatore": 964,
+    "azione": 984,
+    "risposta": 2195,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 945,
+      "inferenza": 944,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 383,
+      "totale": 404
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:33",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2486,
+    "feedback": 1059,
+    "puntatore": 1059,
+    "azione": 1080,
+    "risposta": 2486,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 1040,
+      "inferenza": 1040,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 392,
+      "totale": 413
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:35",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2094,
+    "feedback": 831,
+    "puntatore": 831,
+    "azione": 852,
+    "risposta": 2094,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 813,
+      "inferenza": 812,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 381,
+      "totale": 402
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:37",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2363,
+    "feedback": 992,
+    "puntatore": 992,
+    "azione": 1013,
+    "risposta": 2362,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 973,
+      "inferenza": 973,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 384,
+      "totale": 404
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:39",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2347,
+    "feedback": 1048,
+    "puntatore": 1048,
+    "azione": 1069,
+    "risposta": 2347,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 1028,
+      "inferenza": 1028,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 386,
+      "totale": 407
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:42",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2367,
+    "feedback": 1010,
+    "puntatore": 1010,
+    "azione": 1031,
+    "risposta": 2367,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 992,
+      "inferenza": 991,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 390,
+      "totale": 410
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:44",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2213,
+    "feedback": 872,
+    "puntatore": 872,
+    "azione": 893,
+    "risposta": 2213,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 853,
+      "inferenza": 853,
+      "guardia": 0,
+      "azione": 20,
+      "assestamento": 385,
+      "totale": 405
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:46",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2443,
+    "feedback": 1035,
+    "puntatore": 1035,
+    "azione": 1056,
+    "risposta": 2443,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 1016,
+      "inferenza": 1015,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 387,
+      "totale": 408
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:49",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2265,
+    "feedback": 933,
+    "puntatore": 934,
+    "azione": 954,
+    "risposta": 2265,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 913,
+      "inferenza": 912,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 383,
+      "totale": 404
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:51",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2046,
+    "feedback": 801,
+    "puntatore": 801,
+    "azione": 821,
+    "risposta": 2046,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 782,
+      "inferenza": 781,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 383,
+      "totale": 404
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:53",
+    "motore": "clic_trova",
+    "esito": "ok",
+    "fine": 2293,
+    "feedback": 1009,
+    "puntatore": 1009,
+    "azione": 1030,
+    "risposta": 2293,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "trova",
+      "osservazione": 992,
+      "inferenza": 992,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 383,
+      "totale": 404
+     }
+    ]
+   }
+  ],
+  "clic_libero": [
+   {
+    "quando": "2026-12-16 11:52:55",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2163,
+    "feedback": 834,
+    "puntatore": 834,
+    "azione": 855,
+    "risposta": 2163,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 816,
+      "inferenza": 815,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 383,
+      "totale": 404
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:52:58",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2340,
+    "feedback": 980,
+    "puntatore": 980,
+    "azione": 1001,
+    "risposta": 2340,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 963,
+      "inferenza": 963,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 385,
+      "totale": 405
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:00",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2182,
+    "feedback": 886,
+    "puntatore": 886,
+    "azione": 907,
+    "risposta": 2182,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 868,
+      "inferenza": 867,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 380,
+      "totale": 401
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:02",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2310,
+    "feedback": 931,
+    "puntatore": 931,
+    "azione": 952,
+    "risposta": 2310,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 910,
+      "inferenza": 909,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 381,
+      "totale": 401
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:04",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2212,
+    "feedback": 932,
+    "puntatore": 932,
+    "azione": 953,
+    "risposta": 2212,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 915,
+      "inferenza": 914,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 370,
+      "totale": 391
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:06",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2093,
+    "feedback": 929,
+    "puntatore": 929,
+    "azione": 950,
+    "risposta": 2093,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 913,
+      "inferenza": 913,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 370,
+      "totale": 391
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:09",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2162,
+    "feedback": 805,
+    "puntatore": 805,
+    "azione": 826,
+    "risposta": 2162,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 789,
+      "inferenza": 789,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 373,
+      "totale": 393
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:11",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2388,
+    "feedback": 1061,
+    "puntatore": 1061,
+    "azione": 1081,
+    "risposta": 2388,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 1043,
+      "inferenza": 1043,
+      "guardia": 0,
+      "azione": 20,
+      "assestamento": 373,
+      "totale": 393
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:13",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2117,
+    "feedback": 902,
+    "puntatore": 902,
+    "azione": 923,
+    "risposta": 2117,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 885,
+      "inferenza": 884,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 376,
+      "totale": 397
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:15",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2368,
+    "feedback": 932,
+    "puntatore": 932,
+    "azione": 953,
+    "risposta": 2367,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 916,
+      "inferenza": 915,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 370,
+      "totale": 391
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:18",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2306,
+    "feedback": 994,
+    "puntatore": 994,
+    "azione": 1015,
+    "risposta": 2306,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 977,
+      "inferenza": 976,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 370,
+      "totale": 391
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:20",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2251,
+    "feedback": 1017,
+    "puntatore": 1017,
+    "azione": 1038,
+    "risposta": 2250,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 1001,
+      "inferenza": 1000,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 377,
+      "totale": 398
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:22",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2358,
+    "feedback": 934,
+    "puntatore": 934,
+    "azione": 955,
+    "risposta": 2358,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 918,
+      "inferenza": 917,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 373,
+      "totale": 394
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:25",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2234,
+    "feedback": 953,
+    "puntatore": 953,
+    "azione": 974,
+    "risposta": 2234,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 938,
+      "inferenza": 937,
+      "guardia": 0,
+      "azione": 20,
+      "assestamento": 371,
+      "totale": 392
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:27",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2173,
+    "feedback": 858,
+    "puntatore": 858,
+    "azione": 879,
+    "risposta": 2173,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 842,
+      "inferenza": 842,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 371,
+      "totale": 391
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:29",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2212,
+    "feedback": 1046,
+    "puntatore": 1046,
+    "azione": 1066,
+    "risposta": 2212,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 1029,
+      "inferenza": 1028,
+      "guardia": 0,
+      "azione": 20,
+      "assestamento": 375,
+      "totale": 396
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:31",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2383,
+    "feedback": 996,
+    "puntatore": 996,
+    "azione": 1017,
+    "risposta": 2383,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 980,
+      "inferenza": 979,
+      "guardia": 0,
+      "azione": 20,
+      "assestamento": 374,
+      "totale": 394
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:34",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2411,
+    "feedback": 1032,
+    "puntatore": 1032,
+    "azione": 1053,
+    "risposta": 2411,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 1016,
+      "inferenza": 1016,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 377,
+      "totale": 398
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:36",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2323,
+    "feedback": 1014,
+    "puntatore": 1014,
+    "azione": 1035,
+    "risposta": 2323,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 998,
+      "inferenza": 996,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 381,
+      "totale": 402
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:38",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2218,
+    "feedback": 934,
+    "puntatore": 934,
+    "azione": 955,
+    "risposta": 2218,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 918,
+      "inferenza": 918,
+      "guardia": 0,
+      "azione": 20,
+      "assestamento": 379,
+      "totale": 399
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:41",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2216,
+    "feedback": 807,
+    "puntatore": 808,
+    "azione": 828,
+    "risposta": 2216,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 790,
+      "inferenza": 789,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 379,
+      "totale": 400
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:43",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2185,
+    "feedback": 951,
+    "puntatore": 951,
+    "azione": 972,
+    "risposta": 2185,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 933,
+      "inferenza": 933,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 384,
+      "totale": 405
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:45",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2225,
+    "feedback": 923,
+    "puntatore": 923,
+    "azione": 944,
+    "risposta": 2225,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 905,
+      "inferenza": 904,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 379,
+      "totale": 400
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:47",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2168,
+    "feedback": 893,
+    "puntatore": 893,
+    "azione": 914,
+    "risposta": 2168,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 877,
+      "inferenza": 876,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 381,
+      "totale": 402
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:49",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2286,
+    "feedback": 945,
+    "puntatore": 945,
+    "azione": 966,
+    "risposta": 2285,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 924,
+      "inferenza": 923,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 381,
+      "totale": 401
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:52",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2237,
+    "feedback": 949,
+    "puntatore": 949,
+    "azione": 969,
+    "risposta": 2237,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 932,
+      "inferenza": 931,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 373,
+      "totale": 393
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:54",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2031,
+    "feedback": 794,
+    "puntatore": 795,
+    "azione": 815,
+    "risposta": 2030,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 779,
+      "inferenza": 778,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 373,
+      "totale": 394
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:56",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2163,
+    "feedback": 838,
+    "puntatore": 838,
+    "azione": 859,
+    "risposta": 2163,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 822,
+      "inferenza": 822,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 375,
+      "totale": 395
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:53:58",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2393,
+    "feedback": 1016,
+    "puntatore": 1016,
+    "azione": 1037,
+    "risposta": 2393,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 1001,
+      "inferenza": 1000,
+      "guardia": 0,
+      "azione": 20,
+      "assestamento": 373,
+      "totale": 393
+     }
+    ]
+   },
+   {
+    "quando": "2026-12-16 11:54:01",
+    "motore": "clic_libero",
+    "esito": "ok",
+    "fine": 2397,
+    "feedback": 1009,
+    "puntatore": 1009,
+    "azione": 1030,
+    "risposta": 2396,
+    "n_azioni": 1,
+    "azioni": [
+     {
+      "strumento": "clic",
+      "osservazione": 994,
+      "inferenza": 993,
+      "guardia": 0,
+      "azione": 21,
+      "assestamento": 373,
+      "totale": 394
+     }
+    ]
+   }
+  ],
+  "risposta": [
+   {
+    "quando": "2026-12-16 11:54:01",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 851,
+    "feedback": 851,
+    "risposta": 851,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:03",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 1010,
+    "feedback": 1010,
+    "risposta": 1010,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:03",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 966,
+    "feedback": 966,
+    "risposta": 966,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:04",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 837,
+    "feedback": 837,
+    "risposta": 837,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:05",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 790,
+    "feedback": 789,
+    "risposta": 789,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:06",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 792,
+    "feedback": 792,
+    "risposta": 792,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:07",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 990,
+    "feedback": 990,
+    "risposta": 990,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:08",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 853,
+    "feedback": 853,
+    "risposta": 853,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:09",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 825,
+    "feedback": 825,
+    "risposta": 825,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:10",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 963,
+    "feedback": 963,
+    "risposta": 963,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:10",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 881,
+    "feedback": 881,
+    "risposta": 881,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:11",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 802,
+    "feedback": 802,
+    "risposta": 802,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:12",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 840,
+    "feedback": 840,
+    "risposta": 840,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:13",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 931,
+    "feedback": 931,
+    "risposta": 931,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:14",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 841,
+    "feedback": 841,
+    "risposta": 841,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:15",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 862,
+    "feedback": 862,
+    "risposta": 862,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:16",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 980,
+    "feedback": 980,
+    "risposta": 980,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:17",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 917,
+    "feedback": 917,
+    "risposta": 917,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:18",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 877,
+    "feedback": 877,
+    "risposta": 877,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:18",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 916,
+    "feedback": 916,
+    "risposta": 916,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:19",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 792,
+    "feedback": 792,
+    "risposta": 792,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:20",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 897,
+    "feedback": 896,
+    "risposta": 896,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:21",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 901,
+    "feedback": 900,
+    "risposta": 900,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:22",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 842,
+    "feedback": 842,
+    "risposta": 842,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:23",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 819,
+    "feedback": 819,
+    "risposta": 819,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:24",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 1043,
+    "feedback": 1043,
+    "risposta": 1043,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:25",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 929,
+    "feedback": 928,
+    "risposta": 928,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:26",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 842,
+    "feedback": 841,
+    "risposta": 841,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:27",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 963,
+    "feedback": 963,
+    "risposta": 963,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "risposta",
+    "esito": "ok",
+    "fine": 1011,
+    "feedback": 1011,
+    "risposta": 1011,
+    "n_azioni": 0,
+    "azioni": []
+   }
+  ],
+  "istantaneo": [
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 1,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 21,
+    "feedback": 0,
+    "azione": 21,
+    "n_azioni": 0,
+    "azioni": []
+   },
+   {
+    "quando": "2026-12-16 11:54:28",
+    "motore": "istantaneo",
+    "esito": "ok",
+    "fine": 20,
+    "feedback": 0,
+    "azione": 20,
+    "n_azioni": 0,
+    "azioni": []
+   }
+  ]
+ }
+}
