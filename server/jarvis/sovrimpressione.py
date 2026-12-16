@@ -94,15 +94,22 @@ MENU_LARGHEZZA, MENU_ALTEZZA_VOCE, MENU_SPAZIO, MENU_Y = 280, 40, 6, 124
 MENU_DURATA = 10.0
 
 
-def voci_menu(lavora: bool, in_pausa: bool):
-    """[(id, etichetta)] del menu: «ferma» solo mentre lavora, pausa o riprendi l'ascolto, l'app, chiudi."""
-    voci = [("ferma", "■   Ferma il lavoro")] if lavora else []
+def voci_menu(lavora: bool, in_pausa: bool, completo: bool = False):
+    """[(id, etichetta)] del menu: «ferma» solo mentre lavora, pausa o riprendi l'ascolto, l'app, chiudi.
+    Con `completo=True` (tasto destro sul widget o icona tray) aggiunge Scrivi, Impostazioni e Centra in alto."""
+    voci = [("scrivi", "⌨   Scrivi comando")] if completo else []
+    if lavora:
+        voci.append(("ferma", "■   Ferma il lavoro"))
     voci.append(("riprendi", "▶   Riprendi l'ascolto") if in_pausa else ("pausa", "❚❚   Metti in pausa l'ascolto"))
-    voci += [("apri", "▣   Apri Symbiodeck"), ("chiudi", "✕   Chiudi Jarvis")]
+    voci.append(("apri", "▣   Apri Symbiodeck"))
+    if completo:
+        voci += [("impostazioni", "⚙   Impostazioni"), ("centra", "◎   Centra in alto")]
+    voci.append(("chiudi", "✕   Chiudi Jarvis"))
     return voci
 
 
-RAGGIO_RIPOSO = 16          # la sfera piccola a riposo: si clicca solo lei, non quello che c'è intorno
+RAGGIO_RIPOSO = 16          # raggio storico della sfera piccola a riposo
+PILLOLA_RIPOSO_LARGHEZZA, PILLOLA_RIPOSO_ALTEZZA = 188, 32
 
 
 def rettangolo_sfera(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 0, r: int = 30):
@@ -111,9 +118,52 @@ def rettangolo_sfera(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 
     return (cx - r, cy - r, cx + r, cy + r)
 
 
+def rettangolo_pillola_riposo(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 0):
+    """(x0, y0, x1, y1) della pillola compatta «Controlla PC» a riposo (tutta afferrabile)."""
+    cx, cy = offset_x + int(larghezza_monitor) // 2, offset_y + 38
+    hw = PILLOLA_RIPOSO_LARGHEZZA // 2 + 4
+    hh = PILLOLA_RIPOSO_ALTEZZA // 2 + 4
+    return (cx - hw, cy - hh, cx + hw, cy + hh)
+
+
+def rettangolo_pillola_attiva(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 0):
+    """(x0, y0, x1, y1) della pillola HUD attiva sotto la sfera (larga 380 px)."""
+    pw, ph = 380, 38
+    px = offset_x + (int(larghezza_monitor) - pw) // 2
+    py = offset_y + 74
+    return (px, py, px + pw, py + ph)
+
+
 # Campo per scrivere a Jarvis (2026-12-16, «scrivere invece di parlare: cliccando su jarvis esce dove scrivere»): è
 # una finestrella arrotondata (jarvis/campo_scrivi.py, tkinter + DWM) messa nel primo posto del menu; le voci vanno sotto.
 CAMPO_LARGHEZZA, CAMPO_ALTEZZA = 560, 108
+
+# Scheda locale di conferma (idea da DeskDive): cliccabile solo con input fisico reale (mai clic sintetici/MCP).
+CONF_LARGHEZZA, CONF_ALTEZZA = 420, 114
+
+
+def rettangolo_conferma(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 0, fondo=None):
+    """(x0, y0, x1, y1) della scheda locale Conferma / Annulla sotto la pillola (o sopra se in fondo allo schermo)."""
+    x0 = offset_x + (int(larghezza_monitor) - CONF_LARGHEZZA) // 2
+    y0 = offset_y + MENU_Y
+    if fondo is not None and y0 + CONF_ALTEZZA > fondo:
+        y0 = offset_y + 38 - 40 - CONF_ALTEZZA
+    return (x0, y0, x0 + CONF_LARGHEZZA, y0 + CONF_ALTEZZA)
+
+
+def rettangoli_bottoni_conferma(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 0, fondo=None):
+    """((ok_x0, ok_y0, ok_x1, ok_y1), (no_x0, no_y0, no_x1, no_y1)) per i pulsanti Conferma e Annulla."""
+    x0, y0, x1, y1 = rettangolo_conferma(larghezza_monitor, offset_x, offset_y, fondo)
+    margine = 14
+    spazio = 12
+    bh = 32
+    by1 = y1 - 12
+    by0 = by1 - bh
+    bw = (CONF_LARGHEZZA - 2 * margine - spazio) // 2
+    return (
+        (x0 + margine, by0, x0 + margine + bw, by1),
+        (x0 + margine + bw + spazio, by0, x1 - margine, by1),
+    )
 
 
 def _cima_menu(quante: int, offset_y: int, campo: bool, fondo):
@@ -126,49 +176,75 @@ def _cima_menu(quante: int, offset_y: int, campo: bool, fondo):
     return y
 
 
-def rettangolo_campo(larghezza_monitor: int, quante: int, offset_x: int = 0, offset_y: int = 0, fondo=None):
+def rettangolo_campo(larghezza_monitor: int, quante: int, offset_x: int = 0, offset_y: int = 0, fondo=None,
+                     schermo=None):
     x0 = offset_x + (int(larghezza_monitor) - CAMPO_LARGHEZZA) // 2
+    if schermo is not None:
+        vx, _vy, vw, _vh = schermo
+        x0 = min(max(x0, vx + 8), vx + vw - CAMPO_LARGHEZZA - 8)
     y0 = _cima_menu(quante, offset_y, True, fondo)
     return (x0, y0, x0 + CAMPO_LARGHEZZA, y0 + CAMPO_ALTEZZA)
 
 
 def rettangoli_menu(larghezza_monitor: int, quante: int, offset_x: int = 0, offset_y: int = 0, campo=False,
-                    fondo=None):
+                    fondo=None, schermo=None):
     x0 = offset_x + (int(larghezza_monitor) - MENU_LARGHEZZA) // 2
+    if schermo is not None:
+        vx, _vy, vw, _vh = schermo
+        x0 = min(max(x0, vx + 8), vx + vw - MENU_LARGHEZZA - 8)
     passo = MENU_ALTEZZA_VOCE + MENU_SPAZIO
     y = _cima_menu(quante, offset_y, campo, fondo) + (CAMPO_ALTEZZA + MENU_SPAZIO if campo else 0)
     return [(x0, y + i * passo, x0 + MENU_LARGHEZZA, y + i * passo + MENU_ALTEZZA_VOCE) for i in range(quante)]
 
 
 def limita_spostamento(dx: int, dy: int, larghezza_monitor: int, schermo):
-    """Spostamento della sfera (rispetto al centro in alto del monitor principale) tenuto dentro lo schermo virtuale
-    (vx, vy, vw, vh): la pillola larga 380 e la sfera restano visibili."""
+    """Spostamento del widget (rispetto al centro in alto del monitor principale) libero su tutto lo schermo
+    virtuale (vx, vy, vw, vh), tenendo la pillola sempre afferrabile dentro i bordi."""
     vx, vy, vw, vh = schermo
-    cx = min(max(larghezza_monitor // 2 + dx, vx + 190), vx + vw - 190)
-    cy = min(max(38 + dy, vy + 32), vy + vh - 84)
+    cx = min(max(larghezza_monitor // 2 + dx, vx + 96), vx + vw - 96)
+    cy = min(max(38 + dy, vy + 20), vy + vh - 24)
     return cx - larghezza_monitor // 2, cy - 38
 
 
-def clic_hud(stato, x: int, y: int, larghezza_monitor: int):
-    """Cosa fa un clic sinistro in (x, y) dello schermo: (azione o None, True se il clic va preso e non passa alla
-    finestra sotto). Azioni: «menu» (sulla sfera: diventa menu al rilascio, se non la si è trascinata),
-    «chiudi_menu», «ferma» o l'id di una voce del menu."""
+def _sul_widget(stato, x: int, y: int, larghezza_monitor: int, ox: int, oy: int) -> bool:
+    if stato.solo_riposo:
+        return punto_in_rettangolo(x, y, rettangolo_pillola_riposo(larghezza_monitor, ox, oy))
+    return (punto_in_rettangolo(x, y, rettangolo_sfera(larghezza_monitor, ox, oy, r=30))
+            or punto_in_rettangolo(x, y, rettangolo_pillola_attiva(larghezza_monitor, ox, oy)))
+
+
+def clic_hud(stato, x: int, y: int, larghezza_monitor: int, iniettato: bool = False, pulsante: str = "sinistro"):
+    """Cosa fa un clic (sinistro o destro) in (x, y) dello schermo: (azione o None, True se il clic va preso e non
+    passa alla finestra sotto). Azioni: «menu» (sinistro sul widget), «menu_destro» (tasto destro sul widget),
+    «chiudi_menu», «ferma», «conferma_ok:<id>», «conferma_no:<id>» o l'id di una voce del menu.
+    Con `iniettato=True` (clic sintetico da SendInput/MCP) i pulsanti di conferma non scattano mai."""
     ox, oy = stato.spostamento
+    schermo = getattr(stato, "schermo", None)
+    if pulsante == "destro":
+        if stato.sfera and not stato.nascosto_gioco and _sul_widget(stato, x, y, larghezza_monitor, ox, oy):
+            return "menu_destro", True
+        if stato.menu:
+            return "chiudi_menu", False
+        return None, False
+    if getattr(stato, "conferma", None):
+        r_ok, r_no = rettangoli_bottoni_conferma(larghezza_monitor, ox, oy, stato.fondo)
+        if punto_in_rettangolo(x, y, r_ok):
+            return (None, True) if iniettato else (f"conferma_ok:{stato.conferma['id']}", True)
+        if punto_in_rettangolo(x, y, r_no):
+            return (None, True) if iniettato else (f"conferma_no:{stato.conferma['id']}", True)
     if stato.menu:
         for (id_, _), r in zip(stato.menu, rettangoli_menu(larghezza_monitor, len(stato.menu), ox, oy,
-                                                           stato.campo, stato.fondo)):
+                                                           stato.campo, stato.fondo, schermo)):
             if punto_in_rettangolo(x, y, r):
                 return id_, True
         if stato.campo and punto_in_rettangolo(
-                x, y, rettangolo_campo(larghezza_monitor, len(stato.menu), ox, oy, stato.fondo)):
+                x, y, rettangolo_campo(larghezza_monitor, len(stato.menu), ox, oy, stato.fondo, schermo)):
             return None, False                                  # il clic va al campo per scrivere
-        # sulla sfera si chiude e basta; altrove si chiude e il clic arriva dove volevi
-        return "chiudi_menu", punto_in_rettangolo(x, y, rettangolo_sfera(larghezza_monitor, ox, oy))
+        # sul widget si chiude e basta; altrove si chiude e il clic arriva dove volevi
+        return "chiudi_menu", _sul_widget(stato, x, y, larghezza_monitor, ox, oy)
     if stato.attivo and punto_in_rettangolo(x, y, rettangolo_tasto_stop(larghezza_monitor, ox, oy)):
         return "ferma", True
-    raggio = RAGGIO_RIPOSO + 4 if stato.solo_riposo else 30
-    if stato.sfera and not stato.nascosto_gioco and punto_in_rettangolo(
-            x, y, rettangolo_sfera(larghezza_monitor, ox, oy, r=raggio)):
+    if stato.sfera and not stato.nascosto_gioco and _sul_widget(stato, x, y, larghezza_monitor, ox, oy):
         return "menu", True
     return None, False
 
@@ -275,18 +351,20 @@ class StatoSovrimpressione:
         self.sempre = True
         self.spostamento = (0, 0)    # dove l'utente ha trascinato la sfera, rispetto al centro in alto
         self.fondo = None            # y del fondo dello schermo (per aprire il menu sopra la sfera se serve)
+        self.schermo = None          # (vx, vy, vw, vh) per tenere il menu dentro lo schermo virtuale
         self.campo = False           # il campo per scrivere è aperto (primo posto del menu)
         self.lenta = False           # True quando Gemini Live tarda > 3,5 s a rispondere («Connessione lenta»)
+        self.conferma = None         # {"id", "descrizione", "alto", "scadenza", "totale"} della scheda locale
 
     @property
     def solo_riposo(self) -> bool:
         """True se c'è da mostrare solo la sfera piccola di riposo (niente pillola, niente animazione)."""
         return bool(self.sempre and not (self.attivo or self.presenza or self.avviso or self.menu
-                                         or self.annotazioni or self.cursore))
+                                         or self.annotazioni or self.cursore or self.conferma))
 
-    def apri_menu(self, ora: float = None):
+    def apri_menu(self, ora: float = None, completo: bool = False):
         t = time.monotonic() if ora is None else float(ora)
-        self.menu = voci_menu(self.attivo, self.in_pausa)
+        self.menu = voci_menu(self.attivo, self.in_pausa, completo=completo)
         self.menu_scadenza = t + MENU_DURATA
 
     @property
@@ -294,16 +372,18 @@ class StatoSovrimpressione:
         if self.nascosto_gioco:
             return False
         return bool(self.attivo or self.presenza or self.annotazioni or self.cursore or self.avviso or self.menu
-                    or self.sempre)
+                    or self.conferma or self.sempre)
 
     @property
     def sfera(self) -> bool:
         """True se va disegnata la sfera con la pillola (lavoro, presenza, avviso o menu aperto)."""
-        return bool(self.attivo or self.presenza or self.avviso or self.menu or self.sempre)
+        return bool(self.attivo or self.presenza or self.avviso or self.menu or self.conferma or self.sempre)
 
     def stile_corrente(self) -> dict:
         if self.avviso:
             return stile_attivita("fermato")
+        if self.conferma:
+            return stile_attivita("conferma")
         if not self.attivo and self.presenza:
             return stile_attivita(self.presenza)
         chiave = self.attivita if self.attivita and self.attivita != "riposo" else (
@@ -325,6 +405,8 @@ class StatoSovrimpressione:
             self.avviso = None
         if self.menu and t >= self.menu_scadenza:
             self.menu = None
+        if self.conferma and t >= self.conferma.get("scadenza", 0.0):
+            self.conferma = None
         self.annotazioni = [a for a in self.annotazioni if t < a.get("scadenza", 0.0)]
 
     def applica(self, msg: dict, ora: float = None):
@@ -446,6 +528,19 @@ class StatoSovrimpressione:
             self.in_pausa = bool(msg.get("valore", False))
         elif tipo == "sempre":
             self.sempre = bool(msg.get("valore", True))
+        elif tipo == "conferma":
+            if msg.get("attivo") and msg.get("id"):
+                dur = max(5.0, min(float(msg.get("attesa", 45.0)), 180.0))
+                self.conferma = {
+                    "id": str(msg["id"])[:32],
+                    "descrizione": str(msg.get("descrizione") or "")[:140],
+                    "alto": bool(msg.get("alto")),
+                    "scadenza": t + dur,
+                    "totale": dur,
+                }
+                self.menu = None
+            else:
+                self.conferma = None
         elif tipo == "chiudi":
             self.chiudi_richiesto = True
         self.pota(t)
@@ -457,7 +552,7 @@ HUD_LARGHEZZA, HUD_ALTEZZA = 460, 130   # sfera (centro a y=38) + pillola (y 74-
 def modalita_compatta(stato) -> bool:
     """True se basta il riquadro della sfera: niente alone del lavoro, cursore o annotazioni sul resto dello schermo
     (anche quando non c'è niente da mostrare: si svuota solo il riquadro)."""
-    return not (stato.attivo or stato.annotazioni or stato.cursore or stato.menu)
+    return not (stato.attivo or stato.annotazioni or stato.cursore or stato.menu or getattr(stato, "conferma", None))
 
 
 def _colore_argb(hex_colore: str, alpha: int = 255) -> int:
@@ -493,6 +588,21 @@ def _chiama_ferma_lavoro(porta: int, chiave: str):
     req = urllib.request.Request(
         f"http://127.0.0.1:{porta}/jarvis/interno/ferma-lavoro",
         data=b"{}",
+        headers={"Content-Type": "application/json", "X-Interno": chiave},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=3):
+            pass
+    except OSError:
+        pass
+
+
+def _chiama_conferma_hud(porta: int, chiave: str, id_: str, ok: bool):
+    if not porta or not chiave or not id_:
+        return
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{porta}/jarvis/interno/conferma-hud",
+        data=json.dumps({"id": id_, "ok": bool(ok)}).encode("utf-8"),
         headers={"Content-Type": "application/json", "X-Interno": chiave},
     )
     try:
@@ -614,6 +724,17 @@ class GestoreSovrimpressione:
 
     def imposta_gioco(self, in_gioco: bool):
         self.invia({"tipo": "gioco", "attivo": bool(in_gioco)})
+
+    def imposta_conferma(self, id_=None, descrizione: str = "", alto: bool = False, attesa: float = 45.0):
+        """Mostra o nasconde la scheda locale Conferma / Annulla sulla sovrimpressione."""
+        self.invia({
+            "tipo": "conferma",
+            "attivo": bool(id_),
+            "id": str(id_ or ""),
+            "descrizione": str(descrizione or "")[:140],
+            "alto": bool(alto),
+            "attesa": float(attesa),
+        })
 
     def pulisci(self):
         self.invia({"tipo": "pulisci"})
@@ -761,6 +882,7 @@ def _esegui_processo_windows():
     file_posizione = Path(__file__).resolve().parent.parent / "jarvis-dati" / "sfera.json"
     stato.spostamento = limita_spostamento(*carica_spostamento(file_posizione), pw_prim, (vx, vy, vw, vh))
     stato.fondo = vy + vh
+    stato.schermo = (vx, vy, vw, vh)
 
     class _GdiplusStartupInput(ctypes.Structure):
         _fields_ = [("GdiplusVersion", wt.UINT), ("DebugEventCallback", ctypes.c_void_p),
@@ -813,6 +935,13 @@ def _esegui_processo_windows():
         if azione == "ferma":
             ferma_ev.set()
             return
+        if azione.startswith("conferma_ok:") or azione.startswith("conferma_no:"):
+            ok = azione.startswith("conferma_ok:")
+            id_ = azione.split(":", 1)[1]
+            stato.conferma = None
+            threading.Thread(target=_chiama_conferma_hud, args=(jarvis_porta, jarvis_interno, id_, ok),
+                             daemon=True).start()
+            return
         if azione == "chiudi":
             stato.avviso = {"testo": "Chiudo Jarvis…", "scadenza": time.monotonic() + 3.0}
         threading.Thread(target=_chiama_menu, args=(jarvis_porta, jarvis_interno, azione), daemon=True).start()
@@ -824,7 +953,7 @@ def _esegui_processo_windows():
         """La finestrella per scrivere a Jarvis nel primo posto del menu (jarvis/campo_scrivi.py)."""
         _chiudi_campo()
         dx, dy = stato.spostamento
-        x0, y0, x1, y1 = rettangolo_campo(pw_prim, len(stato.menu or []), dx, dy, stato.fondo)
+        x0, y0, x1, y1 = rettangolo_campo(pw_prim, len(stato.menu or []), dx, dy, stato.fondo, stato.schermo)
         try:
             campo["proc"] = subprocess.Popen(
                 [sys.executable, "-m", "jarvis.campo_scrivi", str(x0), str(y0), str(x1 - x0), str(y1 - y0)],
@@ -864,7 +993,7 @@ def _esegui_processo_windows():
     user32.LoadIconW.restype = wt.HANDLE
 
     def _menu_icona(hwnd_icona):
-        voci = voci_menu(stato.attivo, stato.in_pausa)
+        voci = voci_menu(stato.attivo, stato.in_pausa, completo=True)
         hmenu = user32.CreatePopupMenu()
         for i, (_id, etichetta) in enumerate(voci, start=1):
             user32.AppendMenuW(hmenu, 0, i, etichetta.replace("   ", "  "))
@@ -945,16 +1074,18 @@ def _esegui_processo_windows():
                     ferma_ev.set()
         return user32.CallNextHookEx(None, nCode, wp, lp)
 
-    presa = {}                         # sfera premuta: {x, y, dx, dy, mossa} finché non si rilascia
+    presa = {}                         # widget premuto: {x, y, dx, dy, mossa} finché non si rilascia
+    destro_preso = {}                  # clic destro sul widget: mangia anche il WM_RBUTTONUP
 
     @HOOKPROC
     def _mouse_hook(nCode, wp, lp):
-        # Il movimento passa sempre (lo si guarda solo mentre la sfera è premuta, per trascinarla); si prendono il
-        # clic sinistro sulla sfera, sul menu o sullo STOP e il suo rilascio.
-        if nCode >= 0 and lp and (wp == 0x0201 or presa):
+        # Il movimento passa sempre (lo si guarda solo mentre il widget è premuto, per trascinarlo); si prendono il
+        # clic sinistro/destro sul widget, sul menu, sui bottoni Conferma/Annulla o sullo STOP e il relativo rilascio.
+        if nCode >= 0 and lp and (wp in (0x0201, 0x0204, 0x0205) or presa):
             ms = ctypes.cast(lp, ctypes.POINTER(_MSLLHOOKSTRUCT)).contents
             if wp == 0x0201:
-                azione, prendi = clic_hud(stato, ms.pt.x, ms.pt.y, pw_prim)
+                iniettato = bool(ms.flags & 0x00000001)  # LLMHF_INJECTED
+                azione, prendi = clic_hud(stato, ms.pt.x, ms.pt.y, pw_prim, iniettato=iniettato, pulsante="sinistro")
                 if azione == "menu":            # si decide al rilascio: clic (menu) o trascinamento
                     dx, dy = stato.spostamento
                     presa.update(x=ms.pt.x, y=ms.pt.y, dx=dx, dy=dy, mossa=False)
@@ -965,14 +1096,25 @@ def _esegui_processo_windows():
                     clic_coda.append(azione)
                 if prendi:
                     return 1
-            elif wp == 0x0200:                  # WM_MOUSEMOVE con la sfera premuta
+            elif wp == 0x0204:                  # WM_RBUTTONDOWN: menu contestuale sul widget
+                iniettato = bool(ms.flags & 0x00000001)
+                azione, prendi = clic_hud(stato, ms.pt.x, ms.pt.y, pw_prim, iniettato=iniettato, pulsante="destro")
+                if azione:
+                    clic_coda.append(azione)
+                if prendi:
+                    destro_preso["si"] = True
+                    return 1
+            elif wp == 0x0205:                  # WM_RBUTTONUP
+                if destro_preso.pop("si", False):
+                    return 1
+            elif wp == 0x0200:                  # WM_MOUSEMOVE con il widget premuto
                 mx, my = ms.pt.x - presa["x"], ms.pt.y - presa["y"]
                 if presa["mossa"] or abs(mx) + abs(my) > 6:
                     presa["mossa"] = True
                     stato.spostamento = limita_spostamento(presa["dx"] + mx, presa["dy"] + my, pw_prim,
                                                            (vx, vy, vw, vh))
                     clic_coda.append("spostata")
-            elif wp == 0x0202:                  # rilascio
+            elif wp == 0x0202:                  # rilascio sinistro
                 mossa = presa.get("mossa")
                 presa.clear()
                 clic_coda.append("posata" if mossa else "menu")
@@ -1284,11 +1426,33 @@ def _esegui_processo_windows():
                     _testo("Connessione lenta", px + (pw - 180) / 2 + 8, py + ph + 8, 164.0, 26.0,
                            0xFFFFB341, font_small, fmt_centro)
 
-        # 2b. Menu della sfera: pulsanti di vetro sotto la pillola (vedi clic_hud)
+        # 2b. Scheda locale Conferma / Annulla (prioritaria sul menu)
+        if stato.conferma:
+            cx0, cy0, cx1, cy1 = rettangolo_conferma(pw_prim, sfera_ox, sfera_oy, stato.fondo)
+            cw, ch = cx1 - cx0, cy1 - cy0
+            _pillola(cx0, cy0, cw, ch, 0xEE111318, 0xCCFF5468)
+            titolo_c = "Conferma fisica richiesta" if stato.conferma.get("alto") else "Conferma richiesta"
+            _testo(titolo_c, cx0 + 14, cy0 + 9, cw - 28, 20, 0xFFFF7A8A, font_small)
+            _testo(stato.conferma.get("descrizione", ""), cx0 + 14, cy0 + 29, cw - 28, 36, 0xFFF4F4F5, font_small)
+            r_ok, r_no = rettangoli_bottoni_conferma(pw_prim, sfera_ox, sfera_oy, stato.fondo)
+            if _pillola(r_ok[0], r_ok[1], r_ok[2] - r_ok[0], r_ok[3] - r_ok[1], 0xEB0E3B2B, 0xCC10B981):
+                _testo("Conferma", r_ok[0] + 6, r_ok[1], r_ok[2] - r_ok[0] - 12, r_ok[3] - r_ok[1],
+                       0xFF6EE7B7, font_small, fmt_centro)
+            if _pillola(r_no[0], r_no[1], r_no[2] - r_no[0], r_no[3] - r_no[1], 0xEB3B1219, 0xCCFF5468):
+                _testo("Annulla", r_no[0] + 6, r_no[1], r_no[2] - r_no[0] - 12, r_no[3] - r_no[1],
+                       0xFFFF94A1, font_small, fmt_centro)
+            tot = max(1.0, float(stato.conferma.get("totale", 45.0)))
+            rimasto = max(0.0, min(1.0, (stato.conferma.get("scadenza", ora) - ora) / tot))
+            b_prog = _brush(0xCCFF5468)
+            gdiplus.GdipFillRectangle(g, b_prog, ctypes.c_float(cx0 + 14), ctypes.c_float(cy1 - 5),
+                                      ctypes.c_float((cw - 28) * rimasto), ctypes.c_float(2.5))
+            gdiplus.GdipDeleteBrush(b_prog)
+
+        # 2c. Menu della sfera: pulsanti di vetro sotto la pillola (vedi clic_hud)
         if stato.menu:
             for (id_, etichetta), (mx0, my0, mx1, my1) in zip(
                     stato.menu, rettangoli_menu(pw_prim, len(stato.menu), sfera_ox, sfera_oy, stato.campo,
-                                                stato.fondo - vy)):
+                                                stato.fondo - vy, (0, 0, vw, vh))):
                 bordo = 0xF0FF5468 if id_ == "chiudi" else _colore_argb(col_hex, 210)
                 if _pillola(mx0, my0, mx1 - mx0, my1 - my0, 0xE8061019, bordo):
                     _testo(etichetta, mx0 + 22, my0 + 10, mx1 - mx0 - 34, 22,
@@ -1526,12 +1690,22 @@ def _esegui_processo_windows():
                 if pacchetto:
                     stato.applica(pacchetto)
                     sporco = True
-            _ganci(bool((stato.attivo or stato.sfera) and not stato.nascosto_gioco))
+            _ganci(bool((stato.attivo or stato.sfera or stato.conferma) and not stato.nascosto_gioco))
             while clic_coda:
                 azione = clic_coda.pop(0)
                 if azione == "menu":
-                    stato.apri_menu()
+                    stato.apri_menu(completo=False)
                     _apri_campo()
+                elif azione == "menu_destro":
+                    _chiudi_campo()
+                    stato.apri_menu(completo=True)
+                elif azione == "scrivi":
+                    stato.apri_menu(completo=False)
+                    _apri_campo()
+                elif azione == "centra":
+                    stato.menu = None
+                    stato.spostamento = (0, 0)
+                    salva_spostamento(file_posizione, 0, 0)
                 elif azione == "spostata":
                     stato.menu = None
                 elif azione == "posata":
@@ -1557,9 +1731,13 @@ def _esegui_processo_windows():
                     stato.menu_scadenza = time.monotonic() + MENU_DURATA     # mentre scrivi non scade
             if menu_icona:
                 azione = menu_icona.pop(0)
-                if azione == "apri_barra":
-                    stato.apri_menu()
+                if azione in ("apri_barra", "scrivi"):
+                    stato.apri_menu(completo=False)
                     _apri_campo()
+                elif azione == "centra":
+                    stato.menu = None
+                    stato.spostamento = (0, 0)
+                    salva_spostamento(file_posizione, 0, 0)
                 else:
                     _azione_menu(azione)
                 sporco = True

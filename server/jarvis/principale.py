@@ -37,7 +37,7 @@ from .promemoria import Promemoria, capisci as capisci_promemoria
 from .quota import QuotaClaude
 from .sicurezza import oscura
 from .sovrimpressione import GestoreSovrimpressione
-from .trame import Frasi, Interruzione, risposta_conferma
+from .trame import Frasi, Interruzione, riconosci_correzione_ascolto, risposta_conferma
 from .voce_claude import ALLUCINAZIONI, MODELLI_STT, MODELLI_STT_CPU, VOCI, Sintesi, Trascrittore
 
 SERVER = Path(__file__).resolve().parent.parent
@@ -670,6 +670,9 @@ class Jarvis:
         elif azione == "apri":
             subprocess.Popen([sys.executable, str(SERVER / "app_desktop.py")], cwd=str(SERVER),
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        elif azione == "impostazioni":
+            subprocess.Popen([sys.executable, str(SERVER / "app_desktop.py"), "--scheda", "pannello"],
+                             cwd=str(SERVER), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         elif azione == "chiudi":
             try:
                 (DATI / "chiuso-dall-utente").write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
@@ -1674,6 +1677,17 @@ class Jarvis:
                     self.imposta_stato("riposo")
                     self.di("Va bene, mi fermo.")
                     continue
+                corr = riconosci_correzione_ascolto(testo)
+                if corr is not None:
+                    self.claude.interrompi()
+                    self.claude.ferma_lavoro()
+                    self._butta_frasi_in_coda("correzione ascolto")
+                    if not corr:
+                        self.conversazione = True
+                        self.di("Scusa, ho capito male. Dimmi pure.")
+                        continue
+                    log("correzione ascolto ->", corr[:200])
+                    testo = corr
                 # hai continuato a parlare dopo una pausa mentre la voce aveva appena cominciato a rispondere:
                 # quella risposta si butta e Claude riceve anche il pezzo nuovo (la richiesta di prima resta nella
                 # conversazione, interrotta). Se lavora da più tempo, il pezzo nuovo si accoda e basta.
@@ -2805,6 +2819,8 @@ class Jarvis:
                          "scade": time.time() + attesa}
         self.conferma = c
         self.evento(conferma=c["pubblico"])
+        if hasattr(self, "overlay") and self.imp.get("sovrimpressione", True):
+            self.overlay.imposta_conferma(c["id"], descrizione, alto=c["alto"], attesa=attesa)
         self.uscita.riprendi()
         # a voce solo cosa (senza il comando: illeggibile), il dettaglio è sul pannello. Il "sì, sempre" si
         # suggerisce una volta per avvio di Jarvis, solo dove vale
@@ -2814,14 +2830,16 @@ class Jarvis:
             suggerimento = " Se vuoi puoi dire anche sì, sempre."
         if c["alto"]:
             # un "sì" detto da una TV o da un'altra persona non deve bastare (idea da jarvis-desktop, jarvis-fr)
-            self.da_dire.put(f"Devo {descrizione.split(':')[0]}. È un'azione delicata: per farla tocca Sì sul "
-                             + ("telefono o sull'orologio" if self.solo_remoto else "tablet")
+            self.da_dire.put(f"Devo {descrizione.split(':')[0]}. È un'azione delicata: per farla "
+                             + ("tocca Sì sul telefono o sull'orologio" if self.solo_remoto else "tocca Sì sul tablet o clicca Conferma sullo schermo")
                              + ". A voce posso solo annullarla.")
         else:
             self.da_dire.put(f"Devo {descrizione.split(':')[0]}. Confermi?{suggerimento}")
         # si ascolta appena finita la domanda
         threading.Thread(target=self._ascolta_conferma_dopo_domanda, args=(c,), daemon=True).start()
         c["esito"].wait(attesa)
+        if hasattr(self, "overlay") and self.imp.get("sovrimpressione", True):
+            self.overlay.imposta_conferma(None)
         self.conferma = None
         self.evento(conferma=None)
         self._fine_conferma()
@@ -3533,6 +3551,9 @@ class Gestore(BaseHTTPRequestHandler):
                                                                 impronta=str(d.get("impronta", ""))[:1000],
                                                                 sempre_ok=bool(d.get("sempre_ok")),
                                                                 alto=bool(d.get("alto")))})
+            if u.path == "/jarvis/interno/conferma-hud":
+                j.conferma_dal_pannello(d.get("id"), bool(d.get("ok")), False)
+                return self.manda(200, {"ok": True})
             if u.path == "/jarvis/interno/promemoria":
                 from datetime import datetime
                 quando = datetime.strptime(str(d.get("quando", "")).strip()[:16], "%Y-%m-%d %H:%M")

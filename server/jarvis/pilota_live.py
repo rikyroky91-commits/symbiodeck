@@ -29,6 +29,7 @@ from pathlib import Path
 from PIL import Image as PILImage
 
 from . import gemini, guardia, orologi, solo_app, trova
+from .guardia_piano import GuardiaPiano, nota_ripetizione
 from .trame import descrivi_azione
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -869,7 +870,7 @@ class PilotaLive:
         return (f"coordinate a occhio {tuple(lontani[0])} non accettate: usa trova(descrizione, azione) per "
                 "cliccare o scrivere, oppure coordinate vicine a un punto che trova ti ha restituito")
 
-    def _esegui_tool_call(self, call_id: str, nome: str, args: dict):
+    def _esegui_tool_call(self, call_id: str, nome: str, args: dict, avviso_piano: str = ""):
         """Esegue lo strumento e risponde. False = sessione chiusa (presa di controllo o troppi errori)."""
         args = dict(args or {})
         azione_fatta = False
@@ -920,6 +921,8 @@ class PilotaLive:
             inferenza=inferenza, guardia=self._ms_guardia,
             azione=round((t_eseguito - t_chiamata) * 1000) - self._ms_guardia,
             assestamento=round((t_assestato - t_eseguito) * 1000), totale=round((t_assestato - t_chiamata) * 1000))
+        if avviso_piano and isinstance(risp, dict) and "risultato" in risp:
+            risp["risultato"] = f"{risp['risultato']}\n{avviso_piano}"
         ws = self._ws
         if ws is not None and not self._ferma_ev.is_set():
             try:
@@ -1019,7 +1022,7 @@ class PilotaLive:
 
     def _ciclo(self):
         ultimo_msg = time.monotonic()
-        ultima_azione, ripetizioni = None, 0
+        guardia_piano = GuardiaPiano(max_ripetizioni=MAX_RIPETIZIONI, ripetibili=_RIPETIBILI)
         dopo_azione = False      # risposta di uno strumento mandata, il modello non ha ancora detto niente dopo
         turno_chiuso_ts = 0.0    # turnComplete arrivato mentre dopo_azione: si aspetta la continuazione
         while not self._ferma_ev.is_set() and self.occupato:
@@ -1061,16 +1064,15 @@ class PilotaLive:
                                                None, escalation=True)
                         return
                     desc = descrivi_azione(f"mcp__schermo__{nome}", args)
-                    chiave = (nome, json.dumps(args, sort_keys=True, ensure_ascii=False))
-                    ripetizioni = ripetizioni + 1 if chiave == ultima_azione else 1
-                    ultima_azione = chiave
-                    if ripetizioni >= MAX_RIPETIZIONI and nome not in _RIPETIBILI:
+                    esito_gp, n_rip = guardia_piano.registra(nome, args)
+                    if esito_gp == "ferma":
                         self._chiudi_con_esito(f"[PASSA_ESECUTORE] Ripeto la stessa azione ({desc or nome}) e lo "
                                                "schermo non cambia.", None, escalation=True)
                         return
+                    avviso_piano = nota_ripetizione(desc or nome, n_rip) if esito_gp == "avviso" else ""
                     if desc:
                         self._su_azione(desc)
-                    if not self._esegui_tool_call(fc.get("id", nome), nome, args):
+                    if not self._esegui_tool_call(fc.get("id", nome), nome, args, avviso_piano=avviso_piano):
                         return
                     if self._ferma_ev.is_set():
                         return

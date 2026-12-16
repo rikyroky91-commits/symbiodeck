@@ -168,10 +168,11 @@ def test_menu_della_sfera():
     w = 1920
     sfera = s.rettangolo_sfera(w)
     cx, cy = (sfera[0] + sfera[2]) // 2, (sfera[1] + sfera[3]) // 2
-    # a riposo c'è la sfera piccola: si clicca solo lei
+    # a riposo c'è la pillola compatta «Controlla PC»: si afferra ovunque sulla pillola, non fuori
     assert st.solo_riposo
     assert s.clic_hud(st, cx, cy, w) == ("menu", True)
-    assert s.clic_hud(st, cx + 26, cy, w) == (None, False)
+    assert s.clic_hud(st, cx + 60, cy, w) == ("menu", True)
+    assert s.clic_hud(st, cx + 120, cy, w) == (None, False)
     # spenta (sfera_sempre=False): il clic passa
     st.applica({"tipo": "sempre", "valore": False}, ora=0.0)
     assert not st.visibile and s.clic_hud(st, cx, cy, w) == (None, False)
@@ -240,8 +241,8 @@ def test_sfera_spostata_e_campo_per_scrivere():
     assert (cx, cy) == (1560, 538)
     assert s.clic_hud(st, cx, cy, w) == ("menu", True)
     assert s.clic_hud(st, 960, 38, w) == (None, False)
-    # non esce dallo schermo
-    assert s.limita_spostamento(5000, -900, w, schermo) == (1920 - 190 - 960, 32 - 38)
+    # non esce dallo schermo (ma può avvicinarsi a tutti i bordi e angoli)
+    assert s.limita_spostamento(5000, -900, w, schermo) == (1920 - 96 - 960, 20 - 38)
     # menu con il campo: prima il campo, poi le voci; il clic nel campo passa alla finestrella
     st.apri_menu(ora=0.0)
     st.campo = True

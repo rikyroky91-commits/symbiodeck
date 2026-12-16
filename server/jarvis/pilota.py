@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import gemini, guardia
 from .esecutore import QUI, Esecutore
+from .guardia_piano import GuardiaPiano, nota_ripetizione
 from .trame import descrivi_azione
 
 _IMMAGINE_RIMOSSA = {"type": "text", "text": "[immagine schermo rimossa per privacy]"}
@@ -515,6 +516,7 @@ class PilotaGemini:
                     "y=1000 in basso. Con la richiesta ricevi già lo schermo com'è adesso.")
 
         storia = [{"role": "user", "parts": [{"text": testo_iniziale}] + self._schermo_iniziale()}]
+        guardia_piano = GuardiaPiano()
         from .orologi import Orologi
         oro = Orologi("gemini", Path(self.dati) / "orologi").inizio(t0)
         try:
@@ -539,7 +541,7 @@ class PilotaGemini:
                 }
                 risposte_tool = []
                 immagini_extra = []
-                st = {"errori": errori_consecutivi, "presa": False, "azioni": 0, "inferenza": True}
+                st = {"errori": errori_consecutivi, "presa": False, "azioni": 0, "inferenza": True, "ripetizione": ""}
 
                 def esegui_chiamata(p):
                     """Una chiamata di strumento (anche mentre il modello scrive ancora). False = fermarsi."""
@@ -551,6 +553,10 @@ class PilotaGemini:
                     args = fc.get("args") or {}
                     st["azioni"] += 1
                     desc = descrivi_azione(f"mcp__schermo__{nome}", args)
+                    esito_gp, n_rip = guardia_piano.registra(nome, args)
+                    if esito_gp == "ferma":
+                        st["ripetizione"] = desc or nome
+                        return False
                     if desc:
                         self._su_azione(desc)
                     if nome in ("clic", "trascina", "passi", "usa_controllo"):
@@ -569,6 +575,8 @@ class PilotaGemini:
                             return False
                         st["errori"] += 1
                         out, jpeg_b64 = {"errore": str(e)}, None
+                    if esito_gp == "avviso" and isinstance(out, dict) and "risultato" in out:
+                        out["risultato"] = f"{out['risultato']}\n{nota_ripetizione(desc or nome, n_rip)}"
                     oro.azione(nome, inferenza=inferenza, totale=round((time.monotonic() - t_strumento) * 1000))
                     risposte_tool.append({"functionResponse": {"name": nome, "response": out}})
                     if jpeg_b64:
@@ -579,6 +587,11 @@ class PilotaGemini:
                 errori_consecutivi = st["errori"]
                 azioni += st["azioni"]
                 oro.segna("feedback")
+                if st["ripetizione"]:
+                    escalation = True
+                    esito_finale = "escalation"
+                    risultato_testo = f"[PASSA_ESECUTORE] Ripeto la stessa azione ({st['ripetizione']}) e lo schermo non cambia."
+                    break
                 if st["presa"]:
                     presa = True
                     esito_finale = "presa_controllo"

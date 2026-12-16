@@ -21,7 +21,9 @@ import socket
 import threading
 import time
 import unicodedata
+import urllib.parse
 import urllib.request
+import webbrowser
 
 import mss
 from mcp.server.mcpserver import Image, MCPServer
@@ -29,9 +31,10 @@ from PIL import Image as PILImage
 from PIL import ImageChops, ImageStat
 
 try:   # importato da Jarvis (pilota Live e Gemini) o avviato come script da Claude Code
-    from . import rischio, solo_app, sottofondo
+    from . import rischio, sicurezza, solo_app, sottofondo
 except ImportError:
     import rischio
+    import sicurezza
     import solo_app
     import sottofondo
 
@@ -950,8 +953,36 @@ def _incolla_interno(testo: str, appunti=None, leggi_campo=None, premi=None, att
     return f"incollati {len(testo)} caratteri"
 
 
+MAX_CARATTERI_SCRIVI = 1000
+
+
+def _normalizza_tasti_sicurezza(combinazione: str) -> str:
+    parti = [p.strip().lower() for p in str(combinazione or "").split("+") if p.strip()]
+    mod = sorted(p for p in parti if p in {"ctrl", "alt", "shift", "win"})
+    altri = [p for p in parti if p not in {"ctrl", "alt", "shift", "win"}]
+    return "+".join(mod + altri)
+
+
+_TASTI_VIETATI = {_normalizza_tasti_sicurezza(t) for t in ("win+l", "ctrl+alt+del", "ctrl+alt+delete", "ctrl+alt+canc")}
+
+
+def _campo_password_attivo() -> bool:
+    """True se il controllo UIA con il focus è un campo password (UIA_IsPasswordPropertyId = 30019)."""
+    if user32 is None or _in_sottofondo():
+        return False
+    try:
+        auto = _uia()
+        with auto.UIAutomationInitializerInThread():
+            el = auto.GetFocusedControl()
+            return bool(el is not None and el.GetPropertyValue(30019))
+    except Exception:
+        return False
+
+
 def _scrivi_veloce(testo: str) -> str:
     """Testi lunghi su una riga incollati (~0,4 s invece di 12 ms a carattere), gli altri digitati."""
+    if len(str(testo or "")) > MAX_CARATTERI_SCRIVI:
+        raise ValueError(f"testo troppo lungo (massimo {MAX_CARATTERI_SCRIVI} caratteri)")
     if len(testo) > SOGLIA_INCOLLA and "\n" not in testo and user32 is not None:
         _controlla_presa_mouse()
         try:
@@ -966,9 +997,19 @@ def _scrivi_veloce(testo: str) -> str:
 @server.tool()
 def scrivi(testo: str, guarda: bool = True):
     """Scrive il testo nella finestra attiva (qualsiasi carattere, anche accentato). Per Invio usa tasti("enter")."""
-    _notifica_overlay({"tipo": "stato", "testo": f"Scrivo: {testo[:30]}", "attivita": "scrive"})
+    if len(str(testo or "")) > MAX_CARATTERI_SCRIVI:
+        raise ValueError(f"testo troppo lungo (massimo {MAX_CARATTERI_SCRIVI} caratteri)")
+    in_password = _campo_password_attivo()
+    if in_password:
+        _notifica_overlay({"tipo": "stato", "testo": "Scrivo in campo protetto", "attivita": "scrive"})
+        if os.environ.get("JARVIS_CONFERME", "irreversibili") != "mai":
+            chiedi = conferma_clic or _chiedi_conferma_http
+            if not chiedi("scrivere in un campo password"):
+                raise ValueError("scrittura in campo password annullata dall'utente")
+    else:
+        _notifica_overlay({"tipo": "stato", "testo": f"Scrivo: {sicurezza.oscura(testo)[:30]}", "attivita": "scrive"})
     esito = _scrivi_veloce(testo)
-    controllo = _controlla_scritto(testo)
+    controllo = "" if in_password else _controlla_scritto(testo)
     if controllo:
         esito = f"{esito}. {controllo}"
     return _risposta_con_guarda(esito, guarda)
@@ -1043,6 +1084,8 @@ def _premi(codici):
 
 
 def _tasti_interno(combinazione: str) -> str:
+    if _normalizza_tasti_sicurezza(combinazione) in _TASTI_VIETATI:
+        raise ValueError("combinazione di sistema bloccata per sicurezza")
     _controlla_presa_mouse()
     if _in_sottofondo():
         return sottofondo.tasti(combinazione, VK)
@@ -1241,15 +1284,58 @@ def normalizza_forme(forme, converti_xy=_vero) -> list:
     return risultato
 
 
+def _mappa_monitor(monitor: int):
+    """Restituisce una funzione `(x, y) -> (vx, vy)` per disegnare su un monitor specifico (SideDesk).
+    Con `monitor == 0` (o un solo monitor disponibile) restituisce `_vero`."""
+    try:
+        m_req = int(monitor or 0)
+    except (TypeError, ValueError):
+        return _vero
+    if m_req == 0:
+        return _vero
+    try:
+        with mss.mss() as m:
+            mons = m.monitors
+        idx = 2 if m_req < 0 else m_req
+        if not 1 <= idx < len(mons):
+            return _vero
+        s = mons[idx]
+    except Exception:
+        return _vero
+    lw = max(1, int(_ultima.get("larghezza") or 1000))
+    lh = max(1, int(_ultima.get("altezza") or 1000))
+
+    def _su_monitor(x, y):
+        rx = max(0.0, min(1.0, float(x) / lw))
+        ry = max(0.0, min(1.0, float(y) / lh))
+        return int(round(s["left"] + rx * s["width"])), int(round(s["top"] + ry * s["height"]))
+
+    return _su_monitor
+
+
 @server.tool()
-def annota(forme: list, secondi: float = 8.0, pulisci: bool = True) -> str:
+def annota(forme: list, secondi: float = 8.0, pulisci: bool = True, monitor: int = 0) -> str:
     """Disegna forme temporanee in sovrimpressione sullo schermo (cerchio, riquadro, freccia, evidenzia, testo,
     passo, tracciato, lista, fumetto, pillola) in coordinate dell'ultimo screenshot, senza cliccare. Una forma con
-    `id` si cambia poi con `aggiorna_annotazione`."""
-    normalizzate = normalizza_forme(forme, _vero)
+    `id` si cambia poi con `aggiorna_annotazione`. Con `monitor >= 2` (o `-1`) disegna sul monitor secondario."""
+    mappa = _mappa_monitor(monitor)
+    normalizzate = normalizza_forme(forme, mappa)
     durata = max(1.0, min(float(secondi), 60.0))
     _notifica_overlay({"tipo": "annota", "forme": normalizzate, "secondi": durata, "pulisci": bool(pulisci)})
     return f"Mostrate {len(normalizzate)} annotazioni per {durata:.0f} secondi."
+
+
+def apri_url(url: str) -> str:
+    """Apre un indirizzo web http/https sicuro nel browser predefinito."""
+    u = str(url or "").strip()
+    if not u or any(c.isspace() or ord(c) < 32 for c in u):
+        raise ValueError("indirizzo web non valido")
+    parsed = urllib.parse.urlparse(u)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise ValueError("schema non consentito per apertura URL")
+    _notifica_overlay({"tipo": "stato", "testo": f"Apro {parsed.netloc[:24]}", "attivita": "clicca"})
+    webbrowser.open(u)
+    return f"aperto {u}"
 
 
 @server.tool()

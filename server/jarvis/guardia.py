@@ -53,6 +53,10 @@ _COMANDI = [
     # comandi offuscati o scaricati ed eseguiti, e file che controllano la guardia stessa
     (r"\bpowershell(?:\.exe)?\b.*\s-(?:e|ec|enc|encodedcommand)\b|\bfrombase64string\b|\b(?:iex|invoke-expression)\b|"
      r"\b(?:certutil|bitsadmin)\b", "eseguire un comando ad alto rischio"),
+    (r"\bpython(?:\d*(?:\.\d+)?)?(?:\.exe)?\b.*-(?:c|m)\b.*\b(?:urllib|requests|http\.client|socket|subprocess|exec|eval)\b|"
+     r"\bnode(?:\.exe)?\b.*-e\b.*\b(?:fetch|https?|child_process)\b|"
+     r"\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b.*\|\s*(?:iex|invoke-expression|sh|bash|powershell|pwsh|cmd)\b|"
+     r"\bstart-process\b|\biex\s*\(", "eseguire un comando ad alto rischio"),
     (r"guardia\.py|impostazioni-claude\.json|permessi\.json|jarvis\.json|[\\/]startup[\\/]",
      "eseguire un comando ad alto rischio su file protetti"),
 ]
@@ -62,7 +66,8 @@ _MCP_PERICOLOSI = re.compile(r"(send|post|publish|reply|delete|remove|trash|crea
                              r"transfer|share|invite|archive|merge|push|upload)", re.I)
 _MCP_LETTURA_SCHERMO = {"schermi", "screenshot", "finestre", "controlli", "annota", "aggiorna_lista", "pulisci_annotazioni",
                         "aggiorna_annotazione"}
-_TASTI_PERICOLOSI = {"alt+f4", "shift+delete", "shift+canc", "ctrl+alt+del", "ctrl+alt+delete", "win+r", "win+x"}
+_TASTI_PERICOLOSI = {"alt+f4", "shift+delete", "shift+canc", "ctrl+alt+del", "ctrl+alt+delete",
+                      "win+r", "win+x", "win+l", "ctrl+alt+end", "ctrl+shift+esc"}
 _SOLO_LETTURA = {"Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite", "Task", "Agent", "ToolSearch",
                  "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "ListMcpResources", "ReadMcpResource"}
 _CARTELLE_SISTEMA = re.compile(r"^[a-z]:\\(windows|program files( \(x86\))?|programdata)\\", re.I)
@@ -133,6 +138,9 @@ def _valuta_schermo_azione(azione, i, livello):
             if regola.search(nome):
                 return f"aprire dal menu Start un comando potenzialmente pericoloso ({descrizione}): {_breve(nome, 60)}"
         return f"aprire l'app {_breve(nome, 40)}" if livello == "sempre" else None
+    if azione == "apri_url":
+        url = str(i.get("url", ""))
+        return f"aprire il sito {_breve(url, 60)}" if livello == "sempre" else None
     if azione == "passi":
         azioni = i.get("azioni")
         if not isinstance(azioni, list) or not azioni or len(azioni) > 25:

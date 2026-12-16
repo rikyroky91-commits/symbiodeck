@@ -268,3 +268,33 @@ class Interruzione:
         self.sopra = 0
         self.ultimi = []
         self.blocchi = 0
+
+
+_CORREZIONE_ASCOLTO = re.compile(
+    r"^(?:(?:ehi|hey)\s+)?(?:jarvis[\s,.:;!?-]*)?"
+    r"(?:(?:no|aspetta|scusa|riprova|fermo|fermati)[\s,.:;!?-]+)*"
+    r"(?:non ho detto questo|non avevo detto questo|hai capito male|non hai capito|"
+    r"ho detto un'?altra cosa|non era quello)"
+    r"(?=$|[\s,.:;!?-])"
+    r"(?:[\s,.:;!?-]+(?:intendevo|volevo dire|ho detto|cioe|cioè|dico|piuttosto)?[\s,.:;!?-]*(.+))?$",
+    re.I,
+)
+
+
+def riconosci_correzione_ascolto(testo: str):
+    """Riconosce «hai capito male» / «non ho detto questo» (idea da airglide MishearingRecovery).
+
+    Restituisce:
+    - None se non è una correzione di ascolto;
+    - "" se è una correzione pura (ferma e riascolta subito in seguito);
+    - "<nuovo comando>" se nella stessa frase c'è anche il comando corretto (preservando le maiuscole).
+    """
+    grezzo = " ".join(str(testo or "").strip().split())
+    if not grezzo:
+        return None
+    norm = grezzo.replace("’", "'").rstrip(" ,.:;!?-")
+    m = _CORREZIONE_ASCOLTO.match(norm)
+    if not m:
+        return None
+    nuovo = (m.group(1) or "").strip(" ,.:;!?-")
+    return nuovo

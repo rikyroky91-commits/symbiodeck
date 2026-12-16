@@ -66,7 +66,35 @@ _DOPPIO = re.compile(r"^(?:doppio clic|doppio click|fai doppio clic|clicca due v
 _DESTRO = re.compile(r"^(?:clic destro|click destro|tasto destro|fai clic destro|clicca col destro)$")
 _DIGITA = re.compile(r"^(?:digita|scrivi testualmente|scrivi la parola|scrivi esattamente) (?P<testo>.+)$")
 _PREMI = re.compile(r"^(?:premi|schiaccia|pigia) (?:il tasto |i tasti |il )?(?P<tasti>.+)$")
-_APRI = re.compile(r"^(?:apri|avvia|lancia|fai partire) (?:l'app |l'applicazione |il programma |)(?P<nome>.+)$")
+_APRI = re.compile(r"^(?:apri|avvia|lancia|fai partire) (?:l'app |l'applicazione |il programma |il sito |la pagina )?(?P<nome>.+)$")
+_VAI_SU = re.compile(r"^vai (?:su|a|sul sito) (?P<nome>.+)$")
+
+_TLD_VALIDI = {
+    "com", "it", "org", "net", "io", "dev", "ai", "app", "edu", "gov", "eu",
+    "co", "uk", "de", "fr", "es", "tv", "me", "gg", "xyz", "cloud", "tech",
+    "info", "news", "shop", "store", "live", "pro",
+}
+_HOST_SICURO = re.compile(r"^(?:https?://)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?:/[^\s<>\"']*)?$", re.I)
+
+
+def url_detto(testo: str):
+    """Converte un dominio parlato («github.com», «amazon.com.», «github punto com») in https://..., o None."""
+    s = " ".join(str(testo or "").strip().split())
+    if not s or len(s) > 160:
+        return None
+    low = s.lower()
+    if any(low.startswith(bad) for bad in ("javascript:", "file:", "data:", "vbscript:")):
+        return None
+    s = re.sub(r"\s+punto\s+", ".", s, flags=re.I)
+    s = s.rstrip(".,;:!?")
+    if " " in s or not _HOST_SICURO.match(s):
+        return None
+    senza_schema = re.sub(r"^https?://", "", s, flags=re.I)
+    host = senza_schema.split("/", 1)[0].lower()
+    parti = host.split(".")
+    if len(parti) < 2 or parti[-1] not in _TLD_VALIDI:
+        return None
+    return s if re.match(r"^https?://", s, flags=re.I) else f"https://{s}"
 
 # nomi detti → nomi di schermo_mcp.VK (prima quelli di più parole)
 _NOMI_TASTI = [
@@ -192,7 +220,7 @@ def capisci(testo, ultimo_scorrimento=None, adesso=None, browser=False, app_esis
         combinazione = tasti_detti(m.group("tasti"))
         return [("tasti", {"combinazione": combinazione})] if combinazione else None
 
-    m = _APRI.match(t)
+    m = _APRI.match(t) or _VAI_SU.match(t)
     if m:
         # «apri la calcolatrice», «apri il blocco note»: l'articolo non fa parte del nome dell'app (provato il
         # 2026-12-16: senza toglierlo la frase passava al pilota, con 10 s in più)
@@ -200,6 +228,9 @@ def capisci(testo, ultimo_scorrimento=None, adesso=None, browser=False, app_esis
         if (len(nome) <= 40 and not re.search(r"\b(?:e|poi|per|dove|che|con|su|in|sul|nel|nella)\b", nome)
                 and app_esiste(nome)):
             return [("apri_app", {"nome": nome})]
+        url = url_detto(nome)
+        if url:
+            return [("apri_url", {"url": url})]
     return None
 
 
@@ -215,6 +246,8 @@ def descrivi(passi) -> str:
             pezzi.append(f"scrivo «{a['testo'][:40]}»")
         elif verbo == "apri_app":
             pezzi.append(f"apro {a['nome']}")
+        elif verbo == "apri_url":
+            pezzi.append(f"apro {a['url']}")
         elif verbo == "clic":
             pezzi.append("doppio clic" if a.get("doppio") else ("clic destro" if a["pulsante"] == "destro" else "clic"))
     return ", ".join(pezzi)
@@ -254,7 +287,7 @@ class Istantanei:
         t = pulisci(testo)
         browser = self._browser() if re.search(r"indietro|avanti|ricarica|aggiorna|scheda|pagina", t) else False
         return capisci(testo, self.ultimo_scorrimento, self._ora(), browser=browser,
-                       app_esiste=self._app_esiste if t.startswith(("apri", "avvia", "lancia", "fai partire")) else
+                       app_esiste=self._app_esiste if t.startswith(("apri", "avvia", "lancia", "fai partire", "vai")) else
                        (lambda n: False))
 
     def esegui(self, passi, livello="irreversibili", chiedi_fn=None) -> str:
@@ -266,7 +299,7 @@ class Istantanei:
         esiti = []
         for verbo, a in passi:
             nome_strumento = {"scorri": "scorri", "tasti": "tasti", "scrivi": "scrivi", "apri_app": "apri_app",
-                              "clic": "clic"}[verbo]
+                              "apri_url": "apri_url", "clic": "clic"}[verbo]
             ok, motivo = guardia.controlla_azione_diretta(f"mcp__schermo__{nome_strumento}", dict(a), livello=livello,
                                                           chiedi_fn=chiedi_fn)
             if not ok:
@@ -282,6 +315,8 @@ class Istantanei:
                 esiti.append(mod._scrivi_veloce(a["testo"]))
             elif verbo == "apri_app":
                 esiti.append(mod._apri_app_interno(a["nome"]))
+            elif verbo == "apri_url":
+                esiti.append(mod.apri_url(a["url"]))
             elif verbo == "clic":
                 esiti.append(mod.clic_qui(a["pulsante"], a.get("doppio", False)))
         return "; ".join(str(e) for e in esiti)
