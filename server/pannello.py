@@ -1622,7 +1622,12 @@ class Gestore(BaseHTTPRequestHandler):
                 and ipaddress.ip_address(self.client_address[0]).is_loopback:
             return "pc"
         if token and secrets.compare_digest(token, cfg["token"]):
-            if not cfg.get("abbinato"):  # primo tablet arrivato con la chiave: l'abbinamento si chiude
+            # primo tablet arrivato con la chiave: l'abbinamento si chiude. Non vale per le richieste di Jarvis e del
+            # pannello stesso (urllib di Python dal PC, con la chiave del tablet): su un PC senza tablet lo davano per
+            # abbinato al primo giro (visto il 2026-12-16) e Jarvis non passava a microfono e casse del PC.
+            interna = ipaddress.ip_address(self.client_address[0]).is_loopback and \
+                (self.headers.get("User-Agent") or "").startswith("Python-urllib")
+            if not cfg.get("abbinato") and not interna:
                 cfg["abbinato"] = True
                 salva_config(cfg)
                 Abbinamento.chiudi()
@@ -3029,6 +3034,11 @@ def avvia_https_xr(principale):
 
 
 def main():
+    try:
+        from jarvis.esecutore import pulisci_ambiente
+        pulisci_ambiente()      # avviato da una sessione di Claude Code: Jarvis non deve ereditarne le variabili
+    except Exception as e:      # Jarvis non installato: il pannello va lo stesso
+        log("ambiente non ripulito:", repr(e)[:120])
     if "--collegamenti" in sys.argv:  # solo crea config.json (se manca) e i collegamenti, poi esce
         crea_collegamenti(carica_config())
         return

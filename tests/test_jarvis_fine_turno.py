@@ -211,6 +211,10 @@ def test_modello_vero_se_presente():
     if not vero.exists():
         print("  (modello vero assente: saltato)")
         return
+    import importlib.util
+    if importlib.util.find_spec("onnxruntime") is None:   # modello scaricato da Jarvis, ma un Python senza onnxruntime
+        print("  (onnxruntime assente: saltato)")
+        return
     f = fine_turno.FineTurno(lambda *a: None)
     f._carica()
     t = time.time()

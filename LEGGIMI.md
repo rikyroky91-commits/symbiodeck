@@ -2166,6 +2166,36 @@ introducendo anche un effetto vetro stile ios 27».
 **Provato**: le pagine nel browser integrato e in Edge senza finestra, a 960x600 e 1280x860; la demo di Jarvis e del
 pannello. **Non provato**: sul tablet SHIELD vero (fluidità), su iPhone e nel visore; `app.html` dentro l'app desktop.
 
+## PC senza tablet e Claude Code dell'app Claude (2026-12-16)
+Richiesta dell'utente, durante la prova sul portatile da lavoro: «claude code gia c'è e l'app deve essere anche
+funzionante per chi vuole solo maverick senza tablet».
+- **Claude Code dell'app Claude** (`jarvis/esecutore.py`, `claude_app_desktop`): chi ha solo l'app Claude per Windows
+  ha già Claude Code in `%LOCALAPPDATA%\Claude-Data\claude_<id>\claude-code\<versione>\<hash>\claude.exe`. Jarvis
+  e la configurazione guidata lo trovano (il più nuovo) quando manca quello da riga di comando. Va fatto l'accesso una
+  volta («Accedi a Claude»): l'app passa le credenziali solo alle sue sessioni, la configurazione ora lo dice invece di
+  «senza abbonamento».
+- **Ambiente pulito**: pannello e Jarvis avviati da dentro una sessione di Claude Code (una prova, un'installazione fatta
+  da un agente) ne ereditavano le variabili (`CLAUDECODE`, `CLAUDE_CODE_*`, `ANTHROPIC_BASE_URL` del proxy dell'app):
+  il Claude Code di Jarvis avrebbe parlato a quella sessione. Si tolgono all'avvio (`pulisci_ambiente`), solo se c'è
+  `CLAUDECODE`; le scelte dell'utente (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, una base URL sua) restano.
+- **Senza tablet** (`jarvis/principale.py`, `audio_senza_tablet`): finché non si è mai abbinato un tablet e microfono e
+  casse non sono scelti a mano, Jarvis usa quelli del PC. La scelta automatica non si salva in `jarvis.json`: al primo
+  tablet abbinato, anche con Jarvis già acceso (`_aspetta_tablet`, ogni 10 s), si torna al tablet. Nella
+  configurazione il tablet è «facoltativo», non un passo rosso.
+- **Abbinamento finto**: Jarvis e il pannello chiamano le API del pannello con la chiave del tablet; il primo giro dava
+  il tablet per «abbinato» anche su un PC che non ne ha mai avuto uno (visto qui: «tablet abbinato: 127.0.0.1»). Ora
+  le richieste urllib di Python dal PC stesso non abbinano (`Gestore.livello`); il tablet vero (WebView, app Android)
+  sì, anche via USB.
+- **«Gemini Live (più veloce)»** nella configurazione prometteva «zero quota Claude» ma lasciava la voce a Haiku: ora
+  sceglie il profilo `gemini` (voce e Maverick con Gemini). Con solo Gemini Claude Code e il suo accesso sono
+  facoltativi (servono per i compiti lunghi).
+**Provato**: `tests/test_senza_tablet.py` (5 test), suite 65 ok; dal vivo su questo portatile (Intel UHD, nessun
+tablet, Python 3.14 in un venv): Jarvis trova il Claude Code dell'app, «nessun tablet abbinato: microfono e casse del
+PC», l'abbinamento non scatta più da solo, la configurazione mostra tablet facoltativo e audio del PC. Corretti anche due
+test che dipendevano dal PC (`test_configura` fingeva il tablet con urllib; `test_jarvis_fine_turno` senza
+onnxruntime). **Non provato**: una frase vera al microfono, l'accesso a Claude e Maverick con la chiave Gemini (li fa
+l'utente), il ritorno al tablet con un tablet vero.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

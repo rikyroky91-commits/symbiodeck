@@ -240,7 +240,14 @@ def jarvis_librerie():
 def trova_claude():
     candidati = [shutil.which("claude"), str(Path.home() / ".local" / "bin" / "claude.exe"),
                  os.path.expandvars(r"%APPDATA%\npm\claude.cmd")]
-    return next((c for c in candidati if c and os.path.exists(c)), None)
+    trovato = next((c for c in candidati if c and os.path.exists(c)), None)
+    if trovato:
+        return trovato
+    try:                        # quello che porta con sé l'app Claude per Windows (jarvis/esecutore.py)
+        from jarvis.esecutore import claude_app_desktop
+        return claude_app_desktop()
+    except Exception:
+        return None
 
 
 def claude_accesso(exe):
@@ -292,6 +299,12 @@ def controlli(cfg, jarvis_risponde=lambda: False, tablet_visti=0, ultima=None, t
     sens = rileva.sensori(ultima, afterburner, rtss, bool(modello_locale.gpu()))
     imp_j = impostazioni_jarvis()
     solo_locale = imp_j.get("emergenza") == "sempre"
+    # solo Gemini (voce e Maverick, dal 2026-12-16): Claude Code serve soltanto per i compiti lunghi, non è un passo
+    # che manca
+    solo_gemini = imp_j.get("modello_voce") == "gemini" and imp_j.get("modello_pilota") in ("live", "gemini")
+    # senza tablet e senza una scelta a mano Jarvis usa microfono e casse del PC (jarvis/principale.py)
+    senza_tablet = not cfg.get("abbinato")
+    dove = {k: imp_j.get(k) or ("pc" if senza_tablet else "tablet") for k in ("microfono", "casse")}
     pubbliche = [r["scheda"] for r in amb.get("rete", []) if not r["privata"]]
     conflitti = amb.get("conflitti", [])
     usb = any(ip in ("127.0.0.1", "::1") for ip in tablet_ip)
@@ -321,10 +334,13 @@ def controlli(cfg, jarvis_risponde=lambda: False, tablet_visti=0, ultima=None, t
                     "un'altra da solo)" if conflitti else "") or "47800 pannello, 47802 Jarvis, 8099 cervello locale"),
         ],
         "tablet": [
-            voce("abbinato", "Tablet abbinato", bool(cfg.get("abbinato")),
+            # senza tablet il resto funziona (Maverick, voce dal PC): è facoltativo, non un passo che manca
+            voce("abbinato", "Tablet abbinato", True if cfg.get("abbinato") else None,
                  ("collegato via USB" if usb else "") + (" e " if usb and wifi else "")
                  + (("in Wi-Fi (" + ", ".join(wifi) + ")") if wifi else "")
-                 + ("" if tablet_visti else ("non collegato adesso" if cfg.get("abbinato") else "")), link=RELEASE_APK),
+                 + ("" if tablet_visti else ("non collegato adesso" if cfg.get("abbinato") else
+                                             "facoltativo: senza tablet Jarvis ascolta e parla con il PC")),
+                 link=RELEASE_APK),
             voce("carica", "Carica ferma all'87% e schermo che segue il PC", True if carica_ok else None,
                  "attivo" if carica_ok else
                  "facoltativo: serve un tablet con root (LineageOS userdebug) collegato via USB"
@@ -333,17 +349,25 @@ def controlli(cfg, jarvis_risponde=lambda: False, tablet_visti=0, ultima=None, t
         ],
         "jarvis": [
             voce("librerie", "Librerie di Jarvis (~3 GB)", librerie, "" if librerie else "si installano da qui"),
-            voce("claude", "Claude Code", bool(exe), exe or ("serve anche per il solo cervello locale: è gratis, "
-                                                                 "l'abbonamento no"), link="https://claude.com/claude-code"),
-            voce("accesso", "Accesso a Claude", None if solo_locale and not connesso else (connesso if exe else False),
+            voce("claude", "Claude Code", True if exe else (None if solo_gemini else False),
+                 (exe + (" (quello dell'app Claude)" if "Claude-Data" in exe else "")) if exe else
+                 "facoltativo con solo Gemini: serve per i compiti lunghi" if solo_gemini else
+                 "serve anche per il solo cervello locale: è gratis, l'abbonamento no",
+                 link="https://claude.com/claude-code"),
+            voce("accesso", "Accesso a Claude",
+                 None if (solo_locale or solo_gemini) and not connesso else (connesso if exe else False),
                  "non serve: Jarvis usa solo il cervello locale" if solo_locale and not connesso else
+                 "facoltativo: con solo Gemini serve per i compiti lunghi" if solo_gemini and not connesso else
+                 # il Claude Code dell'app Claude non ha un accesso suo: l'app lo dà solo alle sue sessioni
+                 "manca l'accesso, una volta sola: «Accedi a Claude» (l'app Claude non lo passa a Jarvis)"
+                 if exe and "Claude-Data" in exe and not connesso else
                  (f"abbonamento {abbonamento}" if connesso and abbonamento else
                   "" if connesso else "senza abbonamento Claude: \"Solo cervello locale\" qui sotto"),
                  solo_locale=solo_locale),
             voce("audio", "Dove ascolta e parla",  True,
-                 f"microfono: {'PC' if imp_j.get('microfono') == 'pc' else 'tablet'} · "
-                 f"casse: {'PC' if imp_j.get('casse') == 'pc' else 'tablet'} · parla e capisce l'italiano",
-                 microfono=imp_j.get("microfono", "tablet"), casse=imp_j.get("casse", "tablet"),
+                 f"microfono: {'PC' if dove['microfono'] == 'pc' else 'tablet'} · "
+                 f"casse: {'PC' if dove['casse'] == 'pc' else 'tablet'} · parla e capisce l'italiano",
+                 microfono=dove["microfono"], casse=dove["casse"],
                  microfono_pc=imp_j.get("microfono_pc", ""), casse_pc=imp_j.get("casse_pc", "")),
             voce("acceso", "Jarvis acceso", jarvis_risponde() if librerie else False,
                  "disattivato in config.json" if cfg.get("jarvis") is False else ""),

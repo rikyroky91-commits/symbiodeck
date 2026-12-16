@@ -601,7 +601,8 @@
     $("emergenza-nota").textContent = ji.emergenza === "sempre" ? "Jarvis non usa Claude: tutto con il cervello locale" : "";
     $("c-profilo").value = ji.modello_emergenza || "27b";
     var modoPc = ji.emergenza === "sempre" ? "locale" : ji.profilo_modelli === "gemini_claude" ? "gemini_claude"
-      : ((ji.modello_pilota === "live" || ji.modello_pilota === "gemini") ? "live" : "claude");
+      : (ji.profilo_modelli === "gemini" || ji.modello_voce === "gemini") ? "live"
+      : ((ji.modello_pilota === "live" || ji.modello_pilota === "gemini") ? "gemini_claude" : "claude");
     Array.prototype.forEach.call(document.querySelectorAll("[data-motore-pc]"), function (b) {
       b.classList.toggle("scelto", b.getAttribute("data-motore-pc") === modoPc);
     });
@@ -622,7 +623,7 @@
       // impostazioni di Jarvis
       var d = m === "locale" ? { profilo_modelli: "locale" }
             : m === "gemini_claude" ? { profilo_modelli: "gemini_claude" }
-            : m === "live" ? { emergenza: "auto", modello_pilota: "live", profilo_modelli: "personalizzato" }
+            : m === "live" ? { profilo_modelli: "gemini" }   // voce e Maverick con Gemini: zero quota Claude
             : { profilo_modelli: "solo_claude" };
       impJarvis(d).catch(function (e) { avviso(e.message, true); });
     };

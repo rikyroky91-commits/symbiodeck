@@ -466,8 +466,11 @@ def test_indirizzi_del_pannello():
     base = f"http://127.0.0.1:{srv.server_address[1]}"
 
     def chiama(percorso, corpo=None, token=PC):
+        intestazioni = {"X-Token": token, "Content-Type": "application/json"}
+        if token != PC:         # come il tablet vero: urllib dal PC stesso non abbina (sono Jarvis e il pannello)
+            intestazioni["User-Agent"] = "Dalvik/2.1.0 (Linux; U; Android 11)"
         r = urllib.request.Request(base + percorso, data=json.dumps(corpo).encode() if corpo is not None else None,
-                                   headers={"X-Token": token, "Content-Type": "application/json"})
+                                   headers=intestazioni)
         try:
             with urllib.request.urlopen(r, timeout=30) as risposta:
                 return risposta.status, json.loads(risposta.read())

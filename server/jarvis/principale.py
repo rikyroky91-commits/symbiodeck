@@ -385,9 +385,39 @@ def carica_impostazioni():
     return imp
 
 
+# Senza tablet (dal 2026-12-16): chi usa solo il PC (Maverick e la voce, niente tablet) non deve sapere che microfono
+# e casse partono «dal tablet». Finché non si è mai abbinato un tablet e non li si è scelti a mano, Jarvis ascolta e
+# parla con quelli del PC. Questa scelta automatica non si salva in jarvis.json: al primo tablet abbinato (anche dopo
+# l'installazione, con Jarvis già acceso) si torna al tablet come sempre.
+AUDIO_AUTOMATICO = set()
+
+
+def audio_senza_tablet(imp):
+    """Mette microfono e casse sul PC se non c'è mai stato un tablet e non sono scelti in jarvis.json."""
+    AUDIO_AUTOMATICO.clear()
+    if tablet_abbinato():
+        return
+    try:
+        salvate = json.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        salvate = {}
+    for k in ("microfono", "casse"):
+        if k not in salvate:
+            imp[k] = "pc"
+            AUDIO_AUTOMATICO.add(k)
+
+
+def tablet_abbinato():
+    try:
+        return bool(json.loads(CONFIG_PANNELLO.read_text(encoding="utf-8")).get("abbinato"))
+    except (OSError, ValueError, AttributeError):
+        return True             # config del pannello illeggibile: si resta come prima
+
+
 def salva_impostazioni(imp):
     tmp = CONFIG.with_suffix(".tmp")
-    tmp.write_text(json.dumps(imp, indent=2, ensure_ascii=False), encoding="utf-8")
+    da_salvare = {k: v for k, v in imp.items() if k not in AUDIO_AUTOMATICO}
+    tmp.write_text(json.dumps(da_salvare, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, CONFIG)
 
 
@@ -397,8 +427,12 @@ class Jarvis:
     def __init__(self):
         DATI.mkdir(exist_ok=True)
         self.imp = carica_impostazioni()
+        audio_senza_tablet(self.imp)
         if aggiorna_modelli(self.imp) or not CONFIG.exists():
             salva_impostazioni(self.imp)
+        if AUDIO_AUTOMATICO:
+            log("nessun tablet abbinato: microfono e casse del PC")
+            threading.Thread(target=self._aspetta_tablet, daemon=True, name="aspetta-tablet").start()
         self.chiave_interna = secrets.token_urlsafe(18)
         self.stato = "riposo" if self.imp["attivo"] else "spento"
         self.eventi = []           # (id, dict) per il flusso SSE del pannello
@@ -570,6 +604,7 @@ class Jarvis:
         if not all(isinstance(e, dict) and e.get("ip") for e in copia["ultron_telefoni"]):
             raise ValueError("ultron_telefoni: un elenco di {nome, ip, mac}")
         self.imp = copia
+        AUDIO_AUTOMATICO.difference_update(nuove)      # scelti a mano: da ora si salvano
         salva_impostazioni(self.imp)
         self._applica()
         self.evento(impostazioni=self.impostazioni_pubbliche())
@@ -601,6 +636,18 @@ class Jarvis:
         if hasattr(self, "stanza"):
             self.stanza.soglia_fronte = self.imp["ultron_fronte"]
             self.telefoni.imposta(self.imp["ultron_telefoni"])
+
+    def _aspetta_tablet(self, ogni=10):
+        """Con l'audio sul PC solo perché non c'era un tablet: al primo tablet abbinato si passa al tablet."""
+        while AUDIO_AUTOMATICO:
+            time.sleep(ogni)
+            if AUDIO_AUTOMATICO and tablet_abbinato():
+                for k in list(AUDIO_AUTOMATICO):
+                    self.imp[k] = PREDEFINITE[k]
+                AUDIO_AUTOMATICO.clear()
+                log("tablet abbinato: microfono e casse tornano al tablet")
+                self._applica()
+                self.evento(impostazioni=self.impostazioni_pubbliche())
 
     def _aec(self):
         voluta = bool(self.imp.get("aec_pc"))
@@ -3782,6 +3829,8 @@ def avvia_tls(j):
 
 def main():
     import ctypes
+    from .esecutore import pulisci_ambiente
+    pulisci_ambiente()          # partito da una sessione di Claude: il suo Claude Code usa il proprio accesso
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateMutexW.restype = ctypes.c_void_p
     main.mutex = k32.CreateMutexW(None, False, "Local\\PannelloPCJarvis")

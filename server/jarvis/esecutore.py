@@ -42,7 +42,8 @@ def claude_valido(percorso):
     if trovato and p == Path(os.path.realpath(trovato)):
         return True
     radici = [Path.home() / ".local" / "bin", os.path.expandvars(r"%APPDATA%\npm"), os.environ.get("ProgramFiles"),
-              os.environ.get("ProgramFiles(x86)"), os.path.expandvars(r"%LOCALAPPDATA%\Programs")]
+              os.environ.get("ProgramFiles(x86)"), os.path.expandvars(r"%LOCALAPPDATA%\Programs"),
+              os.path.expandvars(r"%LOCALAPPDATA%\Claude-Data")]          # quello dell'app Claude
     for r in radici:
         if r and "%" not in str(r):
             base = Path(os.path.realpath(r))
@@ -63,11 +64,58 @@ def cartella_lavoro_valida(percorso):
     return p.is_dir() and not vietate.match(s)
 
 
+def _versione(testo):
+    return tuple(int(n) for n in re.findall(r"\d+", testo)[:4])
+
+
+def claude_app_desktop():
+    """Il Claude Code che l'app Claude per Windows porta con sé (dal 2026-12-16): chi ha solo l'app, senza aver mai
+    installato la riga di comando, ce l'ha già in %LOCALAPPDATA%\\Claude-Data\\claude_<id>\\claude-code\\<versione>\\
+    <hash>\\claude.exe (l'app tiene le ultime versioni: si prende la più nuova). È lo stesso Claude Code: serve solo
+    l'accesso (`claude auth login`), perché l'app passa le credenziali solo alle sue sessioni."""
+    base = Path(os.path.expandvars(r"%LOCALAPPDATA%")) / "Claude-Data"
+    if "%" in str(base) or not base.is_dir():
+        return None
+    try:
+        trovati = [p for p in base.glob("claude_*/claude-code/*/*/claude.exe") if p.is_file()]
+    except OSError:
+        return None
+    if not trovati:
+        return None
+    return str(max(trovati, key=lambda p: (_versione(p.parent.parent.name), p.stat().st_mtime)))
+
+
 def trova_claude(scelto=""):
     candidati = [scelto] if scelto and claude_valido(scelto) else []
     candidati += [shutil.which("claude"), str(Path.home() / ".local" / "bin" / "claude.exe"),
                   os.path.expandvars(r"%APPDATA%\npm\claude.cmd")]
-    return next((c for c in candidati if c and os.path.exists(c)), None)
+    trovato = next((c for c in candidati if c and os.path.exists(c)), None)
+    return trovato or claude_app_desktop()
+
+
+# Variabili che una sessione di Claude Code (o l'app Claude) passa ai programmi che avvia: se il pannello o Jarvis
+# partono da lì (una prova, un'installazione fatta da un agente), il Claude Code di Jarvis le erediterebbe e
+# parlerebbe al proxy di quella sessione invece che col proprio accesso. Si tolgono solo quando c'è CLAUDECODE,
+# cioè quando si è davvero dentro una sessione; le scelte dell'utente (CLAUDE_CONFIG_DIR, CLAUDE_CODE_OAUTH_TOKEN,
+# una ANTHROPIC_BASE_URL messa a mano) restano negli altri casi.
+_DI_SESSIONE = ("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_AGENT_SDK_", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_PREVIEW_",
+                "ANTHROPIC_BASE_URL")
+
+
+def ambiente_senza_sessione(env=None):
+    env = dict(os.environ if env is None else env)
+    if "CLAUDECODE" not in env:
+        return env
+    return {k: v for k, v in env.items()
+            if not k.startswith(_DI_SESSIONE) or k in ("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH")}
+
+
+def pulisci_ambiente():
+    """Toglie da os.environ le variabili della sessione di Claude da cui si è partiti (vedi sopra)."""
+    pulito = ambiente_senza_sessione()
+    for k in list(os.environ):
+        if k not in pulito:
+            del os.environ[k]
 
 
 def amministratore():
@@ -206,7 +254,7 @@ class Esecutore:
         threading.Thread(target=self._scarta_errori, args=(self.proc,), daemon=True).start()
 
     def _ambiente(self):
-        return dict(os.environ)
+        return ambiente_senza_sessione()
 
     def _firma(self):
         return tuple(self.imp.get(k) for k in ("modello_compiti", "effort_compiti", "chrome"))

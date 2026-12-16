@@ -1,0 +1,127 @@
+"""Prove per il PC senza tablet e con il solo Claude Code dell'app Claude (2026-12-16): Jarvis trova il claude.exe
+che l'app porta con sé, non eredita le variabili della sessione di Claude da cui parte, e senza tablet usa microfono e
+casse del PC senza salvarlo (al primo tablet torna al tablet). python tests/test_senza_tablet.py."""
+import json
+import os
+import sys
+import tempfile
+import time
+import types
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+
+from jarvis import esecutore, principale  # noqa: E402
+
+
+def test_claude_dell_app_desktop_il_piu_nuovo():
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d) / "Claude-Data" / "claude_abc123" / "claude-code"
+        for versione in ("2.1.99", "2.1.347", "2.1.345"):
+            exe = base / versione / "e269f208" / "claude.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"x")
+        prima = os.environ.get("LOCALAPPDATA")
+        os.environ["LOCALAPPDATA"] = d
+        try:
+            trovato = esecutore.claude_app_desktop()
+            assert trovato and "2.1.347" in trovato, trovato
+            assert esecutore.claude_valido(trovato)                     # si può anche scegliere a mano
+        finally:
+            os.environ["LOCALAPPDATA"] = prima or ""
+    with tempfile.TemporaryDirectory() as d:
+        os.environ["LOCALAPPDATA"] = d
+        try:
+            assert esecutore.claude_app_desktop() is None               # app Claude non installata
+        finally:
+            os.environ["LOCALAPPDATA"] = prima or ""
+
+
+def test_niente_variabili_della_sessione_di_claude():
+    dentro = {"PATH": "x", "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s", "CLAUDE_CODE_ENTRYPOINT": "desktop",
+              "ANTHROPIC_BASE_URL": "http://127.0.0.1:1/proxy", "CLAUDE_AGENT_SDK_VERSION": "1",
+              "CLAUDE_CODE_OAUTH_TOKEN": "t", "CLAUDE_CONFIG_DIR": "c"}
+    pulito = esecutore.ambiente_senza_sessione(dentro)
+    assert pulito == {"PATH": "x", "CLAUDE_CODE_OAUTH_TOKEN": "t", "CLAUDE_CONFIG_DIR": "c"}
+    fuori = {"PATH": "x", "ANTHROPIC_BASE_URL": "http://mio-server", "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "8"}
+    assert esecutore.ambiente_senza_sessione(fuori) == fuori           # scelte dell'utente: restano
+
+
+def _cartella(abbinato, jarvis=None):
+    d = Path(tempfile.mkdtemp())
+    (d / "config.json").write_text(json.dumps({"token": "t", "abbinato": abbinato}), encoding="utf-8")
+    if jarvis is not None:
+        (d / "jarvis.json").write_text(json.dumps(jarvis), encoding="utf-8")
+    principale.CONFIG_PANNELLO, principale.CONFIG = d / "config.json", d / "jarvis.json"
+    return d
+
+
+def test_senza_tablet_microfono_e_casse_del_pc_non_salvati():
+    vecchi = principale.CONFIG_PANNELLO, principale.CONFIG
+    try:
+        d = _cartella(False)
+        imp = principale.carica_impostazioni()
+        principale.audio_senza_tablet(imp)
+        assert imp["microfono"] == "pc" and imp["casse"] == "pc"
+        principale.salva_impostazioni(imp)
+        salvate = json.loads((d / "jarvis.json").read_text(encoding="utf-8"))
+        assert "microfono" not in salvate and "casse" not in salvate   # la scelta automatica non resta
+
+        _cartella(False, {"microfono": "tablet"})                       # scelto a mano: vince
+        imp = principale.carica_impostazioni()
+        principale.audio_senza_tablet(imp)
+        assert imp["microfono"] == "tablet" and imp["casse"] == "pc"
+
+        _cartella(True)                                                 # c'è un tablet: come sempre
+        imp = principale.carica_impostazioni()
+        principale.audio_senza_tablet(imp)
+        assert imp["microfono"] == "tablet" and imp["casse"] == "tablet" and not principale.AUDIO_AUTOMATICO
+    finally:
+        principale.CONFIG_PANNELLO, principale.CONFIG = vecchi
+        principale.AUDIO_AUTOMATICO.clear()
+
+
+def test_al_primo_tablet_si_torna_al_tablet():
+    vecchi = principale.CONFIG_PANNELLO, principale.CONFIG
+    try:
+        d = _cartella(False)
+        j = types.SimpleNamespace(imp=principale.carica_impostazioni(), applicato=0, eventi=[])
+        principale.audio_senza_tablet(j.imp)
+        j._applica = lambda: setattr(j, "applicato", j.applicato + 1)
+        j.evento = lambda **e: j.eventi.append(e)
+        j.impostazioni_pubbliche = lambda: {}
+        (d / "config.json").write_text(json.dumps({"token": "t", "abbinato": True}), encoding="utf-8")
+        t0 = time.time()
+        principale.Jarvis._aspetta_tablet(j, ogni=0.01)
+        assert time.time() - t0 < 2
+        assert j.imp["microfono"] == "tablet" and j.imp["casse"] == "tablet" and j.applicato == 1
+    finally:
+        principale.CONFIG_PANNELLO, principale.CONFIG = vecchi
+        principale.AUDIO_AUTOMATICO.clear()
+
+
+def test_configurazione_solo_gemini_e_senza_tablet():
+    import configura
+    voci = {}
+
+    def controlli(imp_j, abbinato):
+        configura.impostazioni_jarvis = lambda: imp_j
+        configura.trova_claude = lambda: None
+        r = configura.controlli({"abbinato": abbinato}, ambiente={})
+        return {v["id"]: v for v in r["jarvis"]}
+    originali = configura.impostazioni_jarvis, configura.trova_claude
+    try:
+        voci = controlli({"modello_voce": "gemini", "modello_pilota": "live"}, False)
+        assert voci["claude"]["ok"] is None and voci["accesso"]["ok"] is None      # facoltativo, non «manca»
+        assert voci["audio"]["microfono"] == "pc" and "microfono: PC" in voci["audio"]["dettaglio"]
+        voci = controlli({"modello_voce": "haiku", "modello_pilota": "live"}, True)
+        assert voci["claude"]["ok"] is False and voci["audio"]["microfono"] == "tablet"
+    finally:
+        configura.impostazioni_jarvis, configura.trova_claude = originali
+
+
+if __name__ == "__main__":
+    for nome, f in list(globals().items()):
+        if nome.startswith("test_") and callable(f):
+            f()
+            print("ok", nome)
