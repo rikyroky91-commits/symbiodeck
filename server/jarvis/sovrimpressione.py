@@ -102,9 +102,12 @@ def voci_menu(lavora: bool, in_pausa: bool):
     return voci
 
 
-def rettangolo_sfera(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 0):
+RAGGIO_RIPOSO = 16          # la sfera piccola a riposo: si clicca solo lei, non quello che c'è intorno
+
+
+def rettangolo_sfera(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 0, r: int = 30):
     """(x0, y0, x1, y1) del cerchio della sfera (centro a y=38), quello che si clicca per il menu."""
-    cx, cy, r = offset_x + int(larghezza_monitor) // 2, offset_y + 38, 30
+    cx, cy = offset_x + int(larghezza_monitor) // 2, offset_y + 38
     return (cx - r, cy - r, cx + r, cy + r)
 
 
@@ -126,7 +129,9 @@ def clic_hud(stato, x: int, y: int, larghezza_monitor: int):
         return "chiudi_menu", punto_in_rettangolo(x, y, rettangolo_sfera(larghezza_monitor))
     if stato.attivo and punto_in_rettangolo(x, y, rettangolo_tasto_stop(larghezza_monitor)):
         return "ferma", True
-    if stato.sfera and not stato.nascosto_gioco and punto_in_rettangolo(x, y, rettangolo_sfera(larghezza_monitor)):
+    raggio = RAGGIO_RIPOSO + 4 if stato.solo_riposo else 30
+    if stato.sfera and not stato.nascosto_gioco and punto_in_rettangolo(
+            x, y, rettangolo_sfera(larghezza_monitor, r=raggio)):
         return "menu", True
     return None, False
 
@@ -213,6 +218,15 @@ class StatoSovrimpressione:
         self.menu = None             # [(id, etichetta)] mentre il menu della sfera è aperto
         self.menu_scadenza = 0.0
         self.in_pausa = False        # Jarvis non ascolta (attivo=False nelle impostazioni)
+        # Sfera piccola e ferma anche a riposo (2026-12-16, «non vedo il widget di jarvis»): se no non c'era niente
+        # da cliccare per il menu. Impostazione sfera_sempre di Jarvis.
+        self.sempre = True
+
+    @property
+    def solo_riposo(self) -> bool:
+        """True se c'è da mostrare solo la sfera piccola di riposo (niente pillola, niente animazione)."""
+        return bool(self.sempre and not (self.attivo or self.presenza or self.avviso or self.menu
+                                         or self.annotazioni or self.cursore))
 
     def apri_menu(self, ora: float = None):
         t = time.monotonic() if ora is None else float(ora)
@@ -223,12 +237,13 @@ class StatoSovrimpressione:
     def visibile(self) -> bool:
         if self.nascosto_gioco:
             return False
-        return bool(self.attivo or self.presenza or self.annotazioni or self.cursore or self.avviso or self.menu)
+        return bool(self.attivo or self.presenza or self.annotazioni or self.cursore or self.avviso or self.menu
+                    or self.sempre)
 
     @property
     def sfera(self) -> bool:
         """True se va disegnata la sfera con la pillola (lavoro, presenza, avviso o menu aperto)."""
-        return bool(self.attivo or self.presenza or self.avviso or self.menu)
+        return bool(self.attivo or self.presenza or self.avviso or self.menu or self.sempre)
 
     def stile_corrente(self) -> dict:
         if self.avviso:
@@ -364,6 +379,8 @@ class StatoSovrimpressione:
             self.avviso = {"testo": "Fermato!", "scadenza": t + 1.5}
         elif tipo == "pausa":
             self.in_pausa = bool(msg.get("valore", False))
+        elif tipo == "sempre":
+            self.sempre = bool(msg.get("valore", True))
         elif tipo == "chiudi":
             self.chiudi_richiesto = True
         self.pota(t)
@@ -505,6 +522,10 @@ class GestoreSovrimpressione:
         if attivita:
             payload["attivita"] = attivita
         self.invia(payload)
+
+    def imposta_sempre(self, sempre: bool):
+        """Sfera piccola visibile anche a riposo (per aprire il menu con un clic)."""
+        self.invia({"tipo": "sempre", "valore": bool(sempre)})
 
     def imposta_pausa(self, in_pausa: bool):
         """Jarvis in pausa (non ascolta): il menu offre «Riprendi l'ascolto» invece di «Metti in pausa»."""
@@ -1016,7 +1037,24 @@ def _esegui_processo_windows():
             gdiplus.GdipDeletePen(p_ang)
 
         # 2. Sfera olografica Jarvis in alto al centro (animazione distinta per attività) + pillola HUD con STOP
-        if stato.sfera:
+        if stato.sfera and stato.solo_riposo:
+            # A riposo: sfera piccola e ferma (si ridisegna solo quando cambia qualcosa), grigia in pausa
+            sx, sy = prim_ox + pw_prim // 2, prim_oy + 38
+            col_r = "#8A96A3" if stato.in_pausa else "#39D5FF"
+            rg = RAGGIO_RIPOSO
+            b_r = _brush(_colore_argb(col_r, 40))
+            gdiplus.GdipFillEllipse(g, b_r, ctypes.c_float(sx - rg), ctypes.c_float(sy - rg),
+                                    ctypes.c_float(rg * 2), ctypes.c_float(rg * 2))
+            gdiplus.GdipDeleteBrush(b_r)
+            p_r = _pen(_colore_argb(col_r, 150), 1.6)
+            gdiplus.GdipDrawArc(g, p_r, ctypes.c_float(sx - 11), ctypes.c_float(sy - 11), ctypes.c_float(22),
+                                ctypes.c_float(22), ctypes.c_float(-60), ctypes.c_float(300))
+            gdiplus.GdipDeletePen(p_r)
+            b_r = _brush(_colore_argb(col_r, 170))
+            gdiplus.GdipFillEllipse(g, b_r, ctypes.c_float(sx - 4), ctypes.c_float(sy - 4),
+                                    ctypes.c_float(8), ctypes.c_float(8))
+            gdiplus.GdipDeleteBrush(b_r)
+        elif stato.sfera:
             stile = stato.stile_corrente()
             anim = stile["animazione"]
             sx = prim_ox + pw_prim // 2
@@ -1337,11 +1375,12 @@ def _esegui_processo_windows():
             stato.pota(ora)
             if era_vis != stato.visibile:
                 sporco = True
-            if sporco or (stato.visibile and ora - ultimo_draw >= 0.033):
+            animata = stato.visibile and not stato.solo_riposo
+            if sporco or (animata and ora - ultimo_draw >= 0.033):
                 _disegna(ora)
                 ultimo_draw = ora
                 sporco = False
-            time.sleep(0.02 if stato.visibile else 0.05)
+            time.sleep(0.02 if animata else 0.05)
     finally:
         _ganci(False)
         if icona_messa:

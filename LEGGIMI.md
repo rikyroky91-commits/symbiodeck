@@ -2222,6 +2222,13 @@ funzionante per chi vuole solo maverick senza tablet».
     Jarvis quando è installato in un venv: ora il vbs riceve il Python dell'app (`python_console`). **Provato**:
     pannello fermato, aperto il collegamento → pannello e Jarvis partiti con il Python del venv; poi l'utente ha
     cliccato «Apri Symbiodeck» dal menu (registro: «menu della sfera: apri»).
+  - *Sfera sempre visibile* (l'utente: «ma non vedo il widget di jarvis»): a riposo la sfera era nascosta e non
+    c'era niente da cliccare. Ora resta una sfera piccola e ferma (grigia in pausa), che si ridisegna solo quando
+    cambia qualcosa; si clicca solo il suo cerchio (raggio 20 px), il resto passa alle finestre sotto. Impostazione
+    `sfera_sempre` (predefinita sì) in `jarvis.json`.
+  - *«Hey Jarvis» non sentito*: microfono e voce provati con «Prova adesso» (arriva suono, «Eccomi» detto), ma dopo
+    le 14:22 nessuna parola chiave. Ora il registro scrive «parola chiave sotto la soglia: 0.xx (serve 0.50)» al
+    massimo ogni 3 s, per capire se è la sensibilità, l'eco o il rumore. Causa non ancora trovata.
 - **«Disegna un orologio» non funzionava** (due cause, dal registro e dalla sessione dell'esecutore):
   - *Il pilota non poteva disegnare*: con `coordinate_live="trova"` anche `trascina` doveva partire vicino a un
     punto di `trova`, e per disegnare servono proprio punti scelti a occhio: 5 trascinamenti rifiutati → «3 errori

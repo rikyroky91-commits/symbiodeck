@@ -1251,6 +1251,11 @@ class Jarvis:
             soglia = self.imp["sensibilita"]
             if self.uscita.parla and not self.tablet.aec:
                 soglia += 0.1 if pulita else (0.25 if self.imp["microfono"] == self.imp["casse"] else 0)
+            if 0.15 <= punteggio < soglia and ora - getattr(self, "_quasi_parola", 0.0) > 3:
+                # «dicendo hey jarvis non mi ascolta» (2026-12-16): senza questo non si sapeva se la parola arrivava
+                # appena sotto la soglia (sensibilità da abbassare, eco, rumore) o per niente
+                self._quasi_parola = ora
+                log(f"parola chiave sotto la soglia: {float(punteggio):.2f} (serve {soglia:.2f})")
             if punteggio >= soglia and ora - dopo_attivazione > 1.5 and self.stato != "spento":
                 dopo_attivazione = ora
                 self.parola.reset()
@@ -2415,6 +2420,8 @@ class Jarvis:
         if self.imp.get("sovrimpressione", True):
             self.overlay.avvia()
             self.overlay.imposta_gioco(self.in_gioco)
+            self.overlay.imposta_sempre(self.imp.get("sfera_sempre", True))
+            self.overlay.imposta_pausa(not self.imp.get("attivo", True))
             if self.claude is not None and hasattr(self.claude, "imposta_overlay"):
                 self.claude.imposta_overlay(self.overlay.env())
         else:

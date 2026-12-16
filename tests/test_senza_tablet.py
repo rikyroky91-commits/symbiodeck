@@ -168,9 +168,15 @@ def test_menu_della_sfera():
     w = 1920
     sfera = s.rettangolo_sfera(w)
     cx, cy = (sfera[0] + sfera[2]) // 2, (sfera[1] + sfera[3]) // 2
-    # sfera nascosta: il clic passa
-    assert s.clic_hud(st, cx, cy, w) == (None, False)
+    # a riposo c'è la sfera piccola: si clicca solo lei
+    assert st.solo_riposo
+    assert s.clic_hud(st, cx, cy, w) == ("menu", True)
+    assert s.clic_hud(st, cx + 26, cy, w) == (None, False)
+    # spenta (sfera_sempre=False): il clic passa
+    st.applica({"tipo": "sempre", "valore": False}, ora=0.0)
+    assert not st.visibile and s.clic_hud(st, cx, cy, w) == (None, False)
     st.applica({"tipo": "presenza", "attivita": "ascolto"}, ora=0.0)
+    assert not st.solo_riposo
     assert s.clic_hud(st, cx, cy, w) == ("menu", True)
     assert s.clic_hud(st, 10, 500, w) == (None, False)          # altrove non si prende niente
     st.apri_menu(ora=0.0)
