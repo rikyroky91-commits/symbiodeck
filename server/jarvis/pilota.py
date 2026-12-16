@@ -200,7 +200,8 @@ def _decl_schermo():
     }, "required": ["azione"]}
     forma = {"type": "OBJECT", "properties": {
         "tipo": {"type": "STRING", "description": "cerchio, riquadro, freccia, evidenzia, testo, passo, tracciato, "
-                                                  "lista o fumetto"},
+                                                  "lista, fumetto o pillola (etichetta arrotondata, testo centrato)"},
+        "id": {"type": "STRING", "description": "nome per cambiarla dopo con aggiorna_annotazione"},
         "x": num, "y": num, "x0": num, "y0": num, "x1": num, "y1": num, "raggio": intero,
         "testo": txt, "etichetta": txt, "numero": txt, "colore": txt, "titolo": txt, "spessore": intero,
         "dimensione": intero,
@@ -245,6 +246,10 @@ def _decl_schermo():
                "pulisci": {"type": "BOOLEAN"}}, ("forme",)),
             d("aggiorna_lista", "Spunta o deseleziona una voce (indice 0-based) di una checklist `lista`.",
               {"titolo": {"type": "STRING"}, "indice": {"type": "INTEGER"}, "fatto": {"type": "BOOLEAN"}}, ("indice",)),
+            d("aggiorna_annotazione", "Cambia testo, colore o posizione di una forma di `annota` con quell'`id`, "
+              "senza ridisegnare le altre (punteggi, contatori, etichette che cambiano).",
+              {"id": {"type": "STRING"}, "testo": {"type": "STRING"}, "colore": {"type": "STRING"},
+               "x": {"type": "NUMBER"}, "y": {"type": "NUMBER"}, "secondi": {"type": "NUMBER"}}, ("id",)),
             d("pulisci_annotazioni", "Rimuove le annotazioni dalla sovrimpressione."),
         ]
     }]

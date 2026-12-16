@@ -756,6 +756,27 @@ def test_nuove_forme_e_sovrimpressione_v2():
     assert st.annotazioni[0]["voci"][0]["fatto"] is True
 
 
+def test_lavagna_v3_pillola_e_aggiorna_per_id():
+    norm = schermo_mcp.normalizza_forme(
+        [{"tipo": "pillola", "x": 10, "y": 20, "testo": "Luke 1", "id": "punti"},
+         {"tipo": "cerchio", "x": 5, "y": 5, "raggio": 3}],
+        lambda x, y: (int(x * 2), int(y * 2)))
+    assert norm[0] == {"tipo": "pillola", "x": 20, "y": 40, "testo": "Luke 1", "colore": "#39D5FF", "id": "punti"}
+    assert "id" not in norm[1]
+    assert guardia.valuta("mcp__schermo__aggiorna_annotazione", {"id": "punti"}, livello="sempre") is None
+    assert "aggiorna_annotazione" in pilota_live._SOLO_LETTURA
+
+    st = sovrimpressione.StatoSovrimpressione()
+    st.applica({"tipo": "annota", "forme": norm, "secondi": 5.0}, ora=1.0)
+    st.applica({"tipo": "aggiorna_annotazione", "id": "punti", "testo": "Luke 2", "x": 50, "y": 60,
+                "secondi": 30}, ora=2.0)
+    a = st.annotazioni[0]
+    assert (a["testo"], a["x"], a["y"]) == ("Luke 2", 50, 60) and a["scadenza"] == 32.0
+    assert st.annotazioni[1]["scadenza"] == 6.0, "le altre forme restano come sono"
+    st.applica({"tipo": "aggiorna_annotazione", "id": "nessuna", "testo": "x"}, ora=2.1)
+    assert st.annotazioni[0]["testo"] == "Luke 2"
+
+
 def test_websocket_client_loopback():
     import base64
     import hashlib

@@ -926,7 +926,8 @@ def passi(azioni: list, guarda: bool = True):
 
 
 # ---------------------------------------------------------------- annotazioni
-_TIPI_FORME = {"cerchio", "riquadro", "freccia", "evidenzia", "testo", "passo", "tracciato", "lista", "fumetto"}
+_TIPI_FORME = {"cerchio", "riquadro", "freccia", "evidenzia", "testo", "passo", "tracciato", "lista", "fumetto",
+               "pillola"}
 
 
 def normalizza_forme(forme, converti_xy=_vero) -> list:
@@ -942,7 +943,12 @@ def normalizza_forme(forme, converti_xy=_vero) -> list:
             raise ValueError(f"tipo forma non supportato: {tipo}")
         colore = str(f.get("colore", "#39D5FF"))[:16]
         etichetta = str(f.get("etichetta", ""))[:80]
-        if tipo in ("cerchio", "testo", "passo"):
+        prima = len(risultato)
+        if tipo == "pillola":
+            vx, vy = converti_xy(float(f["x"]), float(f["y"]))
+            risultato.append({"tipo": "pillola", "x": vx, "y": vy, "testo": str(f.get("testo", etichetta))[:60],
+                              "colore": colore})
+        elif tipo in ("cerchio", "testo", "passo"):
             vx, vy = converti_xy(float(f["x"]), float(f["y"]))
             voce = {"tipo": tipo, "x": vx, "y": vy, "colore": colore}
             if tipo == "cerchio":
@@ -996,13 +1002,16 @@ def normalizza_forme(forme, converti_xy=_vero) -> list:
             if etichetta:
                 voce["etichetta"] = etichetta
             risultato.append(voce)
+        if f.get("id") not in (None, "") and len(risultato) > prima:
+            risultato[-1]["id"] = str(f["id"])[:32]   # per aggiorna_annotazione
     return risultato
 
 
 @server.tool()
 def annota(forme: list, secondi: float = 8.0, pulisci: bool = True) -> str:
     """Disegna forme temporanee in sovrimpressione sullo schermo (cerchio, riquadro, freccia, evidenzia, testo,
-    passo, tracciato, lista, fumetto) in coordinate dell'ultimo screenshot, senza cliccare."""
+    passo, tracciato, lista, fumetto, pillola) in coordinate dell'ultimo screenshot, senza cliccare. Una forma con
+    `id` si cambia poi con `aggiorna_annotazione`."""
     normalizzate = normalizza_forme(forme, _vero)
     durata = max(1.0, min(float(secondi), 60.0))
     _notifica_overlay({"tipo": "annota", "forme": normalizzate, "secondi": durata, "pulisci": bool(pulisci)})
@@ -1015,6 +1024,25 @@ def aggiorna_lista(titolo: str = "", indice: int = 0, fatto: bool = True) -> str
     _notifica_overlay({"tipo": "aggiorna_lista", "titolo": str(titolo)[:80],
                        "indice": int(indice), "fatto": bool(fatto)})
     return f"Voce #{indice} aggiornata ({'fatto' if fatto else 'da fare'})."
+
+
+@server.tool()
+def aggiorna_annotazione(id: str, testo: str = "", colore: str = "", x: float = -1, y: float = -1,
+                         secondi: float = 0) -> str:
+    """Cambia una forma già mostrata con `annota` (data con un `id`) senza ridisegnare le altre: testo di una pillola
+    o di un fumetto (punteggi, contatori), colore, posizione (coordinate dell'ultimo screenshot); con secondi > 0
+    resta visibile per altri `secondi`."""
+    msg = {"tipo": "aggiorna_annotazione", "id": str(id)[:32]}
+    if testo:
+        msg["testo"] = str(testo)[:120]
+    if colore:
+        msg["colore"] = str(colore)[:16]
+    if x >= 0 and y >= 0:
+        msg["x"], msg["y"] = _vero(float(x), float(y))
+    if secondi and secondi > 0:
+        msg["secondi"] = max(1.0, min(float(secondi), 60.0))
+    _notifica_overlay(msg)
+    return f"Annotazione «{msg['id']}» aggiornata."
 
 
 @server.tool()

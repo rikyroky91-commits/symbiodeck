@@ -280,6 +280,19 @@ class StatoSovrimpressione:
                 voci = bersaglio.get("voci") or []
                 if 0 <= idx < len(voci) and isinstance(voci[idx], dict):
                     voci[idx]["fatto"] = fatto
+        elif tipo == "aggiorna_annotazione":
+            self.attivita = "annota"
+            ident = str(msg.get("id", ""))
+            for a in self.annotazioni:
+                if ident and str(a.get("id", "")) == ident:
+                    if "testo" in msg:
+                        a["testo"] = str(msg["testo"])[:120]
+                    if "colore" in msg:
+                        a["colore"] = str(msg["colore"])[:16]
+                    if "x" in msg and "y" in msg and "x" in a:
+                        a["x"], a["y"] = int(msg["x"]), int(msg["y"])
+                    if msg.get("secondi"):
+                        a["scadenza"] = t + max(1.0, min(float(msg["secondi"]), 60.0))
         elif tipo == "pulisci":
             self.annotazioni = []
             self.cursore = None
@@ -737,6 +750,11 @@ def _esegui_processo_windows():
         gdiplus.GdipCreateFont(font_family, ctypes.c_float(11.0), 0, 2, ctypes.byref(font_small))
         gdiplus.GdipCreateFont(font_family, ctypes.c_float(18.0), 1, 2, ctypes.byref(font_big))
     gdiplus.GdipCreateStringFormat(0, 0, ctypes.byref(str_fmt))
+    fmt_centro = ctypes.c_void_p()   # testo centrato nelle pillole
+    gdiplus.GdipCreateStringFormat(0, 0, ctypes.byref(fmt_centro))
+    if fmt_centro:
+        gdiplus.GdipSetStringFormatAlign(fmt_centro, 1)       # StringAlignmentCenter
+        gdiplus.GdipSetStringFormatLineAlign(fmt_centro, 1)
 
     # Riquadro della sfera con la pillola (in alto al centro del monitor principale), in coordinate del DIB
     hud_w, hud_h = min(HUD_LARGHEZZA, vw), min(HUD_ALTEZZA, vh)
@@ -790,13 +808,32 @@ def _esegui_processo_windows():
             gdiplus.GdipCreateSolidFill(wt.DWORD(argb), ctypes.byref(b))
             return b
 
-        def _testo(txt, x, y, w, h, argb=0xFFFFFFFF, fnt=font):
+        def _testo(txt, x, y, w, h, argb=0xFFFFFFFF, fnt=font, fmt=None):
             if not fnt or not txt:
                 return
             b = _brush(argb)
             rect = _RECTF(float(x), float(y), float(w), float(h))
-            gdiplus.GdipDrawString(g, str(txt), -1, fnt, ctypes.byref(rect), str_fmt, b)
+            gdiplus.GdipDrawString(g, str(txt), -1, fnt, ctypes.byref(rect), fmt or str_fmt, b)
             gdiplus.GdipDeleteBrush(b)
+
+        def _pillola(x, y, w, h, riempi, bordo):
+            # Rettangolo con i lati corti a semicerchio: due archi chiusi in un percorso
+            path = ctypes.c_void_p()
+            if gdiplus.GdipCreatePath(0, ctypes.byref(path)) != 0 or not path:
+                return False
+            gdiplus.GdipAddPathArc(path, ctypes.c_float(x), ctypes.c_float(y), ctypes.c_float(h), ctypes.c_float(h),
+                                   ctypes.c_float(90), ctypes.c_float(180))
+            gdiplus.GdipAddPathArc(path, ctypes.c_float(x + w - h), ctypes.c_float(y), ctypes.c_float(h),
+                                   ctypes.c_float(h), ctypes.c_float(270), ctypes.c_float(180))
+            gdiplus.GdipClosePathFigure(path)
+            b = _brush(riempi)
+            gdiplus.GdipFillPath(g, b, path)
+            gdiplus.GdipDeleteBrush(b)
+            p = _pen(bordo, 2.0)
+            gdiplus.GdipDrawPath(g, p, path)
+            gdiplus.GdipDeletePen(p)
+            gdiplus.GdipDeletePath(path)
+            return True
 
         # 1. Alone perimetrale morbido multi-livello + staffe angolari HUD sul monitor principale
         if stato.attivo:
@@ -1059,6 +1096,12 @@ def _esegui_processo_windows():
                                           ctypes.c_float(bw), ctypes.c_float(bh))
                 gdiplus.GdipDeletePen(pf)
                 _testo(txt, fx + 12, fy + 6, bw - 24, bh - 10, argb, fnt_u)
+            elif tipo == "pillola":
+                txt = str(f.get("testo", ""))
+                pw_, ph_ = float(max(64, min(360, len(txt) * 10 + 36))), 34.0
+                px_, py_ = f["x"] - vx - pw_ / 2, f["y"] - vy - ph_ / 2   # (x, y) = centro
+                if _pillola(px_, py_, pw_, ph_, 0xE0061019, argb):
+                    _testo(txt, px_ + 10, py_, pw_ - 20, ph_, argb, font, fmt_centro)
 
         gdiplus.GdipDeleteGraphics(g)
         _mostra(compatta)
@@ -1131,6 +1174,8 @@ def _esegui_processo_windows():
             gdiplus.GdipDeleteFontFamily(font_family)
         if str_fmt:
             gdiplus.GdipDeleteStringFormat(str_fmt)
+        if fmt_centro:
+            gdiplus.GdipDeleteStringFormat(fmt_centro)
         gdi32.SelectObject(mem_dc, old_bmp)
         gdi32.DeleteObject(dib)
         gdi32.DeleteDC(mem_dc)

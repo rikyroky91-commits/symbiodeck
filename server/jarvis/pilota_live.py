@@ -57,7 +57,8 @@ MAX_RIPETIZIONI = 4       # stessa azione con gli stessi valori di fila = lo sch
 _RIPETIBILI = {"scorri", "tasti", "attendi"}
 
 # Strumenti che non toccano lo schermo: niente fotogramma nuovo dopo
-_SOLO_LETTURA = {"schermi", "finestre", "controlli", "annota", "aggiorna_lista", "pulisci_annotazioni"}
+_SOLO_LETTURA = {"schermi", "finestre", "controlli", "annota", "aggiorna_lista", "pulisci_annotazioni",
+                 "aggiorna_annotazione"}
 # Strumenti che accettano guarda=: in Live l'immagine di ritorno non arriva al modello (vede il flusso)
 _CON_GUARDA = {"clic", "trascina", "scorri", "scrivi", "tasti", "passi", "usa_controllo", "apri_app"}
 
@@ -602,7 +603,8 @@ class PilotaLive:
             "Le coordinate di clic, trascina, scorri, passi e annota sono nella scala 0-1000 dell'ULTIMO "
             "fotogramma (x=0 bordo sinistro, x=1000 bordo destro, y=0 in alto, y=1000 in basso). Dopo ogni azione ricevi un fotogramma aggiornato prima della risposta "
             "dello strumento: guardalo prima del passo successivo. Puoi disegnare schizzi (`tracciato`), "
-            "checklist spuntabili (`lista` + `aggiorna_lista`) e pillole (`fumetto`) sullo schermo. "
+            "checklist spuntabili (`lista` + `aggiorna_lista`), fumetti e pillole (`pillola` con `id`, poi "
+            "`aggiorna_annotazione` per cambiarne il testo: punteggi, contatori) sullo schermo. "
             "Quando hai finito rispondi con una o due frasi."
         )
         # I modelli Live rispondono solo in AUDIO (provato il 2026-12-15: TEXT → «response modalities (TEXT) is

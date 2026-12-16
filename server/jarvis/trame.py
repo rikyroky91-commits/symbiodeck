@@ -151,6 +151,8 @@ def descrivi_azione(nome, ingresso):
                 return f"Eseguo {n} passi sullo schermo"
             if azione == "annota":
                 return "Annoto lo schermo"
+            if azione == "aggiorna_annotazione":
+                return "Aggiorno un'annotazione sullo schermo"
             if azione == "aggiorna_lista":
                 return "Aggiorno la checklist sullo schermo"
             if azione == "pulisci_annotazioni":

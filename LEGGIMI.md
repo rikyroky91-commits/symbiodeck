@@ -1975,6 +1975,40 @@ messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
   Riprova scritta (08:15): la richiesta va al pilota in 3 s e la conferma superata si salta; il pilota però si è
   fermato per «mouse spostato» dopo il primo clic vero su Firefox. Jarvis usa i pixel veri (DPI per monitor,
   verificato): da capire se l'utente stava muovendo il mouse. **Da riprovare con l'utente al PC.**
+- **Audit Skydive v2 (2026-12-16 sera, fatto nel cloud su Linux)**: un altro agente ha visto il video di Skydive e
+  ha scritto un audit e un piano in tre blocchi. Fatto, con queste scelte diverse dal piano:
+  - *Presa del mouse*: la sospensione per «mouse spostato» ora guarda solo il mouse fisico (Raw Input di
+    `mouse_vero.py`: i movimenti iniettati da Jarvis non contano), servono 3 movimenti oltre 35 px in 0,3 s, e
+    vale solo entro 12 s da un'azione di Jarvis. Il riferimento si azzera a ogni compito (anche per Claude Code,
+    tramite il file `dati/inizio-compito`). Il piano proponeva un hook `WH_MOUSE_LL`: scartato, è quello che
+    rallentava il mouse di tutto il PC.
+  - *Clic irreversibili*: prima di un clic su un pulsante/voce di menu/link che si chiama Invia, Elimina, Paga,
+    Acquista, Conferma ordine, Disinstalla… Jarvis chiede conferma (lettura UI Automation, al massimo 250 ms; se non
+    risponde in tempo il clic passa). Il controllo è in `schermo_mcp.py` e non in `guardia.py` come diceva il piano:
+    l'hook di Claude Code non conosce la scala dello screenshot. Con «Conferme: mai» non chiede.
+  - *Voce di Gemini Live*: la risposta audio di Live si suona subito (24 kHz) invece di passare dalla sintesi
+    vocale; impostazione «Voce di Gemini Live», attiva di base. L'esito già detto da Live non si ripete.
+  - *Attesa dopo un'azione* adattiva (2,5–8 s, il doppio della reazione più lenta vista) invece di 2,5 s fissi.
+  - *Incolla* per testi di una riga oltre 60 caratteri (il piano diceva 25: sotto ~30 non si guadagna), negli
+    appunti rimette il contenuto di prima e non tocca appunti con immagini o file.
+  - *apri_app* cerca prima nel menu Start (`.lnk`, alias tipo «blocco note», nomi simili) e avvia direttamente;
+    la ricerca di Windows resta come riserva.
+  - *Sovrimpressione*: firme GDI+ dichiarate per x64, livello della voce alla sfera, ridisegno del solo riquadro
+    della sfera quando non c'è altro (meno CPU a riposo), cattura con dxcam se c'è (se no mss), ridimensionamento
+    BILINEAR (4K→1024: 32 ms invece di 84).
+  - *Lavagna v3*: forma `pillola` arrotondata e `aggiorna_annotazione` per cambiare per `id` testo, colore o
+    posizione di una forma senza ridisegnare le altre.
+  - *Installazione*: le librerie CUDA solo con scheda NVIDIA (`requirements-jarvis-nvidia.txt`), Jarvis
+    installabile senza Claude Code, pulsante «Prova adesso» in Configura (microfono, sfera, schermo, voce).
+  - *Non fatto di proposito*: «Modalità Live Diretta» (microfono sempre aperto verso Google: privacy, e l'eco va
+    tarata sull'hardware vero) e il doppio microfono. Da fare a casa, con prove dal vivo.
+  - Errore nell'audit: `docs/piano-skydive.md` citava già `gemini-4-live` per Live; corretta solo la riga su
+    `gemini-3.8-flash` (REST, non Live).
+  Provato: suite completa e test Skydive su Linux (tutto verde, i test solo Windows saltati). **Non provato su
+  Windows**: Raw Input, UI Automation, appunti, dxcam, GDI+ della pillola, sovrimpressione compatta, avvio diretto
+  delle app, «Prova adesso», voce di Live. Da verificare al PC: Firefox con due comandi senza falsi stop, stop vero
+  se l'utente muove il mouse, conferma su Invia/Elimina, Blocco note ≤ 4,5 s e Bluetooth ≤ 5 s, interruzione della
+  voce di Live parlando, CPU a riposo.
 **Non ancora provato dal vivo**: comandi a voce (dal tablet e dal microfono del PC) con il widget sullo schermo.
 **Ancora da fare**: microfono diretto a Live (oggi la voce passa da STT → modello voce → `pilota`), hook di
 mouse/tastiera della sovrimpressione solo durante il lavoro, misure sui 5 compiti di prova.

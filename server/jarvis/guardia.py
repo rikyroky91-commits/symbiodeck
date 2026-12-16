@@ -60,7 +60,8 @@ _COMANDI = [(re.compile(p, re.I), d) for p, d in _COMANDI]
 
 _MCP_PERICOLOSI = re.compile(r"(send|post|publish|reply|delete|remove|trash|create_event|update_event|purchase|buy|pay|"
                              r"transfer|share|invite|archive|merge|push|upload)", re.I)
-_MCP_LETTURA_SCHERMO = {"schermi", "screenshot", "finestre", "controlli", "annota", "aggiorna_lista", "pulisci_annotazioni"}
+_MCP_LETTURA_SCHERMO = {"schermi", "screenshot", "finestre", "controlli", "annota", "aggiorna_lista", "pulisci_annotazioni",
+                        "aggiorna_annotazione"}
 _TASTI_PERICOLOSI = {"alt+f4", "shift+delete", "shift+canc", "ctrl+alt+del", "ctrl+alt+delete", "win+r", "win+x"}
 _SOLO_LETTURA = {"Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite", "Task", "Agent", "ToolSearch",
                  "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "ListMcpResources", "ReadMcpResource"}
