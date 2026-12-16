@@ -437,6 +437,9 @@ class Jarvis:
             log("nessun tablet abbinato: microfono e casse del PC")
             threading.Thread(target=self._aspetta_tablet, daemon=True, name="aspetta-tablet").start()
         self.chiave_interna = secrets.token_urlsafe(18)
+        # la conosce solo la sovrimpressione: la chiave interna ce l'hanno anche l'esecutore e i server MCP, che
+        # altrimenti potrebbero darsi da soli il Sì della scheda Conferma / Annulla
+        self.chiave_hud = secrets.token_urlsafe(18)
         self.stato = "riposo" if self.imp["attivo"] else "spento"
         self.eventi = []           # (id, dict) per il flusso SSE del pannello
         self.cond = threading.Condition()
@@ -496,7 +499,7 @@ class Jarvis:
         self.tts_riserva = SintesiMaschile(log)
         self.claude = None
         self.blocco_cervello = threading.Lock()
-        self.overlay = GestoreSovrimpressione(PORTA, self.chiave_interna, log=log)
+        self.overlay = GestoreSovrimpressione(PORTA, self.chiave_interna, log=log, chiave_hud=self.chiave_hud)
         self.cambia_cervello(locale=False)
         self.frasi = Frasi()
         self.da_dire = queue.Queue()
@@ -3552,6 +3555,8 @@ class Gestore(BaseHTTPRequestHandler):
                                                                 sempre_ok=bool(d.get("sempre_ok")),
                                                                 alto=bool(d.get("alto")))})
             if u.path == "/jarvis/interno/conferma-hud":
+                if not secrets.compare_digest(self.headers.get("X-Conferma-Hud", ""), j.chiave_hud):
+                    return self.manda(403, {"errore": "riservato alla scheda di conferma"})
                 j.conferma_dal_pannello(d.get("id"), bool(d.get("ok")), False)
                 return self.manda(200, {"ok": True})
             if u.path == "/jarvis/interno/promemoria":

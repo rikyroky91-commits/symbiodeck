@@ -26,6 +26,14 @@ jobs:
       - name: Build Symbiodeck.exe launcher
         run: python server/app_desktop.py --crea-exe --portabile Symbiodeck.exe
 
+      # solo i file tracciati da git: nell'installer non finisce mai niente della cartella di lavoro
+      - name: Prepare tracked sources
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          git archive --format=zip -o dist/sorgenti.zip HEAD
+          Expand-Archive dist/sorgenti.zip dist/sorgenti
+
       - name: Install Inno Setup & build Symbiodeck-Setup.exe
         shell: pwsh
         run: |
@@ -44,8 +52,15 @@ jobs:
 
       - name: Attach to GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            Symbiodeck.exe
-            dist/Symbiodeck-Setup.exe
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        # la release deve esserci gia' con PannelloPC.apk: README e configurazione guidata mandano a "latest" per l'APK
+        run: |
+          $file = gh release view $env:TAG --json assets --jq '.assets[].name'
+          if ($LASTEXITCODE -ne 0 -or $file -notcontains 'PannelloPC.apk') {
+            Write-Error "Crea prima la release con l'APK: gh release create $env:TAG PannelloPC.apk"
+            exit 1
+          }
+          gh release upload $env:TAG Symbiodeck.exe dist/Symbiodeck-Setup.exe --clobber

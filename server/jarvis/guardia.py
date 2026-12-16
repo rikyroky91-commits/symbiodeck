@@ -56,7 +56,15 @@ _COMANDI = [
     (r"\bpython(?:\d*(?:\.\d+)?)?(?:\.exe)?\b.*-(?:c|m)\b.*\b(?:urllib|requests|http\.client|socket|subprocess|exec|eval)\b|"
      r"\bnode(?:\.exe)?\b.*-e\b.*\b(?:fetch|https?|child_process)\b|"
      r"\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b.*\|\s*(?:iex|invoke-expression|sh|bash|powershell|pwsh|cmd)\b|"
-     r"\bstart-process\b|\biex\s*\(", "eseguire un comando ad alto rischio"),
+     r"\biex\s*\(", "eseguire un comando ad alto rischio"),
+    # aprire un programma è normale (esecutore.md dice di usare Start-Process e start); a rischio è aprire una shell,
+    # uno script o un installatore, o chiedere i permessi di amministratore
+    (r"(?:\b(?:start-process|saps)\b|" + _INIZIO + r"start\s)[^;|\n]*(?:\s-verb\b|"
+     r"\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|msiexec)\b|"
+     r"\.(?:ps1|bat|cmd|vbs|vbe|js|jse|wsf|hta|msi|reg|scr)\b)", "eseguire un comando ad alto rischio"),
+    # rispondere da soli a una conferma di Jarvis: la deve dare l'utente
+    (r"/jarvis/(?:interno/)?conferma|\bx-(?:interno|conferma-hud)\b|\bjarvis_(?:interno|hud)\b",
+     "eseguire un comando ad alto rischio sulle conferme di Jarvis"),
     (r"guardia\.py|impostazioni-claude\.json|permessi\.json|jarvis\.json|[\\/]startup[\\/]",
      "eseguire un comando ad alto rischio su file protetti"),
 ]

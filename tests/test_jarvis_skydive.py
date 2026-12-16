@@ -118,6 +118,7 @@ def test_presa_mouse_senza_azioni_recenti_non_ferma():
         sm._controlla_presa_mouse()          # azione vecchia: nessuno stop
         sm._ultima_pos_jarvis.update(xy=(10, 10), ts=time.monotonic())
         sm._controlla_presa_mouse()          # i movimenti di prima dell'azzeramento non contano
+        time.sleep(0.05)     # Windows con Python < 3.13: time.monotonic avanza a scatti di ~15 ms
         for _ in range(5):
             sm._presa.movimento(20, 20)
         try:
@@ -138,6 +139,9 @@ def test_presa_mouse_senza_azioni_recenti_non_ferma():
 def test_presa_mouse_attiva_solo_se_raw_input_parte():
     """Se la finestra di Raw Input non si registra, la presa resta sul confronto della posizione del cursore: prima
     diventava attiva comunque e lo stop col mouse spariva senza dirlo."""
+    if sys.platform != "win32":      # usa le API di Windows già all'import: qui basta un modulo con `avvia`
+        import types
+        sys.modules.setdefault("mouse_vero", types.SimpleNamespace(avvia=None))
     import mouse_vero
     sm = schermo_mcp
     vecchi = (sm.user32, sm._presa, dict(sm._presa_avviata), mouse_vero.avvia)

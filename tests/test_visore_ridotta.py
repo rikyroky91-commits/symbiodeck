@@ -49,3 +49,8 @@ def test_diretta_di_una_finestra_ridotta_manda_fotogrammi():
             mock.patch.object(visore, "_cattura_zona", lambda *a: _Img()):
         primo = next(visore.diretta(hwnd=123, fps=30))
     assert primo.startswith(b"\xff\xd8") and u.chiamate == [4]
+
+
+if __name__ == "__main__":
+    import pytest
+    raise SystemExit(pytest.main([__file__, "-q"]))

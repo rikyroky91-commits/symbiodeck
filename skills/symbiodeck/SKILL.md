@@ -7,9 +7,10 @@ description: Verifica la prontezza di SymbioDeck/Jarvis con `dottore --json` e c
 
 ## 1. Verifica locale (`dottore`)
 
-Esegui prima la diagnostica strutturata in locale (non invia mai chiavi, prompt o pixel dello schermo):
+Dalla cartella `server` del progetto, esegui prima la diagnostica strutturata in locale (non invia mai chiavi, prompt o pixel dello schermo):
 
 ```powershell
+cd server
 python -m jarvis.dottore --json
 ```
 
@@ -17,7 +18,7 @@ Se `status` è `"issues"`, applica i comandi elencati in `next_steps` o nei sing
 
 ## 2. Collega SymbioDeck come server MCP (non distruttivo)
 
-Stampa la configurazione stdio esatta per il tuo ambiente Python corrente:
+Sempre da `server`, stampa la configurazione stdio esatta per il tuo ambiente Python corrente:
 
 ```powershell
 python -m jarvis.dottore --mcp-config
