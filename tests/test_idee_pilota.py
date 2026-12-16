@@ -1,6 +1,6 @@
-"""Prove per le idee prese da Freefall (MIT, github.com/walidboulanouar/freefall) il 2026-12-16: conferma dal testo
+"""Prove per le idee del 2026-12-16 sul pilota (fonte: progetto MIT walidboulanouar, vedi LEGGIMI): conferma dal testo
 del dialogo, trova nel pilota Live, comandi istantanei, note per app, tolleranza assistiva, orologi, privata a
-finestra singola, pilota Gemini in streaming e profili dei modelli. python tests/test_idee_freefall.py."""
+finestra singola, pilota Gemini in streaming e profili dei modelli. python tests/test_idee_pilota.py."""
 import sys
 import tempfile
 from pathlib import Path

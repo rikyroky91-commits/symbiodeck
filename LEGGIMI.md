@@ -2075,12 +2075,12 @@ messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
 **Ancora da fare**: microfono diretto a Live (oggi la voce passa da STT → modello voce → `pilota`), hook di
 mouse/tastiera della sovrimpressione solo durante il lavoro, misure sui 5 compiti di prova.
 
-## Idee da Freefall: trova-bersaglio, istantanei, note per app, orologi, sottofondo, profili (2026-12-16)
+## Pilota più preciso e più veloce: trova-bersaglio, istantanei, note per app, orologi, sottofondo, profili (2026-12-16)
 Richiesta dell'utente: «analizza questa repo [walidboulanouar/freefall] e vedi se possiamo prendere qualcosa», poi
 «implementa tutto. per i modelli metti sempre la modalità di scelta ma nel mio personalissimo caso abbiamo
-utilizziamo gemini e claude nella loro combinazione piu veloce e affidabile possibile». Idee da Freefall (MIT,
+utilizziamo gemini e claude nella loro combinazione piu veloce e affidabile possibile». Idee prese da un progetto MIT (
 https://github.com/walidboulanouar/freefall), riscritte in Python; ogni modulo cita il file d'origine. Branch
-`claude/idee-freefall`.
+`main`.
 1. **Pulsanti rischiosi anche nei dialoghi** (`rischio.py`): oltre all'etichetta («Elimina») si legge il testo del
    dialogo attorno («l'azione non potrà essere annullata», «modifiche non salvate»): «OK» lì chiede conferma, «Annulla»
    no. Le lettere sosia cirilliche/greche e i caratteri invisibili non ingannano più il controllo (NFKC).
@@ -2115,7 +2115,7 @@ https://github.com/walidboulanouar/freefall), riscritte in Python; ogni modulo c
    compiti Opus (medio), Maverick in Live con `gemini-4-live` e clic con «trova», REST/trova con
    `gemini-3.8-flash`, streaming, Turbo e istantanei accesi. Gli altri: solo_claude, gemini, locale. Nuovo pulsante
    «Gemini + Claude (consigliato)» nella configurazione e righe nelle impostazioni (tablet, PC, 6 lingue).
-**Provato** (portatile, senza Jarvis): `tests/test_idee_freefall.py` (20 test, anche Live con WebSocket finto che
+**Provato** (portatile, senza Jarvis): `tests/test_idee_pilota.py` (20 test, anche Live con WebSocket finto che
 usa `trova` e un flusso Gemini che cade a metà senza ripetere il clic), suite completa `python tests/tutti.py`, banco
 di velocità con modello finto.
 **Non provato dal vivo**: niente Gemini vero, niente UI Automation e PostMessage su app reali, niente voce. Da
@@ -2160,7 +2160,7 @@ introducendo anche un effetto vetro stile ios 27».
   gli eventi veri (ascolto, pilota, risposta, «nel frattempo» in parallelo); `?demo=pannello` mostra il pannello con
   dati finti di un gioco. Non si collega al PC e non manda niente.
 - **README** (inglese e italiano): sezione «Clip» con la GIF della demo, la GIF di Maverick di prima e tre screenshot
-  del vetro (`docs/clip/`), e «Novità di dicembre 2026» con tutto il lavoro da Freefall e airglide.
+  del vetro (`docs/clip/`), e «Novità di dicembre 2026» con tutto il lavoro di dicembre.
   `docs/clip/gira_clip.py` rigira le clip con Edge senza finestra (tempo virtuale, un fotogramma alla volta, GIF con
   Pillow, senza ffmpeg).
 **Provato**: le pagine nel browser integrato e in Edge senza finestra, a 960x600 e 1280x860; la demo di Jarvis e del
@@ -2242,6 +2242,20 @@ funzionante per chi vuole solo maverick senza tablet».
   - **Provato**: la finestrella prende il primo piano (lanciata da sola); dopo il riavvio l'utente ha cliccato la
     sfera e il campo si è aperto (processo `campo_scrivi` nel registro dei processi). Test: posizione, menu sopra o
     sotto, clic nel campo che passa, origine nei compiti.
+  - *Ascolto di seguito: voce vicina e contesto* (l'utente: «va bene il microfono aperto per avere una discussione
+    più naturale ma deve capire i contesti e anche quando parlo io o una voce lontana della stanza»): il microfono
+    resta aperto dopo le risposte, con due filtri sulle frasi senza «Hey Jarvis» (`jarvis/chi_parla.py`):
+    1. *Voce vicina*: il volume del parlato delle frasi dette dopo «Hey Jarvis» (la tua voce, alla tua distanza) fa
+       da riferimento (`jarvis-dati/voce-utente.json`); una frase di seguito più bassa di 12 dB
+       (`margine_voce_db`) si scarta senza trascriverla («voce lontana, non la ascolto» nel registro).
+       `filtro_voce_lontana` per spegnerlo.
+    2. *Contesto*: la frase trascritta e l'ultima cosa detta da Jarvis vanno a Gemini Flash (o al modello leggero):
+       «era rivolta a Jarvis?». «Jarvis» nella frase vale sì senza chiedere; nel dubbio o senza risposta si tiene.
+       Caso vero del 2026-12-16: «Well you got it.» preso per la risposta a «vuoi che lo salvi?».
+       `filtro_contesto` per spegnerlo.
+    **Non provato dal vivo**: serve che l'utente dica «Hey Jarvis» qualche volta per il riferimento della voce.
+  - *Nome*: l'utente non vuole il nome del progetto da cui sono venute le idee («non usare quel nome»): il test è
+    ora `tests/test_idee_pilota.py`, la sezione «Pilota più preciso e più veloce»; il nome resta solo nei crediti.
 - **«Disegna un orologio» non funzionava** (due cause, dal registro e dalla sessione dell'esecutore):
   - *Il pilota non poteva disegnare*: con `coordinate_live="trova"` anche `trascina` doveva partire vicino a un
     punto di `trova`, e per disegnare servono proprio punti scelti a occhio: 5 trascinamenti rifiutati → «3 errori
@@ -2252,7 +2266,7 @@ funzionante per chi vuole solo maverick senza tablet».
     può dare il suo verdetto e Claude Code blocca ogni strumento. Ora `trova_git_bash` lo trova (da `git` nel PATH
     o nei posti soliti) e `CLAUDE_CODE_GIT_BASH_PATH` si passa a Claude Code. Provato a mano con il `claude.exe`
     dell'app e le impostazioni di Jarvis: senza la variabile il comando PowerShell è bloccato, con la variabile va.
-**Provato**: `tests/test_senza_tablet.py` (9 test), suite 65 ok; menu e Git Bash anche in `test_senza_tablet`, trascina e verbi in `test_idee_freefall`; dal vivo su questo portatile (Intel UHD, nessun
+**Provato**: `tests/test_senza_tablet.py` (9 test), suite 65 ok; menu e Git Bash anche in `test_senza_tablet`, trascina e verbi in `test_idee_pilota`; dal vivo su questo portatile (Intel UHD, nessun
 tablet, Python 3.14 in un venv): Jarvis trova il Claude Code dell'app, «nessun tablet abbinato: microfono e casse del
 PC», l'abbinamento non scatta più da solo, la configurazione mostra tablet facoltativo e audio del PC. Corretti anche due
 test che dipendevano dal PC (`test_configura` fingeva il tablet con urllib; `test_jarvis_fine_turno` senza

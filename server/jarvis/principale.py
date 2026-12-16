@@ -25,8 +25,8 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, gemini, istantanei, lezioni, llm_locale, \
-    memoria, muse, note_app, profili, schede, tastiera, ultron, visore
+from . import annulla, audio, bacchetta, casa_voce, chi_parla, diario, fine_turno, gemini, istantanei, lezioni, \
+    llm_locale, memoria, muse, note_app, profili, schede, tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale, SintesiMaschile
 from .esecutore import cartella_lavoro_valida, claude_valido, trova_claude
@@ -112,7 +112,7 @@ PREDEFINITE = {
     "esito_diretto": True,         # esito breve dell'esecutore detto subito, senza un altro turno della voce
     "turbo": False,                # Maverick turbo: «apri, clicca, scrivi…» dritti al pilota, senza il modello voce
     "istantanei": True,            # «scorri giù», «ancora», «premi invio», «scheda successiva»: senza nessun modello
-    # dal 2026-12-16, idee da Freefall (MIT): vedi LEGGIMI «Idee da Freefall»
+    # dal 2026-12-16: vedi LEGGIMI «Pilota più preciso e più veloce»
     "profilo_modelli": "personalizzato",   # personalizzato | gemini_claude | solo_claude | gemini | locale (profili.py)
     "coordinate_live": "trova",    # trova: il pilota Live nomina il bersaglio (trova.py) | libere: clic dove vede
     "gemini_trova_modello": "",    # modello che trova il bersaglio sullo schermo ("" = gemini_modello)
@@ -456,6 +456,8 @@ class Jarvis:
                                attiva=lambda: bool(self.imp.get("memoria", True)))
         memoria.ATTUALE = self.memoria      # i prompt di voce, esecutore e cervello locale la includono
         # lezioni dai suoi errori e dalle domande (lezioni.py): anche loro in fondo ai prompt
+        # la tua voce, misurata dopo «Hey Jarvis»: nell'ascolto di seguito le voci molto più basse si scartano
+        self.voce_utente = chi_parla.VoceUtente(DATI / "voce-utente.json", self.imp.get("margine_voce_db", 12))
         self.lezioni = lezioni.Lezioni(DATI / "lezioni.json", estrai=self._estrai, log=log,
                                        attiva=lambda: bool(self.imp.get("lezioni", True)))
         memoria.ALTRI_BLOCCHI[:] = [self.lezioni.blocco_prompt]
@@ -1199,6 +1201,9 @@ class Jarvis:
         self.parola = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
         vad = VAD()
         frase, parlato, silenzio, inizio_ascolto, ultimo_livello = [], False, 0, 0.0, 0.0
+        livelli_frase, stato_frase = [], None     # volume del parlato e stato in cui è cominciata (chi_parla.py)
+        if not hasattr(self, "voce_utente"):     # Jarvis fatto a mano (prove): un riferimento vuoto, non filtra
+            self.voce_utente = chi_parla.VoceUtente()
         dopo_attivazione = 0.0
         sopra_voce, interruzione = [], Interruzione()
         # con la cancellazione dell'eco sul PC: un'Interruzione a parte che impara solo dal segnale già pulito e
@@ -1337,6 +1342,7 @@ class Jarvis:
             if self.stato not in ascolta:
                 self.utente_parla = False
                 inizio_ascolto = 0
+                livelli_frase, stato_frase = [], None
                 continue
             if self.uscita.parla or self._coda_eco(aec):
                 inizio_ascolto = 0
@@ -1346,6 +1352,9 @@ class Jarvis:
             voce = vad.predict(blocco, frame_size=640) > 0.5
             frase.append(blocco)
             if voce:
+                if not parlato:
+                    stato_frase = self.stato
+                livelli_frase.append(chi_parla.livello_db(rms))
                 parlato, silenzio = True, 0
                 self.utente_parla = True
                 anticipo = None              # hai ripreso a parlare: quella trascrizione non vale più
@@ -1398,10 +1407,23 @@ class Jarvis:
                     log(f"frase chiusa prima: fine turno (p={finita:.2f}, {silenzio * 0.08:.2f}s di silenzio)")
                 turno = None
                 pcm = np.concatenate(frase)
+                inizio_prima = inizio_ascolto
                 frase, parlato, silenzio, inizio_ascolto = [], False, 0, 0
                 self.utente_parla = False
                 vad.reset_states()
                 tipo_voce = "voce"
+                db, sf = chi_parla.livello_frase(livelli_frase), stato_frase
+                livelli_frase, stato_frase = [], None
+                if sf == "ascolto":          # detta dopo «Hey Jarvis»: è la tua voce, alla tua distanza
+                    self.voce_utente.aggiorna(db)
+                elif sf in ("seguito", "penso", "lavoro") and self.imp.get("filtro_voce_lontana", True) \
+                        and self.voce_utente.lontana(db):
+                    log(f"voce lontana, non la ascolto: {db:.0f} dB (la tua: {self.voce_utente.livello:.0f} dB)")
+                    inizio_ascolto = inizio_prima    # il tempo per rispondere non si allunga
+                    anticipo = None
+                    continue
+                if sf == "seguito":
+                    tipo_voce = "voce_seguito"   # senza parola chiave: si guarda il contesto (chi_parla.per_jarvis)
                 if sguardo_da is not None:
                     quota = self.stanza.sguardo_tra(sguardo_da, ora)
                     sguardo_da = None
@@ -1580,11 +1602,17 @@ class Jarvis:
         while True:
             tipo, dato = self.richieste.get()
             try:
-                if tipo in ("voce", "voce_sguardo"):
+                if tipo in ("voce", "voce_sguardo", "voce_seguito"):
                     t0 = time.time()
                     testo = self._trascrivi_frase(dato)
                     log("capito", f"({time.time() - t0:.1f}s{', anticipato' if isinstance(dato, tuple) else ''}):",
                         testo)
+                    if tipo == "voce_seguito" and self.imp.get("filtro_contesto", True) \
+                            and not self._per_jarvis(testo):
+                        log("frase della stanza, non per Jarvis:", repr(testo))
+                        if not self.claude.occupato and not self.claude.lavora_in_sottofondo():
+                            self.imposta_stato("seguito" if self.conversazione else "riposo")
+                        continue
                     if tipo == "voce_sguardo" and not frase_per_jarvis(testo):
                         log("ultron: senza parola chiave e troppo corta o vuota, lascio stare:", repr(testo))
                         if not self.claude.occupato and not self.claude.lavora_in_sottofondo():
@@ -2102,7 +2130,7 @@ class Jarvis:
                     return testo
                 time.sleep(0.1)
                 continue
-            if tipo != "voce":
+            if tipo not in ("voce", "voce_seguito"):
                 self.richieste.put((tipo, dato))   # non è il seguito: torna in coda
                 return testo
             seguito = self._trascrivi_frase(dato)
@@ -2451,6 +2479,20 @@ class Jarvis:
         nuove = self.lezioni.nuove_per_contesto() if self.imp.get("lezioni", True) else ""
         return nota + (f" [lezioni appena imparate: {nuove}]" if nuove else "")
 
+    def _per_jarvis(self, testo):
+        """Una frase di seguito (senza «Hey Jarvis») era per Jarvis? Modello veloce: Gemini se c'è, se no il leggero."""
+        def chiedi(sistema, domanda):
+            if not self.online_permesso():
+                return None
+            if gemini.pronto(self.imp):
+                return gemini.frase(sistema, domanda, self.imp, max_token=5, attesa=5)
+            return self._leggero(sistema, domanda, attesa=8, max_token=5)
+        t0 = time.time()
+        esito = chi_parla.per_jarvis(testo, getattr(self, "ultimo_detto", ""), chiedi)
+        if time.time() - t0 > 0.05:
+            log(f"contesto: {'per Jarvis' if esito else 'non per Jarvis'} ({time.time() - t0:.1f}s)")
+        return esito
+
     def _leggero(self, sistema, testo, attesa=40, max_token=400):
         """Un lavoro leggero (fatti, lezioni, riassunti): Muse Ember, oppure Gemini Flash se voce=gemini, se no Haiku."""
         if self.imp.get("muse_leggeri", True) and muse.pronto(self.imp):
@@ -2597,6 +2639,7 @@ class Jarvis:
             if "?" in voce[0]:
                 self.domanda = True
             log("detto:", voce[0])
+            self.ultimo_detto = voce[0]
             self.uscita.riproduci(voce[1])
             self.fine_parlato = time.time()
             if self.claude.occupato and self.stato == "parlo":

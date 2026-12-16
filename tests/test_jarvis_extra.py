@@ -40,7 +40,7 @@ def _jarvis(**imp):
     j.imposta_stato = lambda s: setattr(j, "stato", s)
     j.claude = types.SimpleNamespace(occupato=False, lavora_in_sottofondo=lambda: False, locale=False)
     j._nota_app = lambda t: Jarvis._nota_app(j, t)
-    j.imp["istantanei"] = False      # «apri spotify» qui deve arrivare a Claude (i comandi istantanei: test_idee_freefall)
+    j.imp["istantanei"] = False      # «apri spotify» qui deve arrivare a Claude (i comandi istantanei: test_idee_pilota)
     j.promemoria = Promemoria(_tmp() / "p.json", log=lambda *a: None)
     j.diario = Diario(_tmp() / "d.json", log=lambda *a: None)
     j.cambia = lambda d: j.imp.update(d)
