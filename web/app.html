@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Symbiodeck</title>
+<link rel="icon" href="/icone/jarvis-xr-192.png">
+<link rel="stylesheet" href="/jarvis.css">
+<!-- App desktop: tutte le impostazioni e la configurazione in una finestra sola (pannello.py --app la apre come
+     app di Edge o Chrome, senza barre del browser). Funziona anche senza tablet: Jarvis si usa da qui, con il
+     microfono del PC. Le schede Pannello e Configurazione sono le pagine di sempre, dentro un riquadro. -->
+<style>
+  :root { --sfondo:#07090d; --scheda:#10151d; --bordo:rgba(255,255,255,.08); --testo:#e8eef6; --tenue:#7d8a9c;
+          --acc:#35c8ff; --ok:#3ddc97; --ko:#ff4d5e; --ambra:#ffb341; --alto:54px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--sfondo); color: var(--testo);
+               font: 14px/1.4 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  header { height: var(--alto); display: flex; align-items: center; gap: 18px; padding: 0 18px;
+           border-bottom: 1px solid var(--bordo); background: linear-gradient(180deg, #0d131b, #0a0e14); }
+  .logo { font-weight: 700; letter-spacing: 3px; font-size: 15px; white-space: nowrap; }
+  .logo small { display: block; font-weight: 400; letter-spacing: 1px; font-size: 10px; color: var(--tenue); }
+  nav { display: flex; gap: 4px; }
+  nav button { background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 7px 14px; color: var(--tenue); }
+  nav button:hover { color: var(--testo); }
+  nav button.attiva { color: var(--testo); background: #151c27; border-color: var(--bordo); }
+  .spazio { flex: 1; }
+  .stato { display: flex; align-items: center; gap: 8px; color: var(--tenue); white-space: nowrap; }
+  .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--ko); }
+  .punto.vivo { background: var(--ok); }
+  .modo { display: flex; align-items: center; gap: 10px; border: 1px solid rgba(255,179,65,.45); background: transparent;
+              border-radius: 12px; padding: 6px 14px; color: #ffe1b0; }
+  .modo b { letter-spacing: 2px; }
+  .modo small { color: var(--tenue); }
+  .modo.si { background: var(--ambra); color: #1a0e00; border-color: transparent; box-shadow: 0 0 16px rgba(255,179,65,.5); }
+  .modo.si small { color: #4a2c00; }
+  .modo:disabled { opacity: .45; cursor: default; }
+  .modo.spento { opacity: .45; }
+  main { position: relative; height: calc(100% - var(--alto)); }
+  .pagina { position: absolute; inset: 0; display: none; }
+  .pagina.attiva { display: block; }
+  .pagina iframe { width: 100%; height: 100%; border: 0; background: var(--sfondo); }
+  #jarvis-posto { position: absolute; inset: 0; }
+  #senza-chiave { display: none; position: absolute; inset: 0; align-items: center; justify-content: center;
+                  text-align: center; color: var(--tenue); padding: 40px; }
+  #avviso { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2a1016; color: #ffd3d9;
+            border: 1px solid rgba(255,77,94,.5); border-radius: 10px; padding: 8px 14px; display: none; z-index: 50; }
+</style>
+<script src="/lingue.js"></script>
+</head>
+<body class="j-desktop">
+<header>
+  <div class="logo">SYMBIODECK<small>PC · Jarvis · tablet</small></div>
+  <nav>
+    <button data-pagina="jarvis">🎙️ Jarvis</button>
+    <button data-pagina="pannello">🖥️ Pannello e casa</button>
+    <button data-pagina="configura">🧭 Configurazione</button>
+  </nav>
+  <span class="spazio"></span>
+  <span class="stato"><span class="punto" id="punto"></span><span id="stato">Jarvis: mi collego…</span></span>
+  <button id="maverick" class="modo" disabled title="Modalità Maverick: il pilota usa mouse, tastiera e annotazioni sullo schermo del PC. La stessa del tasto ✈ sul tablet.">
+    <span>✈</span><b>MAVERICK</b><small id="maverick-stato">spenta</small></button>
+  <button id="turbo" class="modo" disabled title="Turbo, la marcia veloce di Maverick: apri, clicca, scrivi… vanno dritti al pilota senza passare dalla voce (circa 3 secondi in meno).">
+    <span>⚡</span><b>TURBO</b><small id="turbo-stato">spento</small></button>
+</header>
+<main>
+  <div class="pagina" id="p-jarvis"><div id="jarvis-posto"></div></div>
+  <div class="pagina" id="p-pannello"></div>
+  <div class="pagina" id="p-configura"></div>
+  <div id="senza-chiave"><p>Manca la chiave del PC.<br>Apri l'app dal collegamento <b>Symbiodeck</b> sul Desktop o nel menu Start.</p></div>
+</main>
+<div id="avviso"></div>
+<script>
+(function () {
+  "use strict";
+  var chiave = location.hash.slice(1);
+  var $ = function (id) { return document.getElementById(id); };
+  if (!chiave) {
+    $("senza-chiave").style.display = "flex";
+    document.querySelector("nav").style.visibility = "hidden";
+    return;
+  }
+  // Jarvis con la chiave del PC (vale solo da questo PC) e il pannello sempre aperto dentro la finestra
+  window.JARVIS_TOKEN = chiave;
+  window.JARVIS_DESKTOP = true;
+
+  var PAGINE = { pannello: "/impostazioni#", configura: "/configura#" };
+  function mostra(nome) {
+    if (!$("p-" + nome)) nome = "jarvis";
+    Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
+      b.classList.toggle("attiva", b.getAttribute("data-pagina") === nome);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".pagina"), function (p) {
+      p.classList.toggle("attiva", p.id === "p-" + nome);
+    });
+    var p = $("p-" + nome);
+    if (PAGINE[nome] && !p.firstChild) {        // le pagine si caricano la prima volta che si aprono
+      var f = document.createElement("iframe");
+      f.src = PAGINE[nome] + chiave;
+      p.appendChild(f);
+    }
+    try { localStorage.setItem("app-scheda", nome); } catch (e) { /* niente memoria: si riparte da Jarvis */ }
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
+    b.onclick = function () { mostra(b.getAttribute("data-pagina")); };
+  });
+  var prima = new URLSearchParams(location.search).get("scheda");   // l'installazione apre la Configurazione
+  try { prima = prima || localStorage.getItem("app-scheda") || "jarvis"; } catch (e) { prima = prima || "jarvis"; }
+  mostra(prima);
+
+  // Maverick (pilota_attivo) e Turbo: lo stato arriva da jarvis.js (evento jarvis-impostazioni) e il clic preme i
+  // tasti ✈ e ⚡ del pannello di Jarvis, così le regole (Turbo accende anche Maverick) stanno in un posto solo
+  window.addEventListener("jarvis-impostazioni", function (e) {
+    var imp = e.detail || {};
+    if (imp.attivo === undefined) return;
+    var mav = imp.pilota_attivo !== false, turbo = mav && !!imp.turbo;
+    $("maverick").disabled = $("turbo").disabled = false;
+    $("maverick").classList.toggle("si", mav);
+    $("maverick-stato").textContent = mav ? "accesa" : "spenta";
+    $("turbo").classList.toggle("si", turbo);
+    $("turbo").classList.toggle("spento", !mav);
+    $("turbo-stato").textContent = turbo ? "acceso" : "spento";
+  });
+  $("maverick").onclick = function () { $("j-maverick").click(); };
+  $("turbo").onclick = function () { $("j-turbo").click(); };
+  var NOMI = { spento: "spento", riposo: "in attesa", ascolto: "ti ascolto", penso: "elaboro", lavoro: "al lavoro",
+               parlo: "parlo", conferma: "aspetta una conferma", seguito: "ti ascolto" };
+  var collegato = false, statoJ = "riposo";
+  function disegnaStato() {
+    $("punto").classList.toggle("vivo", collegato);
+    $("stato").textContent = collegato ? "Jarvis: " + (NOMI[statoJ] || statoJ) : "Jarvis non risponde";
+  }
+  window.addEventListener("jarvis-collegato", function (e) { collegato = !!e.detail; disegnaStato(); });
+  window.addEventListener("jarvis-stato", function (e) { statoJ = e.detail; collegato = true; disegnaStato(); });
+  // una conferma di Jarvis si vede anche se si sta guardando un'altra scheda
+  window.addEventListener("jarvis-stato", function (e) { if (e.detail === "conferma") mostra("jarvis"); });
+
+  var js = document.createElement("script");   // Jarvis solo con la chiave: senza, niente tentativi a vuoto
+  js.src = "/jarvis.js";
+  document.body.appendChild(js);
+
+  var t = null;
+  window.addEventListener("errore-nativo", function (e) {
+    $("avviso").textContent = e.detail;
+    $("avviso").style.display = "block";
+    clearTimeout(t);
+    t = setTimeout(function () { $("avviso").style.display = "none"; }, 5000);
+  });
+})();
+</script>
+</body>
+</html>

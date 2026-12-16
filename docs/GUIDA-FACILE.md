@@ -104,11 +104,19 @@ ti chiede **conferma a voce**.
 - **"Con Gemini Live sento una voce diversa da quella di Jarvis"**
   È la voce di Gemini Live, che parla mentre lavora (risposte 2-4 secondi prima). Se preferisci sempre la voce di
   Jarvis: Impostazioni → **Voce di Gemini Live** → no.
+- **"Dove trovo tutte le impostazioni sul PC?"**
+  Apri **Symbiodeck** (collegamento sul Desktop e nel menu Start): una finestra con Jarvis completo (conversazione,
+  Parla, Stop, tutte le sue impostazioni), Pannello e casa, Configurazione guidata, e in alto i tasti ✈ Maverick e
+  ⚡ Turbo. Funziona anche senza tablet: imposta il microfono del PC e conferma le azioni con un clic su Sì.
+- **"Cos'è la modalità Maverick?"**
+  È il pilota dello schermo: Jarvis usa mouse, tastiera e annotazioni sul PC. Si accende e spegne col tasto ✈
+  (tablet, nel pannello di Jarvis in alto, o app Symbiodeck) oppure a voce: «Jarvis, modalità Maverick» /
+  «disattiva Maverick». Spenta, i comandi sullo schermo li fa l'esecutore, più lento.
 - **"Voglio che i comandi sullo schermo partano prima"**
-  Accendi la **Modalità turbo** (Impostazioni, oppure dì «Jarvis, modalità turbo»; per spegnerla «disattiva
-  turbo»). Le frasi che iniziano con apri, chiudi, clicca, premi, scrivi, scorri, vai su… vanno dritte al pilota
-  sullo schermo: circa 3 secondi in meno. Le domande, la musica, le luci e «cerca…» passano come sempre da Jarvis.
-  Se una richiesta finisce nel posto sbagliato, spegni il turbo.
+  Accendi **Turbo**, la marcia veloce di Maverick (tasto ⚡, oppure «Jarvis, turbo»; per spegnerlo «disattiva
+  turbo»). Le frasi che iniziano con apri, chiudi, clicca, premi, scrivi, scorri, vai su… vanno dritte al pilota:
+  circa 3 secondi in meno. Le domande, la musica, le luci e «cerca…» passano come sempre da Jarvis. Accendere Turbo
+  accende anche Maverick. Se una richiesta finisce nel posto sbagliato, spegni Turbo.
 - **"Jarvis non mi sente"**
   Controlla nel Passo 3 / Impostazioni che sia selezionato il microfono giusto (`PC` o `Tablet`) e che Windows non abbia il microfono in muto.
 - **"Si muove troppo veloce / troppo lento"**

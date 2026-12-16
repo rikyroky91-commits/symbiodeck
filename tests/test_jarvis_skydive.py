@@ -1372,7 +1372,7 @@ def _prova_frasi_in_coda(queue, types, _t, Jarvis):
     assert dette[0] == "Ci provo, scrivo il testo.", "compito di un turno vecchio: la risposta nuova resta"
 
 
-def test_turbo_manda_i_comandi_dritti_al_pilota():
+def test_maverick_e_turbo_dritti_al_pilota():
     from jarvis.cervello import corsia_veloce
     for si in ("apri il blocco note", "Jarvis, apri Firefox e scrivi ciao", "clicca su Salva",
                "puoi aprire il blocco note", "chiudila", "vai su impostazioni", "scrivi ciao Marco\n[nota]"):
@@ -1380,9 +1380,18 @@ def test_turbo_manda_i_comandi_dritti_al_pilota():
     for no in ("accendi la luce", "metti musica", "cerca un volo per Roma", "apri il cassetto?",
                "come si apre un file zip", "che ore sono", "", "apri " + "x" * 300, "aprile è il mese"):
         assert not corsia_veloce(no), no
-    assert principale._TURBO_SI.match("modalità turbo") and principale._TURBO_SI.match("attiva turbo")
-    assert principale._TURBO_NO.match("disattiva la modalità turbo") and not principale._TURBO_SI.match("turbo spento")
-    assert principale.PREDEFINITE["turbo"] is False, "si accende solo a scelta dell'utente"
+    for si in ("modalità maverick", "attiva maverick", "attiva la modalità maverik", "mavrick"):
+        assert principale._MAVERICK_SI.match(si) and not principale._MAVERICK_NO.match(si), si
+        assert not principale._TURBO_SI.match(si), si
+    for no in ("disattiva la modalità maverick", "maverick spento", "basta maverick"):
+        assert principale._MAVERICK_NO.match(no) and not principale._MAVERICK_SI.match(no), no
+    for si in ("turbo", "modalità turbo", "attiva il turbo", "maverick turbo", "attiva maverick turbo", "turbo maverick"):
+        assert principale._TURBO_SI.match(si) and not principale._TURBO_NO.match(si), si
+        assert not principale._MAVERICK_SI.match(si), si
+    for no in ("disattiva turbo", "spegni il turbo", "turbo spento", "basta turbo"):
+        assert principale._TURBO_NO.match(no) and not principale._TURBO_SI.match(no), no
+    assert principale.PREDEFINITE["turbo"] is False, "il turbo si accende solo a scelta dell'utente"
+    assert principale.PREDEFINITE["pilota_attivo"] is True, "Maverick è il pilota: acceso di base come prima"
 
     class _Finto:
         def __init__(self):

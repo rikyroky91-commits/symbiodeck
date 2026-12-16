@@ -80,9 +80,9 @@ class _Testi(HTMLParser):
                 self.su_piu_righe.append(d.strip())
 
 
-PAGINE = ("index.html", "impostazioni.html", "configura.html", "xr.html")
+PAGINE = ("index.html", "impostazioni.html", "configura.html", "xr.html", "app.html")
 # nomi, sigle e comandi che restano uguali in ogni lingua
-UGUALI = {"1% low", "Clip", "Portal Boost", "65 Mbps", "100 Mbps", "password", "Jarvis", "Jarvis XR", "Opus", "Sonnet",
+UGUALI = {"1% low", "Symbiodeck", "Clip", "Portal Boost", "65 Mbps", "100 Mbps", "password", "Jarvis", "Jarvis XR", "Opus", "Sonnet",
           "Haiku", "max", "Extra", "PannelloPC.apk", "start-server.ps1 / stop-server.ps1", "1 · llama.cpp",
           "AMD / Intel (Vulkan)", "http://127.0.0.1:11434", "C:\\Users\\…\\llm"}
 DAVANTI = re.compile(r'^([^\w"\'«“(¿¡]+)(.*)$', re.S)   # emoji e simboli davanti, come DAVANTI in lingue.js

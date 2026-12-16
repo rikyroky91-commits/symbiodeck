@@ -5,7 +5,9 @@
   "use strict";
 
   var parametri = new URLSearchParams(location.search);
-  var token = parametri.get("t") || localStorage.getItem("token") || "";
+  var token = window.JARVIS_TOKEN || parametri.get("t") || localStorage.getItem("token") || "";
+  // app desktop (web/app.html): il pannello resta aperto dentro la finestra, con la chiave del PC
+  var desktop = !!window.JARVIS_DESKTOP;
   var nativo = window.Pannello || null;
   // tablet in Wi-Fi (pagina in HTTPS, certificato fissato dall'app): Jarvis passa dal pannello (/jarvis/* inoltrato),
   // così niente in chiaro e niente contenuti misti; col cavo USB (http://127.0.0.1) diretto sulla 47802 come prima
@@ -45,6 +47,8 @@
       '<span class="j-chip" id="j-chip-modo">CLAUDE CODE</span>' +
       '<span class="j-chip" id="j-chip-quota" style="display:none"></span>' +
       '<span class="j-spazio"></span>' +
+      '<button class="j-btn j-maverick" id="j-maverick" title="Modalità Maverick: il pilota usa mouse e tastiera del PC">✈ Maverick</button>' +
+      '<button class="j-btn j-turbo" id="j-turbo" title="Turbo: apri, clicca, scrivi… vanno dritti a Maverick, senza passare dalla voce">⚡ Turbo</button>' +
       '<button class="j-btn j-chiudi" id="j-chiudi" aria-label="Chiudi">✕</button>' +
     '</div>' +
     '<div class="j-corpo">' +
@@ -92,7 +96,8 @@
     '</div>' +
     '<div class="j-avviso" id="j-avviso"></div>' +
     '<div class="j-dettatura" id="j-dettatura">DETTATURA · scrivo nella finestra del PC · di\' <b>fine dettatura</b></div>';
-  document.body.appendChild(radice);
+  if (desktop) radice.className = "desktop";
+  (document.getElementById("jarvis-posto") || document.body).appendChild(radice);
   var linguetta = document.createElement("div");
   linguetta.id = "jarvis-linguetta";
   linguetta.className = "assente";
@@ -124,10 +129,12 @@
     if (sorgente) sorgente.close();
     sorgente = new EventSource(BASE + "/jarvis/flusso?t=" + encodeURIComponent(token));
     sorgente.onmessage = function (e) {
+      if (!collegato) window.dispatchEvent(new CustomEvent("jarvis-collegato", { detail: true }));
       collegato = true;
       try { evento(JSON.parse(e.data)); } catch (err) { /* evento non valido */ }
     };
     sorgente.onerror = function () {
+      if (collegato) window.dispatchEvent(new CustomEvent("jarvis-collegato", { detail: false }));
       collegato = false;
       linguetta.className = "assente";
       chip("j-chip-pc", "PC ✕", false);
@@ -289,6 +296,7 @@
     if (stato === "ascolto" && prima !== "ascolto" && nativo) apri();
     radice.setAttribute("data-stato", stato);
     linguetta.setAttribute("data-stato", stato);
+    window.dispatchEvent(new CustomEvent("jarvis-stato", { detail: stato }));
     linguetta.className = allarme.attiva ? "allarme" : (ultronOn ? "ultron" : "");
     $("j-stato").textContent = allarme.attiva && (stato === "riposo" || stato === "seguito")
       ? (allarme.armata ? "Sentinella: sorveglio" : "Sentinella: si attiva…")
@@ -761,7 +769,24 @@
     })));
   }
 
+  // modalità Maverick (il pilota dello schermo, pilota_attivo) e la sua marcia veloce Turbo: tasti ✈ e ⚡ nella testata,
+  // sul tablet e nell'app desktop. Turbo da solo non ha senso: accenderlo accende anche Maverick
+  function maverickAcceso() { return imp.pilota_attivo !== false; }
+  function aggiornaMaverick() {
+    $("j-maverick").classList.toggle("si", maverickAcceso());
+    $("j-turbo").classList.toggle("si", maverickAcceso() && !!imp.turbo);
+    $("j-turbo").classList.toggle("spento", !maverickAcceso());
+    window.dispatchEvent(new CustomEvent("jarvis-impostazioni", { detail: imp }));
+  }
+  $("j-maverick").onclick = function () { cambia("pilota_attivo", !maverickAcceso()); };
+  $("j-turbo").onclick = function () {
+    var acceso = maverickAcceso() && !!imp.turbo;
+    if (!acceso && !maverickAcceso()) cambia("pilota_attivo", true);
+    cambia("turbo", !acceso);
+  };
+  window.addEventListener("jarvis-cambia", function (e) { cambia(e.detail.chiave, e.detail.valore); });
   function disegnaImpostazioni() {
+    aggiornaMaverick();
     var c = $("j-imp");
     if (!c || imp.attivo === undefined) return;
     var su = c.scrollTop;
@@ -782,15 +807,15 @@
     c.appendChild(riga("Modello dei compiti", "esegue tutto sul PC · Opus: come Claude Code nell'app",
       scelte("modello_compiti", MODELLI)));
     c.appendChild(riga("Ragionamento dei compiti", "più alto: più accurato ma più lento", scelte("effort_compiti", LIVELLI)));
-    gruppo(c, "Pilota schermo (stile Skydive)");
-    c.appendChild(riga("Pilota rapido", "usa mouse, tastiera e annotazioni su schermo in tempo reale", interruttore("pilota_attivo")));
+    gruppo(c, "Maverick: pilota dello schermo");
+    c.appendChild(riga("Modalità Maverick", "usa mouse, tastiera e annotazioni su schermo in tempo reale · anche col tasto ✈ in alto", interruttore("pilota_attivo")));
     c.appendChild(riga("Modello del pilota", "Gemini 3.8 Flash non consuma quota Claude",
       scelte("modello_pilota", [["live", "Live (streaming)"], ["sonnet", "Sonnet"], ["haiku", "Haiku"], ["gemini", "Gemini 3.8 Flash"]])));
     c.appendChild(riga("Ragionamento del pilota", "basso: più rapido", scelte("effort_pilota", [["low", "Basso"], ["medium", "Medio"], ["high", "Alto"]])));
     c.appendChild(riga("Velocità del pilota", "razzo: zero attese extra", scelte("velocita_pilota", [["prudente", "Prudente"], ["normale", "Normale"], ["razzo", "Razzo"]])));
     c.appendChild(riga("Sovrimpressione", "cursore fantasma, didascalia e freno Esc ×2 esclusi dagli screenshot", interruttore("sovrimpressione")));
     c.appendChild(riga("Cedi al mouse", "se sposti il mouse Jarvis si ferma subito", interruttore("presa_controllo_mouse")));
-    c.appendChild(riga("Modalità turbo", "apri, clicca, scrivi… vanno dritti al pilota (più rapido, a volte sbaglia strada)", interruttore("turbo")));
+    c.appendChild(riga("Turbo", "la marcia veloce di Maverick: apri, clicca, scrivi… vanno dritti al pilota (più rapido, a volte sbaglia strada) · tasto ⚡ in alto", interruttore("turbo")));
     c.appendChild(riga("Voce di Gemini Live", "il pilota Live parla con la sua voce mentre lavora (più rapido, voce diversa)", interruttore("audio_live")));
     c.appendChild(riga("Salva screenshot nelle sessioni", "spento: pulisce le immagini dai file di Claude Code", interruttore("salva_schermo")));
     c.appendChild(riga("Interrompibile", "mentre parla ti ascolta: se gli parli sopra si ferma", interruttore("interrompibile")));
@@ -1060,7 +1085,7 @@
   function attivita() { ultimaAttivita = Date.now(); }
   ["touchstart", "keydown", "input"].forEach(function (t) { radice.addEventListener(t, attivita, { passive: true }); });
   setInterval(function () {
-    if (!aperto) return;
+    if (!aperto || desktop) return;
     var inCorso = (stato !== "riposo" && stato !== "spento") || confermaId ||
       $("j-dettatura").classList.contains("vista") || document.activeElement === $("j-testo");
     if (inCorso) return attivita();
@@ -1077,6 +1102,7 @@
     disegnaImpostazioni();
   }
   function chiudi() {
+    if (desktop) return;
     aperto = false;
     radice.classList.remove("aperto");
     if (nativo && nativo.chiudiTastiera) nativo.chiudiTastiera();
@@ -1114,4 +1140,5 @@
   // la linguetta segue lo stato anche a pannello chiuso (si collega subito)
   collega();
   setInterval(function () { if (!collegato) collega(); }, 15000);
+  if (desktop) apri();
 })();

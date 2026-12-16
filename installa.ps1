@@ -136,8 +136,14 @@ Write-Host "  1. installa PannelloPC.apk (dalla pagina Releases del progetto su 
 Write-Host "  2. aprila: entro 10 minuti trova questo PC da sola, sulla stessa rete Wi-Fi o col cavo USB"
 Write-Host "     (se Windows chiede di consentire Python nel firewall, scegli 'Reti private')"
 Write-Host "  3. per abbinare un altro tablet piu' tardi: 'Pannello PC - Configurazione' > 'Apri l'abbinamento'`n"
-Write-Host "Si apre la Configurazione guidata (collegamento 'Pannello PC - Configurazione' sul Desktop): cosa manca," -ForegroundColor Green
+Write-Host "Si apre Symbiodeck (collegamento sul Desktop e nel menu Start) sulla Configurazione guidata: cosa manca," -ForegroundColor Green
 Write-Host "Jarvis, Claude Code e il cervello locale (un modello sulla scheda video, scaricato con un clic).`n" -ForegroundColor Green
-$link = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter "Pannello PC - Configurazione.url" -ErrorAction SilentlyContinue | Select-Object -First 1
-if (-not $link) { $link = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter "Pannello PC - Impostazioni.url" -ErrorAction SilentlyContinue | Select-Object -First 1 }
-if ($link) { Start-Process $link.FullName }
+# l'app desktop Symbiodeck sulla scheda Configurazione; se non c'è, il collegamento alla pagina come prima
+$app = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter "Symbiodeck.lnk" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($app) {
+    & python.exe (Join-Path $server "app_desktop.py") --scheda configura
+} else {
+    $link = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter "Pannello PC - Configurazione.url" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $link) { $link = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter "Pannello PC - Impostazioni.url" -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    if ($link) { Start-Process $link.FullName }
+}

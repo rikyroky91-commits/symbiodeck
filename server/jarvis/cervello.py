@@ -26,7 +26,7 @@ MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", 
         "novembre", "dicembre"]
 
 
-# Modalità turbo: comandi di sola interfaccia che vanno dritti al pilota, senza il giro dal modello voce (~3 s in meno,
+# Turbo, la marcia veloce della modalità Maverick (il pilota dello schermo): comandi di sola interfaccia che vanno dritti al pilota, senza il giro dal modello voce (~3 s in meno,
 # misurato il 2026-12-16). Solo verbi che non si confondono con domotica, musica o domande: «accendi», «metti»,
 # «cerca» restano al modello voce, che sa scegliere.
 _CORSIA_VELOCE = re.compile(
@@ -217,10 +217,10 @@ class Cervello:
         self._scambi = (self._scambi + [("utente", testo)])[-12:]
         if self._turbo(testo, immagine or percorso):
             richiesta = (testo or "").strip().splitlines()[0].strip()
-            self.log("turbo: dritto al pilota")
+            self.log("Maverick turbo: dritto al pilota")
             self._affida_pilota(richiesta)
             self._nota_per_voce = ((self._nota_per_voce + "\n") if self._nota_per_voce else "") + (
-                f"[Modalità turbo: «{richiesta[:200]}» è andato dritto al pilota schermo, senza passare da te]")
+                f"[Maverick turbo: «{richiesta[:200]}» è andato dritto al pilota schermo, senza passare da te]")
             self._v_fine("Vado.", None)   # il turno della voce si chiude subito; l'esito arriva dal pilota
             return
         messaggio = f"[{adesso()}]{self.contesto()} {testo}"

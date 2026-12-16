@@ -1917,7 +1917,7 @@ class Gestore(BaseHTTPRequestHandler):
 
     def statico(self, percorso, q=None):
         pagine = {"/": "index.html", "": "index.html", "/impostazioni": "impostazioni.html", "/xr": "xr.html",
-                  "/configura": "configura.html"}
+                  "/configura": "configura.html", "/app": "app.html"}
         # server HTTPS: l'indirizzo nudo apre Jarvis XR (il visore), "/?t=…&tablet=1" il pannello del tablet in Wi-Fi
         if getattr(self.server, "xr", False) and not (q or {}).get("tablet"):
             pagine.update({"/": "xr.html", "": "xr.html"})
@@ -2810,7 +2810,7 @@ def nuova_chiave(cfg):
 
 def crea_collegamenti(cfg):
     """Collegamenti "Pannello PC - Impostazioni" e "Pannello PC - Configurazione" sul Desktop e nel menu Start (li
-    usa installa.ps1)."""
+    usa installa.ps1), più "Symbiodeck": l'app desktop con tutto in una finestra (app_desktop.py)."""
     base = f"http://127.0.0.1:{int(cfg.get('porta', PORTA))}"
     collegamenti = {"Pannello PC - Impostazioni.url": f"{base}/impostazioni#{cfg['token_pc']}",
                     "Pannello PC - Configurazione.url": f"{base}/configura#{cfg['token_pc']}"}
@@ -2826,6 +2826,11 @@ def crea_collegamenti(cfg):
             for nome, url in collegamenti.items():
                 (c / nome).write_text(f"[InternetShortcut]\r\nURL={url}\r\n", encoding="utf-8")
                 print("creato", c / nome)
+    try:
+        import app_desktop
+        app_desktop.crea_collegamento(cartelle)
+    except (ImportError, OSError) as e:
+        print("collegamento Symbiodeck non creato:", e)
 
 
 class ServerUnico(ThreadingHTTPServer):

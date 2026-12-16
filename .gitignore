@@ -6,6 +6,7 @@ server/uso-app.tmp
 server/*.log
 server/cache-icone/*.png
 server/cache-icone/elenco.txt
+server/symbiodeck.ico
 android/build/
 android/firma/
 RTSS-Global.prima-del-pannello

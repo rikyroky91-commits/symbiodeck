@@ -239,3 +239,13 @@
 .j-scheda-barra .num { flex: 0 0 auto; font-family: "Consolas", monospace; }
 .j-scheda-blocco img { max-width: 100%; border-radius: 8px; display: block; }
 .j-scheda-blocco .didascalia { font-size: 11px; color: rgba(223, 246, 255, .6); margin-top: 3px; }
+
+/* Modalità Maverick (✈) e il suo Turbo (⚡) nella testata, ambra quando sono accesi */
+.j-maverick, .j-turbo { letter-spacing: 1px; min-width: 104px; }
+.j-turbo.spento { opacity: .4; }
+.j-maverick.si, .j-turbo.si { background: var(--j-ambra); color: #1a0e00; border-color: transparent; font-weight: 700;
+  box-shadow: 0 0 14px rgba(255, 179, 65, .55); }
+/* app desktop (web/app.html): il pannello sta dentro la finestra, sempre aperto */
+#jarvis.desktop { position: absolute; transform: none; transition: none; z-index: 1; }
+#jarvis.desktop .j-chiudi { display: none; }
+body.j-desktop #jarvis-linguetta, body.j-desktop #scia-jarvis { display: none; }

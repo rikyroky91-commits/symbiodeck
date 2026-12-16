@@ -2000,8 +2000,8 @@ messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
     posizione di una forma senza ridisegnare le altre.
   - *Installazione*: le librerie CUDA solo con scheda NVIDIA (`requirements-jarvis-nvidia.txt`), Jarvis
     installabile senza Claude Code, pulsante «Prova adesso» in Configura (microfono, sfera, schermo, voce).
-  - *Modalità turbo* (al posto della Live Diretta, idea dell'utente): con l'impostazione `turbo` (spenta di base,
-    o «Jarvis, modalità turbo») le frasi che iniziano con apri, chiudi, clicca, premi, scrivi, digita, incolla,
+  - *Turbo* (al posto della Live Diretta, idea dell'utente), la marcia veloce di Maverick: con l'impostazione
+    `turbo` (spenta di base; tasto ⚡ o «Jarvis, turbo»; accenderlo accende anche Maverick) le frasi che iniziano con apri, chiudi, clicca, premi, scrivi, digita, incolla,
     seleziona, scorri, vai su/in, torna indietro (anche all'infinito: «puoi aprire…») vanno dritte al pilota senza
     il modello voce, che costava ~3 s (prova scritta del 2026-12-16). Restano alla voce domande, frasi con «?»,
     accendi/metti/cerca (domotica, musica, ricerche), i ritagli della bacchetta, la modalità privata. La voce trova
@@ -2015,6 +2015,27 @@ messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
   delle app, «Prova adesso», voce di Live. Da verificare al PC: Firefox con due comandi senza falsi stop, stop vero
   se l'utente muove il mouse, conferma su Invia/Elimina, Blocco note ≤ 4,5 s e Bluetooth ≤ 5 s, interruzione della
   voce di Live parlando, CPU a riposo.
+- **Modalità Maverick e app desktop Symbiodeck (2026-12-16 sera, idea dell'utente, fatto nel cloud)**:
+  - *Maverick* è il nome del pilota dello schermo: la stessa impostazione di prima, `pilota_attivo` (niente da
+    migrare), accesa di base. *Turbo* è la sua marcia veloce (impostazione `turbo`). Tasti ✈ Maverick e ⚡ Turbo
+    nella testata del pannello di Jarvis sul tablet (ambra quando accesi; Turbo spento e attenuato se Maverick è
+    spento, e toccarlo accende anche Maverick). A voce: «modalità Maverick», «disattiva Maverick», «turbo»,
+    «Maverick turbo», «disattiva turbo» (anche «maverik», «mavrick» come li scrive il riconoscimento vocale).
+  - *App desktop* `web/app.html` (indirizzo `/app#<chiave del PC>`): schede Jarvis (il pannello del tablet,
+    `jarvis.js` con `JARVIS_DESKTOP`: sempre aperto dentro la finestra, niente chiusura automatica, chiave del PC
+    che vale solo da loopback), Pannello e casa (`/impostazioni`), Configurazione (`/configura`), e in alto stato di
+    Jarvis, ✈ Maverick e ⚡ Turbo (premono i tasti di `jarvis.js`: le regole stanno in un posto solo). Una conferma
+    di Jarvis porta la finestra sulla scheda Jarvis; Sì/No col clic funzionano anche senza tablet (`/jarvis/conferma`
+    accetta la chiave del PC). `server/app_desktop.py` la apre come app di Edge (poi Chrome, Brave; se no il browser
+    predefinito) con `--app=`, avvia il server se è spento (`schtasks /Run "Pannello PC"`, se no
+    `avvia-pannello.vbs`) e legge la chiave da `config.json`: nel collegamento non c'è. Collegamento
+    **Symbiodeck.lnk** sul Desktop e nel menu Start da `pannello.py --collegamenti` (PowerShell `WScript.Shell`,
+    `pythonw`, icona `symbiodeck.ico` fatta con Pillow dall'icona di Jarvis, fuori da git). L'installazione finisce
+    aprendo Symbiodeck sulla Configurazione.
+  - Scelta: niente app nativa (Electron, .NET) con un'interfaccia sua: sarebbe una terza copia delle impostazioni da
+    tenere allineata con tablet e pagine. Edge in modalità app è già su ogni Windows 10/11.
+  Provato su Linux: `tests/test_app_desktop.py`, Maverick/Turbo in `test_jarvis_skydive.py`, traduzioni. **Non
+  provato su Windows**: collegamento, finestra di Edge, pannello di Jarvis dentro la finestra, tasti sul tablet.
 **Non ancora provato dal vivo**: comandi a voce (dal tablet e dal microfono del PC) con il widget sullo schermo.
 **Ancora da fare**: microfono diretto a Live (oggi la voce passa da STT → modello voce → `pilota`), hook di
 mouse/tastiera della sovrimpressione solo durante il lavoro, misure sui 5 compiti di prova.
