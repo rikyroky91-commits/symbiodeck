@@ -160,6 +160,10 @@ class Esecutore:
         env_schermo = {
             "JARVIS_VELOCITA_PILOTA": str(self.imp.get("velocita_pilota") or "normale"),
             "JARVIS_PRESA_MOUSE": "1" if self.imp.get("presa_controllo_mouse", True) else "0",
+            "JARVIS_INIZIO_COMPITO": str(self.file_inizio_compito),
+            "JARVIS_CONFERME": str(self.imp.get("conferme") or "irreversibili"),
+            # clic su Invia/Elimina/Paga: il server MCP chiede conferma a Jarvis
+            "JARVIS_PORTA": str(self.porta), "JARVIS_INTERNO": self.chiave_interna,
         }
         env_schermo.update({k: str(v) for k, v in (self._overlay_env or {}).items()})
         mcp = {"mcpServers": {"schermo": {"command": python, "args": [str(QUI / "schermo_mcp.py")],
@@ -358,8 +362,21 @@ class Esecutore:
         self.proc.stdin.flush()
 
     # ------------------------------------------------------------ comandi
+    @property
+    def file_inizio_compito(self):
+        """Il server MCP "schermo" ne legge la data: i movimenti del mouse di prima del compito non lo fermano."""
+        return self.dati / "inizio-compito"
+
+    def _segna_inizio_compito(self):
+        try:
+            self.file_inizio_compito.touch()
+            os.utime(self.file_inizio_compito, None)
+        except OSError:
+            pass
+
     def chiedi(self, testo, immagine=None):
         """`immagine`: JPEG (byte) da allegare alla domanda (il ritaglio della bacchetta magica)."""
+        self._segna_inizio_compito()
         if self.continuata_nell_app():
             self.nuova_conversazione()   # l'utente l'ha ripresa nell'app: quella resta all'app
         if self.sessione and self._domande_note is None:

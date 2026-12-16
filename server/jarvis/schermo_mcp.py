@@ -15,9 +15,13 @@ import io
 import json
 import math
 import os
+import queue
 import re
 import socket
+import threading
 import time
+import unicodedata
+import urllib.request
 
 import mss
 from mcp.server.mcpserver import Image, MCPServer
@@ -99,18 +103,116 @@ def rileva_presa_controllo(atteso, attuale, soglia=SOGLIA_PRESA_MOUSE) -> bool:
     return math.hypot(attuale[0] - atteso[0], attuale[1] - atteso[1]) > soglia
 
 
+class RilevatorePresa:
+    """Mouse FISICO mosso o cliccato dall'utente (Raw Input, mouse_vero.py), non la posizione del cursore.
+
+    Prima si confrontava il cursore con l'ultimo punto dove l'aveva messo Jarvis (soglia 80 px, ricordo di 12 s anche
+    tra un comando e l'altro): il 2026-12-16 alle 08:15 il pilota si è fermato per «mouse spostato» dopo il primo
+    clic su Firefox senza che si sapesse se l'utente l'avesse toccato. Raw Input vede solo i dispositivi veri
+    (SetCursorPos, SendInput e lo streaming da Apollo arrivano senza dispositivo e non contano): niente falsi allarmi
+    da DPI, finestre che si spostano o posizioni vecchie. Conta uno spostamento di almeno `soglia` (circa pixel)
+    in `finestra` secondi con almeno `min_eventi` eventi (un sensore che trema dà 1-2 conteggi isolati), o un clic
+    o la rotellina. Vale solo quello che succede dopo `azzera()` (inizio del compito)."""
+
+    def __init__(self, soglia=35, finestra=0.30, min_eventi=3, orologio=time.monotonic):
+        self.soglia = soglia
+        self.finestra = finestra
+        self.min_eventi = min_eventi
+        self.orologio = orologio
+        self.attivo = False          # il thread di Raw Input è partito e riceve
+        self._eventi = []            # (ora, |dx|+|dy|)
+        self._presa_ts = 0.0
+        self._riferimento = 0.0
+
+    def movimento(self, dx, dy, clic=False):
+        ora = self.orologio()
+        if clic:
+            self._presa_ts = ora
+            return
+        self._eventi = [e for e in self._eventi if ora - e[0] <= self.finestra] + [(ora, abs(dx) + abs(dy))]
+        if len(self._eventi) >= self.min_eventi and sum(e[1] for e in self._eventi) >= self.soglia:
+            self._presa_ts = ora
+
+    def azzera(self, ora=None):
+        self._riferimento = self.orologio() if ora is None else ora
+        self._eventi = []
+
+    def riferimento_almeno(self, ts):
+        """Il compito è iniziato a `ts` (monotonic): quello che è successo prima non conta."""
+        if ts > self._riferimento:
+            self.azzera(ts)
+
+    def presa(self) -> bool:
+        return self._presa_ts > self._riferimento
+
+
+_presa = RilevatorePresa()
+_presa_avviata = {"fatto": False}
+
+
+def _avvia_mouse_fisico():
+    """Thread di Raw Input sul mouse fisico, una volta per processo (Jarvis o server MCP). Se non parte resta il
+    controllo della posizione del cursore."""
+    if _presa_avviata["fatto"] or user32 is None:
+        return
+    _presa_avviata["fatto"] = True
+    try:
+        import sys
+        cartella_server = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if cartella_server not in sys.path:
+            sys.path.append(cartella_server)
+        import mouse_vero
+
+        def mosso(dx, dy, clic):
+            _presa.attivo = True
+            _presa.movimento(dx, dy, clic)
+
+        mouse_vero.avvia(lambda: None, log=lambda *a: None, movimento=mosso, classe_nome="JarvisPresaMouse")
+        _presa.attivo = True     # registrato: anche senza movimenti, i controlli passano da qui
+    except Exception:
+        _presa.attivo = False
+
+
+def azzera_presa_mouse():
+    """Inizio (o fine) di un compito: dimentica la posizione e i movimenti di prima. Senza, una posizione ricordata
+    fino a 12 s dal comando precedente poteva fermare subito quello nuovo."""
+    _ultima_pos_jarvis.update(xy=None, ts=0.0)
+    _presa.azzera()
+    _avvia_mouse_fisico()
+
+
+def _inizio_compito_esterno() -> float:
+    """Server MCP avviato da Claude Code: Jarvis tocca il file JARVIS_INIZIO_COMPITO a ogni compito nuovo. Restituisce
+    quel momento in tempo monotonic (0 se non c'è)."""
+    percorso = os.environ.get("JARVIS_INIZIO_COMPITO", "")
+    if not percorso:
+        return 0.0
+    try:
+        eta = time.time() - os.stat(percorso).st_mtime
+    except OSError:
+        return 0.0
+    return time.monotonic() - max(0.0, eta)
+
+
 def _controlla_presa_mouse():
     if os.environ.get("JARVIS_PRESA_MOUSE", "1") == "0" or user32 is None:
         return
-    xy = _ultima_pos_jarvis.get("xy")
+    _avvia_mouse_fisico()
     ts = _ultima_pos_jarvis.get("ts", 0.0)
-    if not xy or time.monotonic() - ts >= 12.0:
+    ora = time.monotonic()
+    if not ts or ora - ts >= 12.0:
+        _presa.azzera(ora)   # Jarvis non stava guidando il mouse: si comincia a contare da adesso
         return
-    pt = wt.POINT()
-    if not user32.GetCursorPos(ctypes.byref(pt)):
-        return
-    if rileva_presa_controllo(xy, (pt.x, pt.y)):
-        _ultima_pos_jarvis["xy"] = None
+    _presa.riferimento_almeno(_inizio_compito_esterno())
+    if _presa.attivo:
+        presa = _presa.presa()
+    else:   # niente Raw Input: confronto della posizione del cursore come prima
+        xy = _ultima_pos_jarvis.get("xy")
+        pt = wt.POINT()
+        presa = bool(xy and user32.GetCursorPos(ctypes.byref(pt)) and rileva_presa_controllo(xy, (pt.x, pt.y)))
+    if presa:
+        _ultima_pos_jarvis.update(xy=None, ts=0.0)
+        _presa.azzera()
         _notifica_overlay({"tipo": "presa_controllo"})
         raise PresaControlloUtente(
             "PRESA_CONTROLLO_UTENTE: l'utente ha spostato il mouse, mi fermo subito e lascio il controllo."
@@ -274,6 +376,124 @@ def allinea_riferimento(sinistra, alto, scala, larghezza, altezza, schermo=1, sc
                    larghezza=int(larghezza), altezza=int(altezza), schermo=int(schermo))
 
 
+# ---------------------------------------------------------------- clic irreversibili (come «Send» nella demo Gmail)
+# Prima del clic si legge con UI Automation il pulsante sotto il punto: se è Invia, Elimina, Paga... si chiede conferma
+# a voce come per gli altri comandi irreversibili. Qui e non in guardia.py: l'hook di Claude Code vede le coordinate
+# del modello ma non la scala dell'ultimo screenshot (vive in questo processo), quindi non saprebbe dove si clicca.
+_PAROLE_RISCHIO = re.compile(
+    r"\b(invia(?! a\b)|inviare|send(?! to\b)|elimina|eliminare|delete|rimuovi definitivamente|svuota (?:il )?cestino|empty trash|"
+    r"paga|pagare|pay|acquista|compra|buy|conferma (?:l'|il )?ordine|place order|formatta|disinstalla|"
+    r"uninstall)\b", re.I)
+_TIPI_AZIONABILI = {"ButtonControl", "SplitButtonControl", "MenuItemControl", "HyperlinkControl"}
+ATTESA_ETICHETTA = 0.25   # oltre, il clic parte senza controllo (app senza UI Automation, giochi, canvas)
+
+
+def _senza_accenti(testo: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", testo) if unicodedata.category(c) != "Mn")
+
+
+def rischio_etichetta(etichetta: str):
+    """La parola a rischio nell'etichetta di un pulsante (es. «invia»), o None. Solo etichette brevi: un paragrafo
+    che contiene «send» non è un pulsante."""
+    testo = " ".join(str(etichetta or "").split())
+    if not testo or len(testo) > 60:
+        return None
+    m = _PAROLE_RISCHIO.search(_senza_accenti(testo))
+    return m.group(1).lower() if m else None
+
+
+def _nome_al_punto(auto, x, y) -> str:
+    """Nome del primo pulsante, voce di menu o collegamento sotto (x, y) risalendo al massimo 3 livelli (il testo
+    dentro un pulsante è un elemento a sé). Vuoto se non è un elemento cliccabile con un nome."""
+    c = auto.ControlFromPoint(int(x), int(y))
+    for _ in range(4):
+        if c is None:
+            return ""
+        if c.ControlTypeName in _TIPI_AZIONABILI:
+            return (c.Name or "").strip()
+        c = c.GetParentControl()
+    return ""
+
+
+class _LettoreUIA:
+    """Un thread COM sempre pronto per ElementFromPoint (inizializzarlo a ogni clic costerebbe decine di ms)."""
+
+    def __init__(self):
+        self._coda = queue.Queue()
+        self._thread = None
+
+    def _ciclo(self):
+        auto = _uia()
+        with auto.UIAutomationInitializerInThread():
+            while True:
+                x, y, risposta, scadenza = self._coda.get()
+                if time.monotonic() > scadenza:      # richiesta già scaduta (UIA era bloccata): si salta
+                    continue
+                try:
+                    risposta["testo"] = _nome_al_punto(auto, x, y)
+                except Exception:
+                    risposta["testo"] = ""
+                risposta["ev"].set()
+
+    def leggi(self, x, y, attesa=ATTESA_ETICHETTA):
+        if self._thread is None or not self._thread.is_alive():
+            self._thread = threading.Thread(target=self._ciclo, daemon=True, name="uia-clic")
+            self._thread.start()
+        risposta = {"ev": threading.Event(), "testo": ""}
+        self._coda.put((x, y, risposta, time.monotonic() + attesa))
+        return risposta["testo"] if risposta["ev"].wait(attesa) else ""
+
+
+_lettore_uia = _LettoreUIA()
+
+
+def etichetta_al_punto(vx: int, vy: int) -> str:
+    """Nome del pulsante sotto il punto (pixel veri dello schermo), "" se non si legge entro ATTESA_ETICHETTA."""
+    if user32 is None:
+        return ""
+    try:
+        return _lettore_uia.leggi(vx, vy)
+    except Exception:
+        return ""
+
+
+def _chiedi_conferma_http(descrizione: str) -> bool:
+    """Server MCP avviato da Claude Code: la conferma la chiede Jarvis (come guardia.chiedi_a_jarvis). Senza Jarvis
+    raggiungibile: no."""
+    porta = os.environ.get("JARVIS_PORTA", "")
+    chiave = os.environ.get("JARVIS_INTERNO", "")
+    if not porta or not chiave:
+        return False
+    richiesta = urllib.request.Request(
+        f"http://127.0.0.1:{porta}/jarvis/interno/conferma",
+        data=json.dumps({"descrizione": descrizione, "impronta": "", "sempre_ok": False, "alto": False}).encode(),
+        headers={"Content-Type": "application/json", "X-Interno": chiave})
+    try:
+        with urllib.request.urlopen(richiesta, timeout=110) as r:
+            return bool(json.loads(r.read()).get("ok"))
+    except (OSError, ValueError):
+        return False
+
+
+# Il pilota Live (stesso processo di Jarvis) mette qui la sua funzione di conferma; None = per HTTP
+conferma_clic = None
+
+
+def controlla_clic_rischioso(etichetta: str, chiedi=None):
+    """Se l'etichetta è di un'azione irreversibile chiede conferma; ValueError se l'utente non la dà."""
+    if os.environ.get("JARVIS_CONFERME", "irreversibili") == "mai":
+        return
+    parola = rischio_etichetta(etichetta)
+    if not parola:
+        return
+    descrizione = f"cliccare «{' '.join(etichetta.split())[:50]}» sullo schermo"
+    chiedi = chiedi or conferma_clic or _chiedi_conferma_http
+    _notifica_overlay({"tipo": "stato", "testo": f"Conferma: {etichetta[:30]}?", "attivita": "conferma"})
+    if not chiedi(descrizione):
+        raise ValueError(f"Clic su «{etichetta[:50]}» non eseguito: l'utente non l'ha confermato. Non riprovare in "
+                         "altro modo; diglielo in una frase.")
+
+
 # ---------------------------------------------------------------- mouse
 SU_GIU = {"sinistro": (0x0002, 0x0004), "destro": (0x0008, 0x0010), "centrale": (0x0020, 0x0040)}
 
@@ -291,6 +511,8 @@ def _clic_interno(x: int, y: int, pulsante: str = "sinistro", doppio: bool = Fal
     _controlla_presa_mouse()
     vel = _velocita()
     vx, vy = _vero(x, y)
+    if pulsante == "sinistro":
+        controlla_clic_rischioso(etichetta_al_punto(vx, vy))
     _notifica_overlay({"tipo": "cursore", "x": vx, "y": vy, "pulsante": pulsante, "doppio": doppio})
     if vel["anteprima"] > 0:
         time.sleep(vel["anteprima"])
@@ -693,6 +915,8 @@ def _titolo_davanti() -> str:
 
 def _apri_app_interno(nome: str, attesa: float = 6.0) -> str:
     nome = str(nome or "").strip()
+    if not (_PAGINA_IMPOSTAZIONI.match(nome.lower()) or _NOME_APP.match(nome)):
+        raise ValueError("nome non valido: solo il nome dell'app (es. «Blocco note») o una pagina ms-settings:")
     prima = user32.GetForegroundWindow()
     if _PAGINA_IMPOSTAZIONI.match(nome.lower()):
         os.startfile(nome.lower())   # solo pagine ms-settings: (niente programmi o percorsi arbitrari)
@@ -865,6 +1089,8 @@ def _usa_controllo_interno(numero: int, azione: str = "clic", testo: str = "") -
         if azione == "espandi":
             c.GetExpandCollapsePattern().Expand()
             return f"aperto «{c.Name}»"
+        if c.ControlTypeName in _TIPI_AZIONABILI:
+            controlla_clic_rischioso(c.Name or "")
         try:
             c.GetInvokePattern().Invoke()
         except Exception:

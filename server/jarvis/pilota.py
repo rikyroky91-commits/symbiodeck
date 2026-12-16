@@ -96,12 +96,18 @@ def formatta_metriche(motore: str, velocita: str, durata_s: float, turni: int, a
             f"presa_controllo={int(bool(presa_controllo))}")
 
 
-def _env_schermo(imp: dict, overlay_env: dict) -> dict:
+def _env_schermo(imp: dict, overlay_env: dict, inizio_compito="", porta="", chiave_interna="") -> dict:
     env = {
         "JARVIS_VELOCITA_PILOTA": str(imp.get("velocita_pilota") or "normale"),
         "JARVIS_PRESA_MOUSE": "1" if imp.get("presa_controllo_mouse", True) else "0",
         "JARVIS_LATO_SCHERMO": "1024",
+        "JARVIS_CONFERME": str(imp.get("conferme") or "irreversibili"),
     }
+    if inizio_compito:
+        env["JARVIS_INIZIO_COMPITO"] = str(inizio_compito)
+    if porta and chiave_interna:   # server MCP a parte: i clic su Invia/Elimina chiedono conferma a Jarvis
+        env["JARVIS_PORTA"] = str(porta)
+        env["JARVIS_INTERNO"] = str(chiave_interna)
     if overlay_env:
         env.update({k: str(v) for k, v in overlay_env.items()})
     return env
@@ -138,7 +144,8 @@ class PilotaClaude(Esecutore):
                 "schermo": {
                     "command": python,
                     "args": [str(QUI / "schermo_mcp.py")],
-                    "env": _env_schermo(self.imp, self._overlay_env),
+                    "env": _env_schermo(self.imp, self._overlay_env, self.file_inizio_compito, self.porta,
+                                        self.chiave_interna),
                 }
             }
         }
@@ -336,6 +343,9 @@ class PilotaGemini:
     def _applica_env_schermo(self):
         for k, v in _env_schermo(self.imp, self._overlay_env).items():
             os.environ[k] = v
+        mod = self._modulo_schermo()
+        if hasattr(mod, "conferma_clic"):   # clic su Invia/Elimina/Paga: conferma a voce (stesso processo)
+            mod.conferma_clic = lambda descrizione: self._chiedi_conferma_jarvis(descrizione)
 
     def _esegui_tool(self, nome: str, args: dict):
         mod = self._modulo_schermo()

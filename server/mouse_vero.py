@@ -63,8 +63,38 @@ class _RAWINPUTHEADER(ctypes.Structure):
     _fields_ = [("dwType", wt.DWORD), ("dwSize", wt.DWORD), ("hDevice", wt.HANDLE), ("wParam", wt.WPARAM)]
 
 
-def ascolta(avvisa, log=print):
-    """Bloccante (da un thread): chiama [avvisa] quando si muove o si clicca un mouse fisico."""
+class _RAWMOUSE(ctypes.Structure):
+    # usFlags, poi l'unione ulButtons / (usButtonFlags, usButtonData) allineata a 4 byte
+    _fields_ = [("usFlags", wt.USHORT), ("ulButtons", wt.ULONG), ("ulRawButtons", wt.ULONG),
+                ("lLastX", wt.LONG), ("lLastY", wt.LONG), ("ulExtraInformation", wt.ULONG)]
+
+
+class _RAWINPUT_MOUSE(ctypes.Structure):
+    _fields_ = [("header", _RAWINPUTHEADER), ("mouse", _RAWMOUSE)]
+
+
+RID_INPUT = 0x10000003
+MOUSE_MOVE_ABSOLUTE = 0x01
+# pulsanti premuti (sinistro, destro, centrale, X1, X2) e rotellina (verticale, orizzontale)
+TASTI_GIU = 0x0001 | 0x0004 | 0x0010 | 0x0040 | 0x0100
+ROTELLA = 0x0400 | 0x0800
+
+
+def spostamento(flag, x, y, prec_assoluto, larghezza=1920, altezza=1080):
+    """(dx, dy, nuovo_prec_assoluto) in pixel circa da un evento RAWMOUSE. I mouse normali danno spostamenti
+    relativi; tavolette, schermi tattili e desktop remoti danno posizioni assolute 0-65535."""
+    if not flag & MOUSE_MOVE_ABSOLUTE:
+        return int(x), int(y), prec_assoluto
+    if prec_assoluto is None:
+        return 0, 0, (x, y)
+    dx = round((x - prec_assoluto[0]) * larghezza / 65535)
+    dy = round((y - prec_assoluto[1]) * altezza / 65535)
+    return dx, dy, (x, y)
+
+
+def ascolta(avvisa, log=print, movimento=None, classe_nome="PannelloPCMouseVero"):
+    """Bloccante (da un thread): chiama [avvisa] quando si muove o si clicca un mouse fisico. Con [movimento]
+    chiama anche movimento(dx, dy, clic) a ogni evento di un mouse fisico (clic = tasto premuto o rotellina)."""
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32")
     user32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
@@ -79,6 +109,17 @@ def ascolta(avvisa, log=print):
 
     avvisatore = Avvisatore(avvisa)
     dispositivi = {}      # handle -> conta (True) o no (False)
+    assoluti = {}         # handle -> ultima posizione assoluta (tavolette, desktop remoto)
+    larghezza = max(1, user32.GetSystemMetrics(78) or 1920)   # SM_CXVIRTUALSCREEN
+    altezza = max(1, user32.GetSystemMetrics(79) or 1080)
+
+    def leggi_mouse(lp):
+        dati = _RAWINPUT_MOUSE()
+        n = wt.UINT(ctypes.sizeof(dati))
+        if user32.GetRawInputData(wt.HANDLE(lp), RID_INPUT, ctypes.byref(dati), ctypes.byref(n),
+                                  ctypes.sizeof(_RAWINPUTHEADER)) in (0, 0xFFFFFFFF):
+            return None
+        return dati.mouse
 
     def nome(h):
         n = wt.UINT(0)
@@ -104,18 +145,25 @@ def ascolta(avvisa, log=print):
                         log("mouse vero:", "conta" if conta else "ignorato (virtuale)", nm or "(senza nome)")
                     if conta:
                         avvisatore.mosso()
+                        if movimento is not None:
+                            m = leggi_mouse(lp)
+                            if m is not None:
+                                dx, dy, assoluti[h.hDevice] = spostamento(m.usFlags, m.lLastX, m.lLastY,
+                                                                          assoluti.get(h.hDevice), larghezza, altezza)
+                                pulsanti = m.ulButtons & 0xFFFF
+                                movimento(dx, dy, bool(pulsanti & (TASTI_GIU | ROTELLA)))
             except Exception as e:   # mai far cadere la finestra per un evento strano
                 log("mouse vero:", repr(e))
         return user32.DefWindowProcW(hwnd, msg, wp, lp)
 
     proc = WNDPROC(procedura)
     ascolta._procedura = proc      # resta in vita finché gira il server
-    classe = _WNDCLASSW(lpfnWndProc=proc, lpszClassName="PannelloPCMouseVero",
+    classe = _WNDCLASSW(lpfnWndProc=proc, lpszClassName=classe_nome,
                         hInstance=kernel32.GetModuleHandleW(None))
     if not user32.RegisterClassW(ctypes.byref(classe)):
         log("mouse vero: RegisterClass fallita")
         return
-    hwnd = user32.CreateWindowExW(0, "PannelloPCMouseVero", "Pannello PC mouse", 0, 0, 0, 0, 0, None, None,
+    hwnd = user32.CreateWindowExW(0, classe_nome, "Pannello PC mouse", 0, 0, 0, 0, 0, None, None,
                                   classe.hInstance, None)
     if not hwnd:
         log("mouse vero: CreateWindow fallita")
@@ -130,7 +178,7 @@ def ascolta(avvisa, log=print):
         user32.DispatchMessageW(ctypes.byref(msg))
 
 
-def avvia(avvisa, log=print):
-    t = threading.Thread(target=ascolta, args=(avvisa, log), daemon=True, name="mouse-vero")
+def avvia(avvisa, log=print, movimento=None, classe_nome="PannelloPCMouseVero"):
+    t = threading.Thread(target=ascolta, args=(avvisa, log, movimento, classe_nome), daemon=True, name="mouse-vero")
     t.start()
     return t

@@ -76,6 +76,157 @@ def test_passi_limiti_e_presa_controllo():
     assert presa is True and len(eseguiti) == 0 and "PRESA_CONTROLLO_UTENTE" in err
 
 
+def test_presa_mouse_fisico_soglia_finestra_e_azzeramento():
+    """Raw Input: contano solo movimenti veri dopo l'inizio del compito, non tremolii né il compito prima."""
+    t = [100.0]
+    r = schermo_mcp.RilevatorePresa(soglia=35, finestra=0.3, min_eventi=3, orologio=lambda: t[0])
+    r.azzera()
+    for _ in range(10):                      # sensore che trema: 1 conteggio ogni tanto
+        t[0] += 0.5
+        r.movimento(1, 0)
+    assert not r.presa(), "tremolio isolato: niente stop"
+    t[0] += 1
+    r.movimento(30, 0)                       # un solo evento grande (salto): servono più eventi
+    assert not r.presa()
+    for _ in range(4):                       # movimento vero: 4 eventi da 12 in 120 ms
+        t[0] += 0.03
+        r.movimento(10, 6)
+    assert r.presa(), "spostamento vero: stop"
+    t[0] += 5
+    r.azzera()                               # compito nuovo: il movimento di prima non conta (caso Firefox)
+    assert not r.presa()
+    t[0] += 1
+    r.movimento(0, 0, clic=True)
+    assert r.presa(), "un clic del mouse fisico è una presa di controllo"
+    r.riferimento_almeno(t[0] + 1)           # compito iniziato dopo il clic (file di Claude Code)
+    assert not r.presa()
+
+
+def test_presa_mouse_senza_azioni_recenti_non_ferma():
+    """Jarvis non muove il mouse da più di 12 s (o mai): si riparte da zero, niente stop. Con movimento fisico dopo
+    un'azione recente: stop e stato dimenticato."""
+    sm = schermo_mcp
+    vecchi = (sm.user32, dict(sm._ultima_pos_jarvis), sm._presa, dict(sm._presa_avviata))
+    try:
+        sm.user32 = object()                 # basta che non sia None: il thread Raw Input non parte
+        sm._presa_avviata["fatto"] = True
+        sm._presa = sm.RilevatorePresa()
+        sm._presa.attivo = True
+        sm._ultima_pos_jarvis.update(xy=(10, 10), ts=time.monotonic() - 30)
+        for _ in range(5):
+            sm._presa.movimento(20, 20)
+        sm._controlla_presa_mouse()          # azione vecchia: nessuno stop
+        sm._ultima_pos_jarvis.update(xy=(10, 10), ts=time.monotonic())
+        sm._controlla_presa_mouse()          # i movimenti di prima dell'azzeramento non contano
+        for _ in range(5):
+            sm._presa.movimento(20, 20)
+        try:
+            sm._controlla_presa_mouse()
+            assert False, "doveva fermarsi"
+        except sm.PresaControlloUtente:
+            pass
+        assert sm._ultima_pos_jarvis["xy"] is None
+        sm.azzera_presa_mouse()
+        assert sm._ultima_pos_jarvis["ts"] == 0.0 and not sm._presa.presa()
+    finally:
+        sm.user32 = vecchi[0]
+        sm._ultima_pos_jarvis.clear(); sm._ultima_pos_jarvis.update(vecchi[1])
+        sm._presa = vecchi[2]
+        sm._presa_avviata.clear(); sm._presa_avviata.update(vecchi[3])
+
+
+def test_firme_gdiplus_coprono_ogni_chiamata():
+    """Ogni gdiplus.Gdip* della sovrimpressione ha argtypes/restype, con lo stesso numero di argomenti delle chiamate;
+    i tipi accettano quello che il codice passa (c_void_p, byref, c_float, DWORD, stringhe, array di punti)."""
+    import ast
+    import ctypes
+    import ctypes.wintypes as wt
+    sorgente = Path(sovrimpressione.__file__).read_text(encoding="utf-8")
+    chiamate = []
+    for nodo in ast.walk(ast.parse(sorgente)):
+        if (isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Attribute)
+                and isinstance(nodo.func.value, ast.Name) and nodo.func.value.id == "gdiplus"):
+            chiamate.append((nodo.func.attr, len(nodo.args), nodo.lineno))
+    assert len(chiamate) > 40
+    for nome, n, riga in chiamate:
+        assert nome in sovrimpressione.FIRME_GDIPLUS, f"{nome} (riga {riga}) senza firma"
+        attesi = len(sovrimpressione.FIRME_GDIPLUS[nome][0])
+        assert n == attesi, f"{nome} riga {riga}: {n} argomenti, la firma ne vuole {attesi}"
+
+    class PF(ctypes.Structure):
+        _fields_ = [("X", ctypes.c_float), ("Y", ctypes.c_float)]
+    h = ctypes.c_void_p(0x7FF000001234)      # handle a 64 bit
+    out = ctypes.c_void_p()
+    esempi = {ctypes.c_void_p: [h, ctypes.byref(out), (PF * 4)(), None], ctypes.c_float: [ctypes.c_float(1.5), 2.0],
+              ctypes.c_int: [4, -1], wt.DWORD: [wt.DWORD(0xFF39D5FF), 0xFF39D5FF], wt.HDC: [0x7FF000005678],
+              ctypes.c_wchar_p: ["Segoe UI ▍"], wt.WORD: [0]}
+    for nome, (argomenti, risultato) in sovrimpressione.FIRME_GDIPLUS.items():
+        fn = ctypes.CFUNCTYPE(risultato, *argomenti)(lambda *a, r=risultato: 0 if r else None)
+        for k in range(2):
+            fn(*[esempi[t][min(k, len(esempi[t]) - 1)] for t in argomenti])
+
+
+def test_clic_su_pulsanti_irreversibili_chiede_conferma():
+    """Demo Gmail di Skydive: prima di cliccare «Invia» Jarvis chiede. Pulsanti normali e testi lunghi passano."""
+    sm = schermo_mcp
+    for e in ("Invia", "Send \u202a(Ctrl-Enter)\u202c", "Elimina", "Delete", "Svuota cestino", "Paga ora", "Acquista",
+              "Conferma l'ordine", "Disinstalla", "Formatta…"):
+        assert sm.rischio_etichetta(e), e
+    for e in ("Annulla", "Salva", "Inviato", "Sender", "Invia a", "Send to", "PayPal", "Format", "",
+              "Ti mando il file: please send me the report by Friday, thanks a lot for everything!"):
+        assert not sm.rischio_etichetta(e), e
+    domande = []
+    sm.controlla_clic_rischioso("Salva", chiedi=lambda d: domande.append(d) or False)
+    assert not domande, "pulsante normale: nessuna domanda"
+    sm.controlla_clic_rischioso("Invia", chiedi=lambda d: domande.append(d) or True)
+    assert domande and "Invia" in domande[0]
+    try:
+        sm.controlla_clic_rischioso("Elimina", chiedi=lambda d: False)
+        assert False, "senza conferma il clic non parte"
+    except ValueError as e:
+        assert "non eseguito" in str(e)
+    vecchio = os.environ.get("JARVIS_CONFERME")
+    os.environ["JARVIS_CONFERME"] = "mai"
+    try:
+        sm.controlla_clic_rischioso("Elimina", chiedi=lambda d: False)   # conferme spente: passa
+    finally:
+        if vecchio is None:
+            os.environ.pop("JARVIS_CONFERME", None)
+        else:
+            os.environ["JARVIS_CONFERME"] = vecchio
+
+
+def test_nome_al_punto_risale_al_pulsante():
+    class C:
+        def __init__(self, tipo, nome, padre=None):
+            self.ControlTypeName, self.Name, self._p = tipo, nome, padre
+
+        def GetParentControl(self):
+            return self._p
+    bottone = C("ButtonControl", "Invia", C("PaneControl", "Gmail"))
+    testo = C("TextControl", "Invia", bottone)
+    auto = SimpleNamespace(ControlFromPoint=lambda x, y: testo)
+    assert schermo_mcp._nome_al_punto(auto, 1, 2) == "Invia"
+    paragrafo = C("TextControl", "Elimina tutto", C("DocumentControl", "Pagina", C("PaneControl", "x")))
+    auto = SimpleNamespace(ControlFromPoint=lambda x, y: paragrafo)
+    assert schermo_mcp._nome_al_punto(auto, 1, 2) == "", "testo di una pagina, non un pulsante"
+
+
+def test_sfera_riceve_il_livello_della_voce_limitato():
+    g = sovrimpressione.GestoreSovrimpressione(1, "x")
+    mandati = []
+    g.invia = mandati.append
+    assert g.imposta_livello(0.5, 10.0)
+    assert not g.imposta_livello(0.9, 10.02), "al massimo 20 al secondo"
+    assert not g.imposta_livello(0.52, 10.2), "cambiamenti sotto 0,05 non si mandano"
+    assert g.imposta_livello(0.0, 10.3), "il ritorno a zero sì"
+    assert mandati == [{"tipo": "livello", "valore": 0.5}, {"tipo": "livello", "valore": 0.0}]
+    st = sovrimpressione.StatoSovrimpressione()
+    st.applica({"tipo": "presenza", "attivita": "ascolto"})
+    st.applica({"tipo": "livello", "valore": 3})
+    assert st.livello == 1.0 and st.presenza == "ascolto", "il livello non cambia lo stato"
+
+
 def test_rileva_presa_controllo_e_differenza_immagini():
     assert schermo_mcp.rileva_presa_controllo((100, 100), (120, 110)) is False
     assert schermo_mcp.rileva_presa_controllo((100, 100), (220, 100)) is True

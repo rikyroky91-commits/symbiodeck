@@ -30,6 +30,21 @@ def test_avvisatore():
     assert len(avvisi) == 2
 
 
+def test_spostamento_relativo_e_assoluto():
+    assert mv.spostamento(0, 5, -3, None) == (5, -3, None)
+    dx, dy, prec = mv.spostamento(1, 1000, 1000, None, 1920, 1080)
+    assert (dx, dy) == (0, 0) and prec == (1000, 1000), "primo evento assoluto: solo il riferimento"
+    dx, dy, prec = mv.spostamento(1, 1000 + 65535 // 10, 1000, prec, 1920, 1080)
+    assert abs(dx - 192) <= 1 and dy == 0
+
+
+def test_strutture_raw_input():
+    import ctypes
+    # RAWMOUSE: 24 byte, lLastX all'offset 12; RAWINPUT del mouse = intestazione + RAWMOUSE
+    assert ctypes.sizeof(mv._RAWMOUSE) == 24 and mv._RAWMOUSE.lLastX.offset == 12
+    assert ctypes.sizeof(mv._RAWINPUT_MOUSE) == ctypes.sizeof(mv._RAWINPUTHEADER) + 24
+
+
 def test_finestra_si_registra():
     righe = []
     threading.Thread(target=mv.ascolta, args=(lambda: None, lambda *p: righe.append(" ".join(map(str, p)))),

@@ -663,6 +663,7 @@ class PilotaLive:
         os.environ["JARVIS_VELOCITA_PILOTA"] = str(self.imp.get("velocita_pilota") or "normale")
         os.environ["JARVIS_PRESA_MOUSE"] = "1" if self.imp.get("presa_controllo_mouse", True) else "0"
         os.environ["JARVIS_LATO_SCHERMO"] = str(LATO_FLUSSO)
+        os.environ["JARVIS_CONFERME"] = str(self.imp.get("conferme") or "irreversibili")
         for k, v in (self._overlay_env or {}).items():
             os.environ[k] = str(v)
 
@@ -695,6 +696,8 @@ class PilotaLive:
                 self._errori_consecutivi += 1
             else:
                 self._applica_env_schermo()
+                if hasattr(mod, "conferma_clic"):   # clic su Invia/Elimina/Paga: conferma a voce
+                    mod.conferma_clic = lambda descrizione: self._chiedi_conferma_jarvis(descrizione)
                 self._allinea_coordinate(mod)
                 if nome in _CON_GUARDA:
                     args["guarda"] = False   # l'esito lo vede nel fotogramma mandato subito dopo
@@ -735,8 +738,18 @@ class PilotaLive:
                 pass
         return True
 
+    def _azzera_presa(self):
+        """Inizio e fine compito: dimentica posizioni e movimenti del mouse del compito prima."""
+        try:
+            azzera = getattr(self._modulo_schermo(), "azzera_presa_mouse", None)
+            if azzera is not None:
+                azzera()
+        except Exception:
+            pass
+
     def _chiudi_con_esito(self, risultato: str, errore, escalation=False, presa=False):
         from .pilota import formatta_metriche
+        self._azzera_presa()
         durata = time.monotonic() - self._t0 if self._t0 else 0.0
         esito_lbl = "errore" if errore else ("presa_controllo" if presa else ("escalation" if escalation else "ok"))
         self.ultime_metriche = formatta_metriche(
@@ -762,7 +775,7 @@ class PilotaLive:
             self._prepara_connessione()
             if self._ferma_ev.is_set():
                 return
-            self._modulo_schermo()
+            self._azzera_presa()
             self._setup_ev.set()
             self._stream = StreamSchermo(
                 self._invia_frame,

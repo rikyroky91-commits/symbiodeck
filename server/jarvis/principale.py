@@ -1105,6 +1105,10 @@ class Jarvis:
             if self.ultron_attiva:           # l'udito di Ultron: pezzi da ~1 s a YAMNet, in un altro thread
                 self.orecchio.blocco(blocco, rms, self.uscita.parla or self.stato == "parlo")
             self.livello = max(rms * 6, self.livello * 0.6)
+            if self.imp.get("sovrimpressione", True) and hasattr(self, "overlay"):
+                # la sfera pulsa con la voce: quella dell'utente o, mentre parla, quella di Jarvis
+                voce = self.livello if not self.uscita.parla else max(self.livello, self.uscita.livello_uscita(0.2) * 5)
+                self.overlay.imposta_livello(min(1.0, voce) if self.stato not in ("riposo", "spento") else 0.0)
             if ora - ultimo_livello > 0.1:
                 ultimo_livello = ora
                 self.evento(livello=round(min(1.0, self.livello), 3))

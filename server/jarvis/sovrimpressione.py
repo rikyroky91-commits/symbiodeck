@@ -232,6 +232,11 @@ class StatoSovrimpressione:
                 self.cursore_prec = None
                 self.stato_jarvis = "riposo"
                 self.attivita = "riposo"
+        elif tipo == "livello":
+            try:
+                self.livello = max(0.0, min(1.0, float(msg.get("valore", 0.0))))
+            except (ValueError, TypeError):
+                pass
         elif tipo == "presenza":
             a = str(msg.get("attivita", "")).strip().lower()
             self.presenza = a if a in STILI_ATTIVITA and a != "riposo" else None
@@ -333,6 +338,7 @@ class GestoreSovrimpressione:
         self.proc = None
         self._blocco = threading.Lock()
         self._atexit_registrato = False
+        self._livello = (0.0, 0.0)   # (ultimo valore mandato, quando)
 
     def avvia(self) -> bool:
         if os.name != "nt" or os.environ.get("JARVIS_NO_OVERLAY") == "1":
@@ -410,6 +416,18 @@ class GestoreSovrimpressione:
         """Sfera visibile con lo stile di `attivita` (ascolto, pensa, parlo, conferma…); vuoto = nascosta."""
         self.invia({"tipo": "presenza", "attivita": str(attivita or "")})
 
+    def imposta_livello(self, livello: float, ora: float = None) -> bool:
+        """Volume della voce (0..1) per far pulsare la sfera: al massimo 20 volte al secondo e solo se cambia di
+        almeno 0,05 (o torna a zero). True se mandato."""
+        t = time.monotonic() if ora is None else ora
+        v = max(0.0, min(1.0, float(livello or 0.0)))
+        prima, quando = self._livello
+        if t - quando < 0.05 or (abs(v - prima) < 0.05 and not (v == 0.0 and prima > 0.0)):
+            return False
+        self._livello = (v, t)
+        self.invia({"tipo": "livello", "valore": round(v, 2)})
+        return True
+
     def imposta_gioco(self, in_gioco: bool):
         self.invia({"tipo": "gioco", "attivo": bool(in_gioco)})
 
@@ -427,6 +445,62 @@ class GestoreSovrimpressione:
                     p.wait(1.5)
                 except subprocess.TimeoutExpired:
                     p.kill()
+
+
+# ---------------------------------------------------------------- firme GDI+
+# Firme di TUTTE le funzioni GDI+ usate (GpStatus = int). Senza argtypes ctypes passa un intero Python come int a 32 bit:
+# un handle a 64 bit dava OverflowError (GdipCreateFromHDC, 2026-12-15). Le altre oggi ricevono già c_void_p/c_float,
+# ma basta un intero passato per sbaglio (o una funzione nuova) per corrompere la chiamata: ora sono tutte dichiarate.
+# tests/test_jarvis_skydive.py controlla che ogni gdiplus.Gdip* del file sia qui e che le chiamate tipiche passino.
+_P = ctypes.c_void_p
+_F = ctypes.c_float
+_I = ctypes.c_int
+FIRME_GDIPLUS = {
+    "GdiplusStartup": ([_P, _P, _P], _I),
+    "GdiplusShutdown": ([_P], None),
+    "GdipCreateFromHDC": ([wt.HDC, _P], _I),
+    "GdipDeleteGraphics": ([_P], _I),
+    "GdipSetSmoothingMode": ([_P, _I], _I),
+    "GdipSetTextRenderingHint": ([_P, _I], _I),
+    "GdipCreatePen1": ([wt.DWORD, _F, _I, _P], _I),
+    "GdipSetPenDashStyle": ([_P, _I], _I),
+    "GdipDeletePen": ([_P], _I),
+    "GdipCreateSolidFill": ([wt.DWORD, _P], _I),
+    "GdipDeleteBrush": ([_P], _I),
+    "GdipDrawEllipse": ([_P, _P, _F, _F, _F, _F], _I),
+    "GdipFillEllipse": ([_P, _P, _F, _F, _F, _F], _I),
+    "GdipDrawLine": ([_P, _P, _F, _F, _F, _F], _I),
+    "GdipDrawRectangle": ([_P, _P, _F, _F, _F, _F], _I),
+    "GdipFillRectangle": ([_P, _P, _F, _F, _F, _F], _I),
+    "GdipDrawArc": ([_P, _P, _F, _F, _F, _F, _F, _F], _I),
+    "GdipDrawPolygon": ([_P, _P, _P, _I], _I),
+    "GdipFillPolygon": ([_P, _P, _P, _I, _I], _I),
+    "GdipCreatePath": ([_I, _P], _I),
+    "GdipAddPathArc": ([_P, _F, _F, _F, _F, _F, _F], _I),
+    "GdipClosePathFigure": ([_P], _I),
+    "GdipFillPath": ([_P, _P, _P], _I),
+    "GdipDrawPath": ([_P, _P, _P], _I),
+    "GdipDeletePath": ([_P], _I),
+    "GdipCreateFontFamilyFromName": ([ctypes.c_wchar_p, _P, _P], _I),
+    "GdipDeleteFontFamily": ([_P], _I),
+    "GdipCreateFont": ([_P, _F, _I, _I, _P], _I),
+    "GdipDeleteFont": ([_P], _I),
+    "GdipCreateStringFormat": ([_I, wt.WORD, _P], _I),
+    "GdipSetStringFormatAlign": ([_P, _I], _I),
+    "GdipSetStringFormatLineAlign": ([_P, _I], _I),
+    "GdipDeleteStringFormat": ([_P], _I),
+    "GdipDrawString": ([_P, ctypes.c_wchar_p, _I, _P, _P, _P, _P], _I),
+}
+
+
+def dichiara_firme_gdiplus(gdiplus):
+    """Imposta argtypes e restype di ogni funzione GDI+ usata (quelle che la DLL non ha si saltano)."""
+    for nome, (argomenti, risultato) in FIRME_GDIPLUS.items():
+        fn = getattr(gdiplus, nome, None)
+        if fn is None:
+            continue
+        fn.argtypes = argomenti
+        fn.restype = risultato
 
 
 # ---------------------------------------------------------------- Renderer Win32 + GDI+ (solo Windows)
@@ -469,7 +543,7 @@ def _esegui_processo_windows():
     user32.UpdateLayeredWindow.restype = wt.BOOL
     # Senza argtypes ctypes passa gli handle come int a 32 bit: un HDC a 64 bit dava OverflowError al primo disegno
     # e il processo moriva (la sovrimpressione non ha mai disegnato niente fino al 2026-12-15)
-    gdiplus.GdipCreateFromHDC.argtypes = [wt.HDC, ctypes.POINTER(ctypes.c_void_p)]
+    dichiara_firme_gdiplus(gdiplus)
     gdi32.DeleteDC.argtypes = [wt.HDC]
     gdi32.DeleteObject.argtypes = [wt.HGDIOBJ]
     user32.ReleaseDC.argtypes = [wt.HWND, wt.HDC]

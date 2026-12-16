@@ -144,6 +144,9 @@ def test_senza_accesso():
 
 
 def test_oltre_soglia_e_azzeramento():
+    # ora fissa (le 10 di un lunedì): con l'ora vera, dopo le 23 l'azzeramento cadeva "domani alle…"
+    from datetime import datetime
+    ADESSO = datetime(2030, 1, 7, 10, 0).timestamp()
     q, _, _ = _quota()
     q.limiti = [{"nome": "sessione", "percento": 92.0, "azzera": ADESSO + 3600, "modello": None},
                 {"nome": "settimana", "percento": 40.0, "azzera": ADESSO + 86400 * 3, "modello": None},
