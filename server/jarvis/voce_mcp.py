@@ -47,9 +47,10 @@ def esegui(richiesta: str) -> str:
 
 @server.tool()
 def pilota(richiesta: str) -> str:
-    """Affida al pilota rapido dello schermo un compito di sola interfaccia grafica Windows (cliccare, scrivere in
-    un'app aperta, cambiare un'impostazione a schermo, giocare nel browser o mostrare/evidenziare dove cliccare
-    con la sovrimpressione). Torna subito; se si blocca o serve il terminale passa da solo all'esecutore."""
+    """Affida al pilota rapido dello schermo (2-10 s) un compito di mouse e tastiera su Windows: aprire un'app o una
+    pagina delle Impostazioni, cliccare, scrivere o dettare un testo in un'app, cambiare un'impostazione a schermo,
+    giocare nel browser o mostrare/evidenziare dove cliccare con la sovrimpressione. Torna subito; se si blocca o
+    serve il terminale passa da solo all'esecutore."""
     return "Affidato al pilota rapido: ci sta lavorando. Intanto rispondi all'utente in una frase breve."
 
 

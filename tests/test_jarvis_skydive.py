@@ -1036,6 +1036,45 @@ def test_apri_app_nome_sicuro_e_guardia():
     nomi = {f["name"] for d in _decl_schermo() for f in d["functionDeclarations"]}
     assert "apri_app" in nomi
 
+def test_esito_pronto_salta_la_conferma_e_tiene_quelle_di_altri_turni():
+    """Esito di un compito di questo turno: la conferma ancora in coda non si dice; compito di un turno vecchio:
+    la risposta in coda resta (es. una domanda nuova mentre l'esecutore lavorava in sottofondo)."""
+    import queue, types, time as _t
+    import jarvis.principale as P
+    from jarvis.principale import Jarvis
+    vecchio_log, P.log = P.log, (lambda *a: None)   # niente righe di prova nel jarvis.log vero
+    try:
+        _prova_frasi_in_coda(queue, types, _t, Jarvis)
+    finally:
+        P.log = vecchio_log
+
+
+def _prova_frasi_in_coda(queue, types, _t, Jarvis):
+
+    def finto(t_compito, inizio_turno):
+        j = types.SimpleNamespace(da_dire=queue.Queue(), pronte=queue.Queue(), gen_voce=0, scarta=False,
+                                  imp={"esito_diretto": True}, inizio_turno=inizio_turno, eventi=[],
+                                  richiesta="", memoria=None)
+        j.claude = types.SimpleNamespace(t_compito=t_compito, lavora_in_sottofondo=lambda: True)
+        j._svuota = Jarvis._svuota
+        j._butta_frasi_in_coda = lambda motivo: Jarvis._butta_frasi_in_coda(j, motivo)
+        j.evento = lambda **d: j.eventi.append(d)
+        j.da_dire.put("Ci provo, scrivo il testo.")
+        j.da_dire.put(None)
+        return j
+
+    ora = _t.time()
+    j = finto(t_compito=ora, inizio_turno=ora - 1)
+    assert Jarvis._di_esito(j, "Non ci sono campi di testo in questa pagina.")
+    dette = [j.da_dire.get_nowait() for _ in range(j.da_dire.qsize())]
+    assert "Ci provo, scrivo il testo." not in dette and dette[0].startswith("Non ci sono campi"), dette
+    assert j.gen_voce == 1, "le frasi già sintetizzate della conferma si buttano"
+
+    j = finto(t_compito=ora - 30, inizio_turno=ora)
+    assert Jarvis._di_esito(j, "Fatto.")
+    dette = [j.da_dire.get_nowait() for _ in range(j.da_dire.qsize())]
+    assert dette[0] == "Ci provo, scrivo il testo.", "compito di un turno vecchio: la risposta nuova resta"
+
 
 if __name__ == "__main__":
     for nome, f in list(globals().items()):

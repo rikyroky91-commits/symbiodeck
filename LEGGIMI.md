@@ -1966,6 +1966,12 @@ messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
 - **Microfoni**: Jarvis ascolta un microfono alla volta (impostazione «Microfono»: tablet o PC). Sul PC c'è quello
   delle cuffie PlayStation Link: si apre e manda audio, ma il 2026-12-16 il livello era zero (cuffie spente?).
   Non provato a voce.
+- **Prima prova a voce dell'utente (2026-12-16 08:05)**: parola chiave ok (falsi richiami scartati da Whisper), ma
+  «apri Firefox e scrivi quello che dico» è andato all'esecutore (11 s) invece che al pilota, il dettato non è
+  stato scritto (pagina senza campi, il pilota si è fermato) e due frasi sono arrivate fuori tempo. Corretto:
+  `persona.md` e `voce_mcp.py` mandano al pilota aprire app e scrivere/dettare; `pilota.md` chiede dove scrivere se
+  manca un campo; a ogni richiesta nuova si buttano le frasi vecchie non ancora dette, e un esito pronto di un
+  compito di questo turno salta la conferma («Ci provo…») ancora in coda. Suite 60/60, test Skydive 29/29.
 **Non ancora provato dal vivo**: comandi a voce (dal tablet e dal microfono del PC) con il widget sullo schermo.
 **Ancora da fare**: microfono diretto a Live (oggi la voce passa da STT → modello voce → `pilota`), hook di
 mouse/tastiera della sovrimpressione solo durante il lavoro, misure sui 5 compiti di prova.

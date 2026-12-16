@@ -1491,6 +1491,9 @@ class Jarvis:
                         time.sleep(0.1)
                     self.scarta = False
                     testo = "(continuo quello che stavo dicendo) " + testo
+                # richiesta nuova: quello che restava da dire del turno prima è superato (provato il 2026-12-16:
+                # «Non ho scritto niente: aspetto il testo dettato…» detto DOPO che l'utente aveva già dettato)
+                self._butta_frasi_in_coda("richiesta nuova: frasi vecchie non ancora dette buttate")
                 self.risposta, self.ultima_azione = "", ""
                 self.imposta_stato("lavoro")
                 self.richiesta, self.azioni, self.detti = testo, [], []
@@ -2210,6 +2213,10 @@ class Jarvis:
         parti = frasi.aggiungi(esito) + frasi.fine()
         if not parti:
             return False
+        # il compito è di questo turno e la conferma della voce ("Ci provo, scrivo il testo") è ancora in coda: con
+        # l'esito pronto non serve più (provato il 2026-12-16: conferma detta 1 s DOPO la fine del pilota)
+        if getattr(self.claude, "t_compito", 0.0) >= self.inizio_turno:
+            self._butta_frasi_in_coda("esito pronto: la conferma ancora non detta si salta")
         self.evento(jarvis=" ".join(parti), fine=True)
         for f in parti:
             self.da_dire.put(f)
@@ -2237,6 +2244,16 @@ class Jarvis:
         return llm_locale.frase("Riassumi in italiano, in massimo 4 frasi brevi, di cosa parlavano l'utente e "
                                 "Jarvis e cosa è rimasto in sospeso. Solo il riassunto.", testo, max_token=200,
                                 attesa=30, una_riga=False)
+
+    def _butta_frasi_in_coda(self, motivo):
+        """Butta le frasi non ancora dette (in coda o già sintetizzate), senza fermare quella che sta suonando."""
+        if self.da_dire.empty() and self.pronte.empty():
+            return False
+        self.gen_voce += 1
+        self._svuota(self.da_dire)
+        self._svuota(self.pronte)
+        log(motivo)
+        return True
 
     def di_subito(self, testo):
         """Una frase di servizio (es. cambio di cervello), detta anche se Jarvis era a riposo."""
