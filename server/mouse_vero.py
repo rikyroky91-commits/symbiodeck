@@ -73,6 +73,10 @@ class _RAWINPUT_MOUSE(ctypes.Structure):
     _fields_ = [("header", _RAWINPUTHEADER), ("mouse", _RAWMOUSE)]
 
 
+# le procedure delle finestre devono restare vive finché Windows le può chiamare: una sola variabile, sovrascritta
+# da una seconda chiamata nello stesso processo, avrebbe lasciato la prima finestra senza procedura
+_procedure = []
+
 RID_INPUT = 0x10000003
 MOUSE_MOVE_ABSOLUTE = 0x01
 # pulsanti premuti (sinistro, destro, centrale, X1, X2) e rotellina (verticale, orizzontale)
@@ -92,9 +96,10 @@ def spostamento(flag, x, y, prec_assoluto, larghezza=1920, altezza=1080):
     return dx, dy, (x, y)
 
 
-def ascolta(avvisa, log=print, movimento=None, classe_nome="PannelloPCMouseVero"):
+def ascolta(avvisa, log=print, movimento=None, classe_nome="PannelloPCMouseVero", pronto=None):
     """Bloccante (da un thread): chiama [avvisa] quando si muove o si clicca un mouse fisico. Con [movimento]
-    chiama anche movimento(dx, dy, clic) a ogni evento di un mouse fisico (clic = tasto premuto o rotellina)."""
+    chiama anche movimento(dx, dy, clic) a ogni evento di un mouse fisico (clic = tasto premuto o rotellina).
+    [pronto] si chiama solo quando la registrazione di Raw Input è riuscita: chi lo usa sa se può contarci."""
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32")
     user32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
@@ -157,7 +162,7 @@ def ascolta(avvisa, log=print, movimento=None, classe_nome="PannelloPCMouseVero"
         return user32.DefWindowProcW(hwnd, msg, wp, lp)
 
     proc = WNDPROC(procedura)
-    ascolta._procedura = proc      # resta in vita finché gira il server
+    _procedure.append(proc)        # resta in vita finché gira il server (una per finestra, anche se sono più d'una)
     classe = _WNDCLASSW(lpfnWndProc=proc, lpszClassName=classe_nome,
                         hInstance=kernel32.GetModuleHandleW(None))
     if not user32.RegisterClassW(ctypes.byref(classe)):
@@ -173,12 +178,15 @@ def ascolta(avvisa, log=print, movimento=None, classe_nome="PannelloPCMouseVero"
         log("mouse vero: RegisterRawInputDevices fallita", ctypes.get_last_error())
         return
     log("mouse vero: in ascolto")
+    if pronto is not None:
+        pronto()
     msg = wt.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
         user32.DispatchMessageW(ctypes.byref(msg))
 
 
-def avvia(avvisa, log=print, movimento=None, classe_nome="PannelloPCMouseVero"):
-    t = threading.Thread(target=ascolta, args=(avvisa, log, movimento, classe_nome), daemon=True, name="mouse-vero")
+def avvia(avvisa, log=print, movimento=None, classe_nome="PannelloPCMouseVero", pronto=None):
+    t = threading.Thread(target=ascolta, args=(avvisa, log, movimento, classe_nome, pronto), daemon=True,
+                         name="mouse-vero")
     t.start()
     return t

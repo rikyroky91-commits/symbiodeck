@@ -135,6 +135,28 @@ def test_presa_mouse_senza_azioni_recenti_non_ferma():
         sm._presa_avviata.clear(); sm._presa_avviata.update(vecchi[3])
 
 
+def test_presa_mouse_attiva_solo_se_raw_input_parte():
+    """Se la finestra di Raw Input non si registra, la presa resta sul confronto della posizione del cursore: prima
+    diventava attiva comunque e lo stop col mouse spariva senza dirlo."""
+    import mouse_vero
+    sm = schermo_mcp
+    vecchi = (sm.user32, sm._presa, dict(sm._presa_avviata), mouse_vero.avvia)
+    chiamate = []
+    try:
+        sm.user32 = object()
+        mouse_vero.avvia = lambda *a, **k: chiamate.append(k)   # registrazione mai riuscita: pronto non arriva
+        sm._presa = sm.RilevatorePresa()
+        sm._presa_avviata["fatto"] = False
+        sm._avvia_mouse_fisico()
+        assert len(chiamate) == 1 and not sm._presa.attivo, "senza pronto resta il controllo del cursore"
+        chiamate[0]["pronto"]()
+        assert sm._presa.attivo, "registrazione riuscita: si usa il mouse fisico"
+    finally:
+        sm.user32, sm._presa = vecchi[0], vecchi[1]
+        sm._presa_avviata.clear(); sm._presa_avviata.update(vecchi[2])
+        mouse_vero.avvia = vecchi[3]
+
+
 def test_firme_gdiplus_coprono_ogni_chiamata():
     """Ogni gdiplus.Gdip* della sovrimpressione ha argtypes/restype, con lo stesso numero di argomenti delle chiamate;
     i tipi accettano quello che il codice passa (c_void_p, byref, c_float, DWORD, stringhe, array di punti)."""

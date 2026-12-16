@@ -1958,8 +1958,22 @@ class Gestore(BaseHTTPRequestHandler):
             pass
 
     # -- POST
+    def scarta_corpo(self, limite=4 * 1024 * 1024):
+        """Il corpo di una richiesta respinta prima di leggerlo si legge e si butta. Lasciato nel socket, alla
+        chiusura Windows manda un reset e il client vede «connessione interrotta» invece della risposta (visto nei
+        test: un fotogramma con il token sbagliato a volte non riceveva il 401)."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        if 0 < n <= limite:
+            self.rfile.read(n)
+        elif n:
+            self.close_connection = True
+
     def do_POST(self):
         if not rete_locale(self.client_address[0]):
+            self.scarta_corpo()
             return self.manda(403, {"errore": "solo rete locale"})
         u = urlparse(self.path)
         if u.path.startswith("/jarvis/"):
@@ -1985,6 +1999,7 @@ class Gestore(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         livello = self.livello(q)
         if not livello:
+            self.scarta_corpo()
             return self.manda(401, {"errore": "token mancante o sbagliato"})
         if u.path == "/api/sentinella/file":
             return self.file_sentinella(q)

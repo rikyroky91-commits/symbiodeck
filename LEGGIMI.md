@@ -2049,6 +2049,28 @@ messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
     Turbo a voce e i tempi con Turbo acceso e spento; Firefox senza falsi «mouse spostato» e lo stop vero col mouse;
     la conferma su Invia/Elimina; Blocco note ≤ 4,5 s e Bluetooth ≤ 5 s; la voce di Gemini Live (subito,
     interruzione, niente esito doppio); la CPU a riposo con la sola sfera e la pillola; «▶ Prova adesso».
+- **Verifica dell'audit «Maverick vs Skydive» di Antigravity (2026-12-16, portatile)**: dei 4 punti, uno era vero,
+  uno vero ma latente, gli altri no.
+  - *«Vado.» di Turbo sopra la voce di Live*: **falso**. `_v_fine("Vado.")` arriva a `_claude_fine` come risultato:
+    va solo nel testo sullo schermo, la sintesi legge i pezzi di `_claude_testo` (vuoti in Turbo). E l'uscita audio
+    è una coda sola: due voci non si sovrappongono comunque.
+  - *Presa del mouse attiva anche se Raw Input non parte*: **vero, corretto**. `_avvia_mouse_fisico` metteva
+    `_presa.attivo = True` subito, senza sapere se la registrazione era riuscita: se falliva, niente stop col mouse e
+    niente riserva sulla posizione del cursore. Ora `mouse_vero.avvia(..., pronto=)` avvisa solo dopo
+    `RegisterRawInputDevices`. Anche `ascolta._procedura` (una sola, sovrascritta da una seconda finestra nello
+    stesso processo) è diventata la lista `_procedure`: oggi non capitava, pannello e Jarvis sono processi diversi.
+  - *UIA a ogni clic, «al massimo ~4 clic/s»*: **no**. 250 ms è il tetto quando UI Automation non risponde: misurato
+    qui `ControlFromPoint` costa 2–8 ms di mediana (un picco a 104 ms). Saltare il controllo in velocità «razzo»,
+    come proponeva l'audit, toglierebbe la conferma su Invia/Elimina proprio nella marcia più veloce: non fatto. Da
+    misurare su un gioco vero a casa prima di cambiare qualcosa.
+  - *Turbo prende 6 frasi su 12 della demo, mancano Live Diretta, doppio microfono, lista spuntabile a mano*: vero, ma
+    sono scelte già scritte qui sopra (Turbo apposta stretto: «metti», «cerca» e le domande restano alla voce), non
+    difetti.
+  - In più, trovato dalla suite su Windows: `test_pannello_gesti` falliva a volte (ConnectionAbortedError). Il
+    pannello rispondeva 401/403 a un POST senza leggerne il corpo, e su Windows la chiusura con dati non letti
+    manda un reset: con 50 fotogrammi da 200 KB e token sbagliato, 17 non ricevevano il 401. Ora `scarta_corpo()`
+    lo legge prima (fino a 4 MB, oltre chiude): 50 su 50. Test nuovi in `test_mouse_vero`, `test_jarvis_skydive`,
+    `test_pannello_gesti`, che falliscono sul codice di prima. Suite su Windows: 62 ok, 0 falliti.
 **Non ancora provato dal vivo**: comandi a voce (dal tablet e dal microfono del PC) con il widget sullo schermo.
 **Ancora da fare**: microfono diretto a Live (oggi la voce passa da STT → modello voce → `pilota`), hook di
 mouse/tastiera della sovrimpressione solo durante il lavoro, misure sui 5 compiti di prova.

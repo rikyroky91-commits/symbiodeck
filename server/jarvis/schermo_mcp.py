@@ -167,8 +167,13 @@ def _avvia_mouse_fisico():
             _presa.attivo = True
             _presa.movimento(dx, dy, clic)
 
-        mouse_vero.avvia(lambda: None, log=lambda *a: None, movimento=mosso, classe_nome="JarvisPresaMouse")
-        _presa.attivo = True     # registrato: anche senza movimenti, i controlli passano da qui
+        def pronto():
+            _presa.attivo = True     # registrato: anche senza movimenti, i controlli passano da qui
+
+        # attivo solo a registrazione riuscita: se Raw Input non parte resta il confronto della posizione del
+        # cursore (prima diventava attivo comunque, e la presa del mouse spariva senza dirlo)
+        mouse_vero.avvia(lambda: None, log=lambda *a: None, movimento=mosso, classe_nome="JarvisPresaMouse",
+                         pronto=pronto)
     except Exception:
         _presa.attivo = False
 

@@ -91,6 +91,17 @@ def test_fotogrammi_dal_tablet_e_azione():
         srv.shutdown()
 
 
+
+def test_token_sbagliato_con_corpo_grande_riceve_401():
+    """Il corpo di una richiesta respinta si legge prima di rispondere: senza, su Windows circa una volta su tre il
+    client riceveva «connessione interrotta» invece del 401 (2026-12-16)."""
+    pannello, srv, base = _server()
+    try:
+        for _ in range(20):
+            assert _chiama(base, "/api/gesti/fotogramma", grezzo=b"x" * 200_000, token="sbagliato")[0] == 401
+    finally:
+        srv.shutdown()
+
 def test_passi_jarvis_e_davanti():
     import pannello
     chiamate, davanti, aperte = [], [], []

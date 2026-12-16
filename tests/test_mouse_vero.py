@@ -56,8 +56,29 @@ def test_finestra_si_registra():
     assert righe and righe[0] == "mouse vero: in ascolto", righe
 
 
+def test_pronto_solo_a_registrazione_riuscita_e_due_finestre():
+    """[pronto] arriva dopo RegisterRawInputDevices; due finestre nello stesso processo tengono ognuna la sua
+    procedura (prima la seconda sovrascriveva la prima)."""
+    prima = len(mv._procedure)
+    pronti = []
+    for nome in ("ProvaMouseVeroA", "ProvaMouseVeroB"):
+        mv.avvia(lambda: None, log=lambda *p: None, classe_nome=nome, pronto=lambda n=nome: pronti.append(n))
+    for _ in range(50):
+        if len(pronti) == 2:
+            break
+        time.sleep(0.05)
+    assert sorted(pronti) == ["ProvaMouseVeroA", "ProvaMouseVeroB"], pronti
+    assert len(mv._procedure) == prima + 2
+    # classe già registrata (stesso nome): RegisterClass fallisce e pronto non si chiama
+    falliti = []
+    mv.ascolta(lambda: None, log=lambda *p: falliti.append(" ".join(map(str, p))), classe_nome="ProvaMouseVeroA",
+               pronto=lambda: falliti.append("pronto"))
+    assert "pronto" not in falliti and any("fallita" in r for r in falliti), falliti
+
+
 if __name__ == "__main__":
     test_virtuali()
     test_avvisatore()
     test_finestra_si_registra()
+    test_pronto_solo_a_registrazione_riuscita_e_due_finestre()
     print("ok")
