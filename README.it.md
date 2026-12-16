@@ -8,7 +8,9 @@
 ed esegue sul PC anche i lavori più difficili **soltanto con la voce**. Il PC Windows è il cervello, un vecchio tablet
 Android diventa i suoi occhi e le sue orecchie, e il Meta Quest 3 lo porta nella realtà mista.*
 
-![Windows](https://img.shields.io/badge/PC-Windows%2010%2F11-0078D6) ![Python](https://img.shields.io/badge/server-Python%20stdlib-3776AB) ![Jarvis](https://img.shields.io/badge/agente-Claude%20Code%20%2B%20MCP-D97757) ![Voce](https://img.shields.io/badge/voce-openWakeWord%20%C2%B7%20Whisper-6E56CF) ![Percezione](https://img.shields.io/badge/percezione-MediaPipe%20%C2%B7%20YAMNet-0097A7) ![Quest 3](https://img.shields.io/badge/realt%C3%A0%20mista-Quest%203%20%C2%B7%20Moonlight-1C1E20) ![Android](https://img.shields.io/badge/tablet-Android%208%2B-3DDC84) ![iPhone](https://img.shields.io/badge/iPhone%20%26%20Watch-SwiftUI-000000) ![Local first](https://img.shields.io/badge/privacy-prima%20in%20locale-3ddc97)
+![Windows](https://img.shields.io/badge/PC-Windows%2010%2F11-0078D6) ![Python](https://img.shields.io/badge/server-Python%20stdlib-3776AB) ![Maverick](https://img.shields.io/badge/Maverick-Gemini%20Live%2024%20kHz-35C8FF) ![App Desktop](https://img.shields.io/badge/app-Symbiodeck%20Desktop-FFB341) ![Jarvis](https://img.shields.io/badge/agente-Claude%20Code%20%2B%20MCP-D97757) ![Voce](https://img.shields.io/badge/voce-openWakeWord%20%C2%B7%20Whisper-6E56CF) ![Percezione](https://img.shields.io/badge/percezione-MediaPipe%20%C2%B7%20YAMNet-0097A7) ![Quest 3](https://img.shields.io/badge/realt%C3%A0%20mista-Quest%203%20%C2%B7%20Moonlight-1C1E20) ![Android](https://img.shields.io/badge/tablet-Android%208%2B-3DDC84) ![iPhone](https://img.shields.io/badge/iPhone%20%26%20Watch-SwiftUI-000000) ![Local first](https://img.shields.io/badge/privacy-prima%20in%20locale-3ddc97)
+
+![SymbioDeck Maverick & Turbo Demo](docs/symbiodeck-maverick-demo.gif)
 
 ![Jarvis sul tablet: la sfera animata, la conversazione e le azioni fatte sul PC](docs/jarvis-tablet.png)
 
@@ -25,17 +27,23 @@ flowchart LR
     P["Percezione locale<br/>openWakeWord · Silero VAD · faster-whisper<br/>MediaPipe · YAMNet"]
     R["Regole locali<br/>nessun modello, zero token"]
     V["Modello della voce<br/>Claude veloce, circa 1,4 s"]
+    M["Maverick + Turbo<br/>Gemini Live 24 kHz · DXGI"]
     E["Agente esecutore<br/>Claude Code + Opus<br/>MCP: schermo · mouse · tastiera · telecamera"]
     L["LLM locale<br/>llama.cpp sulla GPU"]
+    D["App Desktop Symbiodeck<br/>Windows 10/11 (Edge/Chrome)"]
   end
   T --> P
   Q --> P
   I --> V
+  D --> V
   P --> R
   P --> V
+  P -. "⚡ Turbo: apri/clicca/scrivi" .-> M
+  V --> M
   V --> E
   V -. "senza rete o vicino alla quota" .-> L
-  E --> W["Windows · app · file · casa"]
+  M --> W["Windows · app · file · casa"]
+  E --> W
 ```
 
 Ogni livello si sveglia solo quando quello sotto, più economico, ha visto o sentito qualcosa. Parola chiave,
@@ -73,6 +81,39 @@ passo.
   entrare nella memoria di Jarvis, e nei registri non finiscono mai le password
 - 🔗 **Parla con i tuoi strumenti**: le altre sessioni di Claude Code possono parlare con la voce di Jarvis e chiederti
   decisioni a voce
+
+## ✈ Maverick & ⚡ Turbo — Controllo visivo dello schermo (stile Skydive)
+
+**Maverick** (`pilota_attivo`) trasforma Jarvis in un pilota dello schermo in tempo reale basato su **`gemini-4-live`**,
+con risposta vocale **nativa a 24 kHz** (`audio_live`) mentre osserva il flusso del desktop.
+
+| Sovrimpressione Maverick & Lavagna v3 | Blocco sicurezza prima dei clic irreversibili | App Desktop Symbiodeck |
+|---|---|---|
+| ![Sovrimpressione Maverick](docs/symbiodeck-maverick-overlay.png) | ![Blocco sicurezza clic](docs/symbiodeck-gmail-guard.png) | ![App Desktop Symbiodeck](docs/symbiodeck-desktop-app.png) |
+
+- 🎙️ **Voce nativa Gemini Live a 24 kHz + interruzione immediata**: riproduce i pacchetti audio in streaming (`Uscita.accoda`)
+  senza aspettare la sintesi a fine turno, e tace subito se parli sopra
+- ⚡ **Modalità Turbo**: i comandi che iniziano con *apri, clicca, premi, scrivi, digita, incolla, scorri, chiudi, vai su*
+  (`cervello.corsia_veloce`) saltano il modello voce e vanno dritti al pilota (~3 s in meno)
+- 🖱️ **Presa del mouse dal solo mouse fisico (Raw Input)**: `mouse_vero.py` ascolta solo l'hardware reale, quindi appena
+  tocchi il mouse Jarvis si ferma subito senza falsi allarmi da DPI scaling o movimenti sintetici
+- 🛡️ **Conferma UI Automation sui clic irreversibili**: prima di cliccare pulsanti come *Invia*, *Elimina*, *Paga* o
+  *Conferma ordine*, `schermo_mcp.py` legge l'etichetta sotto il cursore e aspetta il tuo *"sì"* a voce
+- 🎨 **Sfera HUD compatta & Lavagna v3**: la sfera in alto al centro sul monitor primario (`460×130` px) pulsa con il volume
+  della voce, mentre la lavagna full-screen disegna pillole arrotondate aggiornabili (`pillola` + `aggiorna_annotazione`),
+  tracciati a mano libera e checklist (`lista`) solo quando servono
+- 🚀 **Scrittura e avvio app istantanei**: i testi lunghi (`> 60` caratteri) vengono incollati preservando i tuoi appunti,
+  e i collegamenti `.lnk` del menu Start vengono indicizzati in memoria per aprire le app al volo
+
+## 🖥️ App Desktop Symbiodeck & Setup Universale
+
+- **Pronto su qualsiasi PC Windows 10/11 — anche senza tablet**: `app_desktop.py` apre `web/app.html` in una finestra
+  dedicata (`Symbiodeck.lnk` su Desktop e menu Start) con **Jarvis**, **Pannello e casa**, **Configurazione** e i tasti
+  rapidi **✈ MAVERICK** / **⚡ TURBO**
+- **Scegli liberamente il motore AI**: **Gemini Live** (solo chiave Google, senza bisogno di Claude Code), **Claude Code**,
+  oppure **100% Locale offline** (`llama.cpp`)
+- **Installazione intelligente per ogni hardware**: `installa.ps1` e `configura.py` separano i pacchetti CUDA in
+  `requirements-jarvis-nvidia.txt` e li installano solo se è presente una scheda NVIDIA (sui PC senza NVIDIA tutto gira su CPU)
 
 ## 👁️ Vede e sente come una persona
 
@@ -230,7 +271,7 @@ dispositivo che hai già.
 
 | Livello | Tecnologie |
 |---|---|
-| Agente | Claude Code (modello della voce + esecutore Opus), server MCP fatti su misura (schermo, mouse, tastiera, UI Automation, telecamera, visore, Alexa, memoria), llama.cpp come cervello locale |
+| Agente | Gemini Live (`gemini-4-live`, audio nativo 24 kHz + visione Maverick), Claude Code (modello della voce + esecutore Opus), server MCP su misura (`schermo_mcp`, UI Automation, mouse, tastiera, telecamera, visore, Alexa, memoria), llama.cpp come cervello locale |
 | Voce | openWakeWord, Silero VAD, faster-whisper, edge-tts / Piper |
 | Percezione | MediaPipe (mani, BlazeFace, EfficientDet-Lite0), YAMNet, modello locale che vede le immagini con llama.cpp |
 | Realtà mista | Meta Spatial SDK (Kotlin) + motore Moonlight, three.js WebXR, Apollo |
