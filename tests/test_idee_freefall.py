@@ -149,6 +149,13 @@ def test_live_trova_e_agisce_e_rifiuta_le_coordinate_a_occhio():
     assert schermo.fatti[-1] == ("clic", 305, 255, False)
     # scorrere non ha limiti
     assert pl._esegui_tool_call("c4", "scorri", {"x": 10, "y": 10})
+    # trascinare nemmeno (disegnare in Paint: «disegna un orologio», 2026-12-16)
+    schermo.trascina = lambda x0, y0, x1, y1, guarda=True: schermo.fatti.append(("trascina", x0, y0, x1, y1)) or "ok"
+    assert pl._esegui_tool_call("c4b", "trascina", {"x0": 450, "y0": 200, "x1": 650, "y1": 400})
+    assert schermo.fatti[-1] == ("trascina", 450, 200, 650, 400)
+    # il verbo coniugato dal modello («cliccato») vale come clic
+    assert pl._esegui_tool_call("c4c", "trova", {"descrizione": "il secondo risultato", "azione": "cliccato"})
+    assert schermo.fatti[-1] == ("clic", 300, 260, False)
     # scrivi in un campo
     assert pl._esegui_tool_call("c5", "trova", {"descrizione": "il campo Cerca", "azione": "scrivi", "testo": "ciao"})
     assert schermo.fatti[-2:] == [("clic", 500, 40, False), ("scrivi", "ciao")]

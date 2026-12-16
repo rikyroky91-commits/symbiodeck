@@ -2202,7 +2202,31 @@ funzionante per chi vuole solo maverick senza tablet».
     calcolatrice» non è un'app). Ora sì.
   - *«Clicca il tasto 1» in 22 s*: prima di Gemini si leggevano i controlli della finestra davanti con UI
     Automation, e su Chrome ci volevano 10,6 s per non trovare niente. Ora al massimo 1,5 s, poi Gemini.
-**Provato**: `tests/test_senza_tablet.py` (6 test), suite 65 ok; dal vivo su questo portatile (Intel UHD, nessun
+- **Menu della sfera e «Chiudi Jarvis»** (l'utente: «come faccio a chiudere jarvis? quando clicco sul widget devo
+  avere le opzioni tra cui chiudi»): un clic sulla sfera in alto al centro apre sotto la pillola dei pulsanti di
+  vetro: *Ferma il lavoro* (solo mentre lavora), *Metti in pausa / Riprendi l'ascolto*, *Apri Symbiodeck*, *Chiudi
+  Jarvis*. Si chiude con Esc, cliccando di nuovo la sfera o fuori (quel clic arriva comunque alla finestra sotto), o
+  da solo dopo 10 s. Si prende solo il cerchio della sfera, non la pillola: lì sotto ci sono le schede del browser.
+  La sfera c'è solo mentre Jarvis ascolta, pensa o parla, quindi lo stesso menu è anche nell'**icona di Jarvis vicino
+  all'orologio** (clic sinistro o destro), che c'è sempre, anche in pausa. Il gancio sul mouse ora è acceso anche
+  quando la sfera si vede (prima solo durante il lavoro); a riposo resta spento.
+  - *Chiudi*: Jarvis lascia `jarvis-dati/chiuso-dall-utente` ed esce; il pannello non lo riavvia finché il file
+    c'è. **Si riapre aprendo Symbiodeck** (collegamento sul Desktop/Start: `app_desktop.py` toglie il file e Jarvis
+    riparte in ~3 s; da amministratore l'attività si rilancia al primo controllo). Il pannello resta acceso (tablet,
+    visore, casa).
+  - Codice: `sovrimpressione.py` (`voci_menu`, `rettangolo_sfera`, `rettangoli_menu`, `clic_hud` puri e testati;
+    icona con `Shell_NotifyIconW` e `TrackPopupMenu`), `/jarvis/interno/menu` → `Jarvis.azione_menu`.
+- **«Disegna un orologio» non funzionava** (due cause, dal registro e dalla sessione dell'esecutore):
+  - *Il pilota non poteva disegnare*: con `coordinate_live="trova"` anche `trascina` doveva partire vicino a un
+    punto di `trova`, e per disegnare servono proprio punti scelti a occhio: 5 trascinamenti rifiutati → «3 errori
+    consecutivi» → esecutore. Ora i limiti valgono solo per i clic. In più `trova(azione="cliccato")` era un errore:
+    ora i verbi coniugati («cliccato», «click», «digita») valgono come l'azione.
+  - *L'esecutore aveva «tutti gli strumenti bloccati»*: qui Git è installato solo per l'utente
+    (`%LOCALAPPDATA%\Programs\Git`) e Claude Code lo cerca in Program Files; senza Git Bash l'hook della guardia non
+    può dare il suo verdetto e Claude Code blocca ogni strumento. Ora `trova_git_bash` lo trova (da `git` nel PATH
+    o nei posti soliti) e `CLAUDE_CODE_GIT_BASH_PATH` si passa a Claude Code. Provato a mano con il `claude.exe`
+    dell'app e le impostazioni di Jarvis: senza la variabile il comando PowerShell è bloccato, con la variabile va.
+**Provato**: `tests/test_senza_tablet.py` (9 test), suite 65 ok; menu e Git Bash anche in `test_senza_tablet`, trascina e verbi in `test_idee_freefall`; dal vivo su questo portatile (Intel UHD, nessun
 tablet, Python 3.14 in un venv): Jarvis trova il Claude Code dell'app, «nessun tablet abbinato: microfono e casse del
 PC», l'abbinamento non scatta più da solo, la configurazione mostra tablet facoltativo e audio del PC. Corretti anche due
 test che dipendevano dal PC (`test_configura` fingeva il tablet con urllib; `test_jarvis_fine_turno` senza

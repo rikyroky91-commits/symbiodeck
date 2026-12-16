@@ -87,6 +87,50 @@ def punto_in_rettangolo(x: int, y: int, rect) -> bool:
     return x0 <= x <= x1 and y0 <= y <= y1
 
 
+# Menu della sfera (dal 2026-12-16, «quando clicco sul widget devo avere le opzioni tra cui chiudi»): un clic sulla
+# sfera apre sotto la pillola un elenco di pulsanti di vetro; lo stesso elenco è nel menu dell'icona vicino
+# all'orologio. Si prende solo il cerchio della sfera, non la pillola: in alto al centro ci sono le schede del browser.
+MENU_LARGHEZZA, MENU_ALTEZZA_VOCE, MENU_SPAZIO, MENU_Y = 280, 40, 6, 124
+MENU_DURATA = 10.0
+
+
+def voci_menu(lavora: bool, in_pausa: bool):
+    """[(id, etichetta)] del menu: «ferma» solo mentre lavora, pausa o riprendi l'ascolto, l'app, chiudi."""
+    voci = [("ferma", "■   Ferma il lavoro")] if lavora else []
+    voci.append(("riprendi", "▶   Riprendi l'ascolto") if in_pausa else ("pausa", "❚❚   Metti in pausa l'ascolto"))
+    voci += [("apri", "▣   Apri Symbiodeck"), ("chiudi", "✕   Chiudi Jarvis")]
+    return voci
+
+
+def rettangolo_sfera(larghezza_monitor: int, offset_x: int = 0, offset_y: int = 0):
+    """(x0, y0, x1, y1) del cerchio della sfera (centro a y=38), quello che si clicca per il menu."""
+    cx, cy, r = offset_x + int(larghezza_monitor) // 2, offset_y + 38, 30
+    return (cx - r, cy - r, cx + r, cy + r)
+
+
+def rettangoli_menu(larghezza_monitor: int, quante: int, offset_x: int = 0, offset_y: int = 0):
+    x0 = offset_x + (int(larghezza_monitor) - MENU_LARGHEZZA) // 2
+    passo = MENU_ALTEZZA_VOCE + MENU_SPAZIO
+    return [(x0, offset_y + MENU_Y + i * passo, x0 + MENU_LARGHEZZA, offset_y + MENU_Y + i * passo + MENU_ALTEZZA_VOCE)
+            for i in range(quante)]
+
+
+def clic_hud(stato, x: int, y: int, larghezza_monitor: int):
+    """Cosa fa un clic sinistro in (x, y) dello schermo: (azione o None, True se il clic va preso e non passa alla
+    finestra sotto). Azioni: «menu», «chiudi_menu», «ferma» o l'id di una voce del menu."""
+    if stato.menu:
+        for (id_, _), r in zip(stato.menu, rettangoli_menu(larghezza_monitor, len(stato.menu))):
+            if punto_in_rettangolo(x, y, r):
+                return id_, True
+        # sulla sfera si chiude e basta; altrove si chiude e il clic arriva dove volevi
+        return "chiudi_menu", punto_in_rettangolo(x, y, rettangolo_sfera(larghezza_monitor))
+    if stato.attivo and punto_in_rettangolo(x, y, rettangolo_tasto_stop(larghezza_monitor)):
+        return "ferma", True
+    if stato.sfera and not stato.nascosto_gioco and punto_in_rettangolo(x, y, rettangolo_sfera(larghezza_monitor)):
+        return "menu", True
+    return None, False
+
+
 def interpola_cursore(prec, curr, t_norm: float):
     """Interpolazione cubic ease-out tra posizione precedente e bersaglio."""
     if not prec:
@@ -164,19 +208,27 @@ class StatoSovrimpressione:
         self.avviso = None
         self.chiudi_richiesto = False
         # Presenza: la sfera di Jarvis in alto al centro anche fuori dai compiti sullo schermo (ascolta, pensa, parla,
-        # chiede conferma). Senza alone, senza STOP e senza ganci su mouse e tastiera: quelli solo con attivo=True.
+        # chiede conferma). Senza alone e senza STOP; il gancio sul mouse c'è per il clic che apre il menu.
         self.presenza = None
+        self.menu = None             # [(id, etichetta)] mentre il menu della sfera è aperto
+        self.menu_scadenza = 0.0
+        self.in_pausa = False        # Jarvis non ascolta (attivo=False nelle impostazioni)
+
+    def apri_menu(self, ora: float = None):
+        t = time.monotonic() if ora is None else float(ora)
+        self.menu = voci_menu(self.attivo, self.in_pausa)
+        self.menu_scadenza = t + MENU_DURATA
 
     @property
     def visibile(self) -> bool:
         if self.nascosto_gioco:
             return False
-        return bool(self.attivo or self.presenza or self.annotazioni or self.cursore or self.avviso)
+        return bool(self.attivo or self.presenza or self.annotazioni or self.cursore or self.avviso or self.menu)
 
     @property
     def sfera(self) -> bool:
-        """True se va disegnata la sfera con la pillola (lavoro, presenza o avviso)."""
-        return bool(self.attivo or self.presenza or self.avviso)
+        """True se va disegnata la sfera con la pillola (lavoro, presenza, avviso o menu aperto)."""
+        return bool(self.attivo or self.presenza or self.avviso or self.menu)
 
     def stile_corrente(self) -> dict:
         if self.avviso:
@@ -200,6 +252,8 @@ class StatoSovrimpressione:
             self.cursore = None
         if self.avviso and t >= self.avviso.get("scadenza", 0.0):
             self.avviso = None
+        if self.menu and t >= self.menu_scadenza:
+            self.menu = None
         self.annotazioni = [a for a in self.annotazioni if t < a.get("scadenza", 0.0)]
 
     def applica(self, msg: dict, ora: float = None):
@@ -308,6 +362,8 @@ class StatoSovrimpressione:
             self.cursore = None
             self.attivita = "fermato"
             self.avviso = {"testo": "Fermato!", "scadenza": t + 1.5}
+        elif tipo == "pausa":
+            self.in_pausa = bool(msg.get("valore", False))
         elif tipo == "chiudi":
             self.chiudi_richiesto = True
         self.pota(t)
@@ -319,7 +375,7 @@ HUD_LARGHEZZA, HUD_ALTEZZA = 460, 130   # sfera (centro a y=38) + pillola (y 74-
 def modalita_compatta(stato) -> bool:
     """True se basta il riquadro della sfera: niente alone del lavoro, cursore o annotazioni sul resto dello schermo
     (anche quando non c'è niente da mostrare: si svuota solo il riquadro)."""
-    return not (stato.attivo or stato.annotazioni or stato.cursore)
+    return not (stato.attivo or stato.annotazioni or stato.cursore or stato.menu)
 
 
 def _colore_argb(hex_colore: str, alpha: int = 255) -> int:
@@ -331,6 +387,22 @@ def _colore_argb(hex_colore: str, alpha: int = 255) -> int:
         except ValueError:
             pass
     return ((alpha & 0xFF) << 24) | 0x39D5FF
+
+
+def _chiama_menu(porta: int, chiave: str, azione: str):
+    """Una voce del menu (della sfera o dell'icona vicino all'orologio) a Jarvis: ferma, pausa, riprendi, apri, chiudi."""
+    if not porta or not chiave:
+        return
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{porta}/jarvis/interno/menu",
+        data=json.dumps({"azione": azione}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "X-Interno": chiave},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5):
+            pass
+    except OSError:
+        pass
 
 
 def _chiama_ferma_lavoro(porta: int, chiave: str):
@@ -433,6 +505,10 @@ class GestoreSovrimpressione:
         if attivita:
             payload["attivita"] = attivita
         self.invia(payload)
+
+    def imposta_pausa(self, in_pausa: bool):
+        """Jarvis in pausa (non ascolta): il menu offre «Riprendi l'ascolto» invece di «Metti in pausa»."""
+        self.invia({"tipo": "pausa", "valore": bool(in_pausa)})
 
     def imposta_presenza(self, attivita: str = ""):
         """Sfera visibile con lo stile di `attivita` (ascolto, pensa, parlo, conferma…); vuoto = nascosta."""
@@ -643,6 +719,78 @@ def _esegui_processo_windows():
         pass
     user32.ShowWindow(hwnd, 8)
 
+    # ---- azioni del menu e icona di Jarvis vicino all'orologio (area di notifica) ----
+    def _azione_menu(azione):
+        if azione == "ferma":
+            ferma_ev.set()
+            return
+        if azione == "chiudi":
+            stato.avviso = {"testo": "Chiudo Jarvis…", "scadenza": time.monotonic() + 3.0}
+        threading.Thread(target=_chiama_menu, args=(jarvis_porta, jarvis_interno, azione), daemon=True).start()
+
+    menu_icona = []                    # voce scelta dal menu dell'icona (si gestisce nel ciclo, come i clic)
+    WM_ICONA = 0x8001                  # WM_APP + 1
+
+    class _NOTIFYICONDATAW(ctypes.Structure):
+        _fields_ = [("cbSize", wt.DWORD), ("hWnd", wt.HWND), ("uID", wt.UINT), ("uFlags", wt.UINT),
+                    ("uCallbackMessage", wt.UINT), ("hIcon", wt.HANDLE), ("szTip", wt.WCHAR * 128),
+                    ("dwState", wt.DWORD), ("dwStateMask", wt.DWORD), ("szInfo", wt.WCHAR * 256),
+                    ("uVersion", wt.UINT), ("szInfoTitle", wt.WCHAR * 64), ("dwInfoFlags", wt.DWORD),
+                    ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", wt.HANDLE)]
+
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    shell32.Shell_NotifyIconW.argtypes = [wt.DWORD, ctypes.c_void_p]
+    user32.CreatePopupMenu.restype = wt.HANDLE
+    user32.AppendMenuW.argtypes = [wt.HANDLE, wt.UINT, ctypes.c_size_t, wt.LPCWSTR]
+    user32.TrackPopupMenu.argtypes = [wt.HANDLE, wt.UINT, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.HWND,
+                                      ctypes.c_void_p]
+    user32.TrackPopupMenu.restype = ctypes.c_int
+    user32.DestroyMenu.argtypes = [wt.HANDLE]
+    user32.SetForegroundWindow.argtypes = [wt.HWND]
+    user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    user32.LoadImageW.argtypes = [wt.HINSTANCE, wt.LPCWSTR, wt.UINT, ctypes.c_int, ctypes.c_int, wt.UINT]
+    user32.LoadImageW.restype = wt.HANDLE
+    user32.LoadIconW.argtypes = [wt.HINSTANCE, ctypes.c_void_p]
+    user32.LoadIconW.restype = wt.HANDLE
+
+    def _menu_icona(hwnd_icona):
+        voci = voci_menu(stato.attivo, stato.in_pausa)
+        hmenu = user32.CreatePopupMenu()
+        for i, (_id, etichetta) in enumerate(voci, start=1):
+            user32.AppendMenuW(hmenu, 0, i, etichetta.replace("   ", "  "))
+        pt = wt.POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        user32.SetForegroundWindow(hwnd_icona)          # se no il menu non si chiude cliccando fuori
+        scelta = user32.TrackPopupMenu(hmenu, 0x0100 | 0x0080 | 0x0002, pt.x, pt.y, 0, hwnd_icona, None)
+        user32.PostMessageW(hwnd_icona, 0, 0, 0)        # WM_NULL: chiude bene il menu (KB135788)
+        user32.DestroyMenu(hmenu)
+        if 0 < scelta <= len(voci):
+            menu_icona.append(voci[scelta - 1][0])
+
+    @WNDPROC
+    def _wndproc_icona(h, msg, wp, lp):
+        if msg == WM_ICONA and (lp & 0xFFFF) in (0x0202, 0x0205, 0x007B):   # clic sinistro, destro, menu
+            _menu_icona(h)
+            return 0
+        return user32.DefWindowProcW(h, msg, wp, lp)
+
+    wc_icona = _WNDCLASSEXW(
+        cbSize=ctypes.sizeof(_WNDCLASSEXW), style=0, lpfnWndProc=_wndproc_icona,
+        cbClsExtra=0, cbWndExtra=0, hInstance=hinst, hIcon=None, hCursor=None,
+        hbrBackground=None, lpszMenuName=None, lpszClassName="JarvisIcona", hIconSm=None,
+    )
+    user32.RegisterClassExW(ctypes.byref(wc_icona))
+    hwnd_icona = user32.CreateWindowExW(0, "JarvisIcona", "Jarvis", 0, 0, 0, 0, 0, None, None, hinst, None)
+    file_icona = Path(__file__).resolve().parent.parent / "symbiodeck.ico"
+    h_icona = user32.LoadImageW(None, str(file_icona), 1, 0, 0, 0x10 | 0x40) if file_icona.exists() else None
+    icona = _NOTIFYICONDATAW()
+    icona.cbSize = ctypes.sizeof(_NOTIFYICONDATAW)
+    icona.hWnd, icona.uID, icona.uFlags = hwnd_icona, 1, 0x1 | 0x2 | 0x4      # NIF_MESSAGE | NIF_ICON | NIF_TIP
+    icona.uCallbackMessage = WM_ICONA
+    icona.hIcon = h_icona or user32.LoadIconW(None, ctypes.c_void_p(32512))  # IDI_APPLICATION
+    icona.szTip = "Jarvis: clic per pausa, Symbiodeck o chiudere"
+    icona_messa = bool(hwnd_icona) and bool(shell32.Shell_NotifyIconW(0, ctypes.byref(icona)))   # NIM_ADD
+
     HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wt.WPARAM, wt.LPARAM)
 
     class _KBDLLHOOKSTRUCT(ctypes.Structure):
@@ -664,22 +812,31 @@ def _esegui_processo_windows():
     user32.PostThreadMessageW.restype = wt.BOOL
     user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
 
+    clic_coda = []                     # azioni dai ganci (altro thread) al ciclo di disegno: list.append è atomica
+
     @HOOKPROC
     def _kbd_hook(nCode, wp, lp):
         if nCode >= 0 and lp:
             kb = ctypes.cast(lp, ctypes.POINTER(_KBDLLHOOKSTRUCT)).contents
-            if kb.vkCode == 0x1B and freno.evento(wp in (0x0100, 0x0104)):
-                ferma_ev.set()
+            if kb.vkCode == 0x1B:
+                if stato.menu:
+                    if wp in (0x0100, 0x0104):
+                        clic_coda.append("chiudi_menu")
+                elif stato.attivo and freno.evento(wp in (0x0100, 0x0104)):
+                    ferma_ev.set()
         return user32.CallNextHookEx(None, nCode, wp, lp)
-
-    rect_stop_schermo = rettangolo_tasto_stop(pw_prim, 0, 0)
 
     @HOOKPROC
     def _mouse_hook(nCode, wp, lp):
         if nCode >= 0 and lp and wp == 0x0201:   # solo il clic sinistro: i movimenti passano subito
             ms = ctypes.cast(lp, ctypes.POINTER(_MSLLHOOKSTRUCT)).contents
-            if punto_in_rettangolo(ms.pt.x, ms.pt.y, rect_stop_schermo):
+            azione, prendi = clic_hud(stato, ms.pt.x, ms.pt.y, pw_prim)
+            if azione == "ferma":
                 ferma_ev.set()
+                clic_coda.append("chiudi_menu")
+            elif azione:
+                clic_coda.append(azione)
+            if prendi:
                 return 1
         return user32.CallNextHookEx(None, nCode, wp, lp)
 
@@ -955,6 +1112,15 @@ def _esegui_processo_windows():
                                           ctypes.c_float(8), ctypes.c_float(8))
                 gdiplus.GdipDeleteBrush(b_sq)
 
+        # 2b. Menu della sfera: pulsanti di vetro sotto la pillola (vedi clic_hud)
+        if stato.menu:
+            for (id_, etichetta), (mx0, my0, mx1, my1) in zip(
+                    stato.menu, rettangoli_menu(pw_prim, len(stato.menu), prim_ox, prim_oy)):
+                bordo = 0xF0FF5468 if id_ == "chiudi" else _colore_argb(col_hex, 210)
+                if _pillola(mx0, my0, mx1 - mx0, my1 - my0, 0xE8061019, bordo):
+                    _testo(etichetta, mx0 + 22, my0 + 10, mx1 - mx0 - 34, 22,
+                           0xFFFFD6DC if id_ == "chiudi" else 0xFFE6F7FF, font)
+
         # 3. Cursore olografico Jarvis animato (scia + puntatore + ripple)
         if stato.cursore:
             dt = max(0.0, ora - stato.cursore_inizio)
@@ -1146,7 +1312,21 @@ def _esegui_processo_windows():
                 if pacchetto:
                     stato.applica(pacchetto)
                     sporco = True
-            _ganci(bool(stato.attivo and not stato.nascosto_gioco))
+            _ganci(bool((stato.attivo or stato.sfera) and not stato.nascosto_gioco))
+            while clic_coda:
+                azione = clic_coda.pop(0)
+                if azione == "menu":
+                    stato.apri_menu()
+                elif azione == "chiudi_menu":
+                    stato.menu = None
+                else:
+                    stato.menu = None
+                    _azione_menu(azione)
+                sporco = True
+            if menu_icona:
+                azione = menu_icona.pop(0)
+                _azione_menu(azione)
+                sporco = True
             if ferma_ev.is_set():
                 ferma_ev.clear()
                 stato.applica({"tipo": "fermato"})
@@ -1164,6 +1344,8 @@ def _esegui_processo_windows():
             time.sleep(0.02 if stato.visibile else 0.05)
     finally:
         _ganci(False)
+        if icona_messa:
+            shell32.Shell_NotifyIconW(2, ctypes.byref(icona))                    # NIM_DELETE
         if font:
             gdiplus.GdipDeleteFont(font)
         if font_small:

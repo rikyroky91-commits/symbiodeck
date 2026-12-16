@@ -642,10 +642,10 @@ class PilotaLive:
                 "\n\n## Niente coordinate a occhio\n"
                 "Per cliccare, fare doppio clic o scrivere in un campo usa `trova` con una descrizione breve "
                 "(«il campo di ricerca», «il pulsante Invia», «il secondo risultato») e l'`azione`: trova "
-                "l'elemento e agisce in una sola chiamata. `clic` e `trascina` con coordinate sono accettati "
-                "solo vicino a un punto che `trova` ti ha già restituito; se `trova` non trova niente, allora "
-                "puoi usare le coordinate che vedi. Scorrere, tasti, scrivere nel campo già attivo e annotare "
-                "non hanno limiti."
+                "l'elemento e agisce in una sola chiamata. `clic` con coordinate è accettato solo vicino a un "
+                "punto che `trova` ti ha già restituito; se `trova` non trova niente, allora puoi usare le "
+                "coordinate che vedi. `trascina` (per disegnare: forme, linee, lancette), "
+                "scorrere, tasti, scrivere nel campo già attivo e annotare non hanno limiti."
             )
         # I modelli Live rispondono solo in AUDIO (provato il 2026-12-15: TEXT → «response modalities (TEXT) is
         # not supported»). L'esito testuale per Jarvis arriva dalla trascrizione di quello che dice
@@ -829,7 +829,11 @@ class PilotaLive:
 
     def _trova(self, args: dict):
         descrizione = str(args.get("descrizione") or "").strip()
-        azione = str(args.get("azione") or "").strip().lower()
+        azione = str(args.get("azione") or "").strip().lower().replace(" ", "_")
+        # il modello a volte coniuga il verbo («cliccato», «click», «doppio clic»): conta l'intenzione
+        azione = {"click": "clic", "clicca": "clic", "cliccato": "clic", "cliccare": "clic", "premi": "clic",
+                  "doppio_click": "doppio_clic", "doppioclic": "doppio_clic", "scritto": "scrivi",
+                  "scrivere": "scrivi", "digita": "scrivi"}.get(azione, azione)
         if not descrizione:
             return {"errore": "manca la descrizione di cosa trovare"}, False
         trovato = self._trova_bersaglio(descrizione)
@@ -858,7 +862,7 @@ class PilotaLive:
         """Messaggio d'errore se un clic o un trascina usa coordinate lontane da ogni riferimento di trova."""
         if not self._solo_trova() or self._trova_fallito:
             return None
-        lontani = [p for p in trova.punti_grezzi(nome, args)
+        lontani = [p for p in trova.punti_grezzi(nome, args, trascina=False)
                    if not trova.vicino_a_riferimento(p[0], p[1], self._riferimenti)]
         if not lontani:
             return None

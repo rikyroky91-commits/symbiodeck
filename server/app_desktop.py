@@ -20,6 +20,9 @@ from pathlib import Path
 
 QUI = Path(__file__).resolve().parent
 CONFIG = QUI / "config.json"
+# «Chiudi Jarvis» (menu della sfera o dell'icona vicino all'orologio) lascia questo file: il pannello non riavvia
+# Jarvis finché c'è. Aprire Symbiodeck lo toglie, e Jarvis riparte in pochi secondi.
+JARVIS_CHIUSO = QUI / "jarvis-dati" / "chiuso-dall-utente"
 PORTA = 47800
 SCHEDE = ("jarvis", "pannello", "configura")
 NOME = "Symbiodeck"
@@ -146,6 +149,10 @@ def crea_collegamento(cartelle, python=None):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    try:
+        JARVIS_CHIUSO.unlink()
+    except OSError:
+        pass
     scheda = argv[argv.index("--scheda") + 1] if "--scheda" in argv[:-1] else ""
     apri(scheda)
 

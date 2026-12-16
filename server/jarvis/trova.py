@@ -153,14 +153,16 @@ def vicino_a_riferimento(x, y, riferimenti, tolleranza=TOLLERANZA) -> bool:
     return any(abs(rx - x) <= tolleranza and abs(ry - y) <= tolleranza for rx, ry, *_ in riferimenti)
 
 
-def punti_grezzi(nome, args):
-    """I punti (scala 0-1000) dove agirebbe un'azione di puntamento: clic, trascina e i loro passi."""
+def punti_grezzi(nome, args, trascina=True):
+    """I punti (scala 0-1000) dove agirebbe un'azione di puntamento: clic, trascina e i loro passi. Con
+    trascina=False solo i clic: il pilota trascina liberamente perché disegnare (Paint, lavagne) vuol dire proprio
+    trascinare in punti scelti a occhio, che `trova` non può dare (2026-12-16: «disegna un orologio» fallito così)."""
     args = args or {}
 
     def da(d, verbo):
         if verbo in ("clic", "doppio_clic") and "x" in d and "y" in d:
             return [(d["x"], d["y"])]
-        if verbo == "trascina" and all(k in d for k in ("x0", "y0", "x1", "y1")):
+        if trascina and verbo == "trascina" and all(k in d for k in ("x0", "y0", "x1", "y1")):
             return [(d["x0"], d["y0"]), (d["x1"], d["y1"])]
         return []
 

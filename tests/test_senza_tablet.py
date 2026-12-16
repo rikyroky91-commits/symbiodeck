@@ -145,3 +145,66 @@ if __name__ == "__main__":
         if nome.startswith("test_") and callable(f):
             f()
             print("ok", nome)
+
+
+def test_git_bash_installato_solo_per_l_utente():
+    """Git in %LOCALAPPDATA%/Programs/Git: Claude Code da solo non lo trova e blocca ogni strumento (hook)."""
+    d = Path(tempfile.mkdtemp())
+    bash = d / "Programs" / "Git" / "bin" / "bash.exe"
+    bash.parent.mkdir(parents=True)
+    bash.write_bytes(b"")
+    env = {"LOCALAPPDATA": str(d), "ProgramFiles": str(d / "PF"), "PATH": ""}
+    assert esecutore.trova_git_bash(env) == str(bash)
+    if os.name == "nt":
+        assert esecutore.con_git_bash(dict(env))["CLAUDE_CODE_GIT_BASH_PATH"] == str(bash)
+    # già indicato dall'utente: resta il suo
+    assert esecutore.con_git_bash(dict(env, CLAUDE_CODE_GIT_BASH_PATH="x"))["CLAUDE_CODE_GIT_BASH_PATH"] == "x"
+    assert esecutore.trova_git_bash({"PATH": ""}) is None
+
+
+def test_menu_della_sfera():
+    from jarvis import sovrimpressione as s
+    st = s.StatoSovrimpressione()
+    w = 1920
+    sfera = s.rettangolo_sfera(w)
+    cx, cy = (sfera[0] + sfera[2]) // 2, (sfera[1] + sfera[3]) // 2
+    # sfera nascosta: il clic passa
+    assert s.clic_hud(st, cx, cy, w) == (None, False)
+    st.applica({"tipo": "presenza", "attivita": "ascolto"}, ora=0.0)
+    assert s.clic_hud(st, cx, cy, w) == ("menu", True)
+    assert s.clic_hud(st, 10, 500, w) == (None, False)          # altrove non si prende niente
+    st.apri_menu(ora=0.0)
+    assert [i for i, _ in st.menu] == ["pausa", "apri", "chiudi"]
+    voci = s.rettangoli_menu(w, len(st.menu))
+    x0, y0, x1, y1 = voci[-1]
+    assert s.clic_hud(st, (x0 + x1) // 2, (y0 + y1) // 2, w) == ("chiudi", True)
+    assert s.clic_hud(st, cx, cy, w) == ("chiudi_menu", True)    # di nuovo sulla sfera: si chiude
+    assert s.clic_hud(st, 10, 500, w) == ("chiudi_menu", False)  # fuori: si chiude e il clic passa
+    st.pota(ora=s.MENU_DURATA + 1)
+    assert st.menu is None                                       # si chiude da solo
+    # mentre lavora: «Ferma» in cima; in pausa: «Riprendi»
+    st.applica({"tipo": "stato", "attivo": True}, ora=0.0)
+    st.applica({"tipo": "pausa", "valore": True}, ora=0.0)
+    st.apri_menu(ora=0.0)
+    assert [i for i, _ in st.menu] == ["ferma", "riprendi", "apri", "chiudi"]
+    # le voci stanno nel riquadro della sfera? no: il menu esce dal riquadro, quindi niente modalità compatta
+    assert not s.modalita_compatta(st)
+
+
+def test_chiudi_dal_menu_e_riapri_con_symbiodeck():
+    import app_desktop
+    import pannello
+    d = Path(tempfile.mkdtemp())
+    f = d / "jarvis-dati" / "chiuso-dall-utente"
+    f.parent.mkdir()
+    vecchi = app_desktop.JARVIS_CHIUSO, pannello.QUI
+    try:
+        app_desktop.JARVIS_CHIUSO, pannello.QUI = f, d
+        f.write_text("x")
+        assert pannello.jarvis_chiuso_dall_utente()
+        aperti = []
+        app_desktop.apri = lambda scheda="": aperti.append(scheda)
+        app_desktop.main([])
+        assert aperti == [""] and not f.exists() and not pannello.jarvis_chiuso_dall_utente()
+    finally:
+        app_desktop.JARVIS_CHIUSO, pannello.QUI = vecchi

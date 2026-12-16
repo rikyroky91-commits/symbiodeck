@@ -629,6 +629,8 @@ class Jarvis:
             self.imposta_stato("spento")
         elif self.stato == "spento":
             self.imposta_stato("riposo")
+        if hasattr(self, "overlay"):
+            self.overlay.imposta_pausa(not self.imp["attivo"])
         self._dispositivi_pc()
         self._aec()
         self._aggiorna_microfono()
@@ -636,6 +638,33 @@ class Jarvis:
         if hasattr(self, "stanza"):
             self.stanza.soglia_fronte = self.imp["ultron_fronte"]
             self.telefoni.imposta(self.imp["ultron_telefoni"])
+
+    def azione_menu(self, azione):
+        """Una voce del menu della sfera: ferma, pausa, riprendi, apri (l'app Symbiodeck), chiudi (Jarvis esce e il
+        pannello non lo riavvia finché non si apre Symbiodeck)."""
+        log("menu della sfera:", azione)
+        if azione == "ferma":
+            self.claude.ferma_lavoro()
+        elif azione in ("pausa", "riprendi"):
+            self.cambia({"attivo": azione == "riprendi"})
+        elif azione == "apri":
+            subprocess.Popen([sys.executable, str(SERVER / "app_desktop.py")], cwd=str(SERVER),
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        elif azione == "chiudi":
+            try:
+                (DATI / "chiuso-dall-utente").write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
+            except OSError as e:
+                log("chiusura: file non scritto, il pannello riavvierà Jarvis:", e)
+            try:
+                self.claude.ferma()
+            except Exception:
+                pass
+            if hasattr(self, "overlay"):
+                self.overlay.ferma()
+            threading.Timer(0.5, lambda: os._exit(0)).start()
+        else:
+            return False
+        return True
 
     def _aspetta_tablet(self, ogni=10):
         """Con l'audio sul PC solo perché non c'era un tablet: al primo tablet abbinato si passa al tablet."""
@@ -3398,6 +3427,8 @@ class Gestore(BaseHTTPRequestHandler):
             if u.path == "/jarvis/interno/ferma-lavoro":
                 j.claude.ferma_lavoro()
                 return self.manda(200, {"ok": True})
+            if u.path == "/jarvis/interno/menu":         # menu della sfera e dell'icona vicino all'orologio
+                return self.manda(200, {"ok": j.azione_menu(str(d.get("azione", "")))})
             if u.path == "/jarvis/interno/conferma":
                 return self.manda(200, {"ok": j.chiedi_conferma(str(d.get("descrizione", ""))[:300],
                                                                 impronta=str(d.get("impronta", ""))[:1000],

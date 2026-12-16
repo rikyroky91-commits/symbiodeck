@@ -2438,6 +2438,10 @@ def custode_jarvis(cfg, controlla=True):
         return
     muto = 0
     while True:
+        if jarvis_chiuso_dall_utente():
+            time.sleep(3)                 # si riapre aprendo Symbiodeck (app_desktop.py toglie il file)
+            muto = 1                      # da amministratore: riaperto, si rilancia l'attività al primo controllo
+            continue
         if attivita_jarvis():
             # Jarvis come amministratore (server/jarvis-amministratore.ps1): lo avvia e lo riavvia l'attività
             # pianificata; qui si controlla solo che risponda, e se tace da un minuto la si rilancia
@@ -2461,6 +2465,11 @@ def custode_jarvis(cfg, controlla=True):
 
 
 ATTIVITA_JARVIS = "Pannello PC - Jarvis"
+
+
+def jarvis_chiuso_dall_utente():
+    """True se l'utente ha chiuso Jarvis dal menu (file lasciato da Jarvis, tolto da app_desktop.py)."""
+    return (QUI / "jarvis-dati" / "chiuso-dall-utente").exists()
 
 
 AUMID_POWERSHELL = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"

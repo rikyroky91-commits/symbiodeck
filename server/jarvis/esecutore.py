@@ -110,12 +110,48 @@ def ambiente_senza_sessione(env=None):
             if not k.startswith(_DI_SESSIONE) or k in ("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH")}
 
 
+def trova_git_bash(env=None):
+    """bash.exe di Git per Windows. Su Windows Claude Code usa Git Bash per Bash e per gli hook; da solo lo cerca
+    in Program Files, e se Git è installato solo per l'utente (%LOCALAPPDATA%/Programs/Git, come sul portatile)
+    non lo trova: allora blocca OGNI strumento, perché l'hook della guardia non può dare il suo verdetto
+    (2026-12-16: «disegna un orologio» → «tutti i miei strumenti sono bloccati»). None se non c'è Git."""
+    env = os.environ if env is None else env
+    messo = env.get("CLAUDE_CODE_GIT_BASH_PATH")
+    if messo and Path(messo).is_file():
+        return messo
+    radici = []
+    git = shutil.which("git", path=env.get("PATH"))
+    if git:
+        radici.append(Path(git).resolve().parent.parent)          # ...\Git\cmd\git.exe → ...\Git
+    for var, sotto in (("ProgramFiles", "Git"), ("ProgramW6432", "Git"), ("LOCALAPPDATA", r"Programs\Git")):
+        if env.get(var):
+            radici.append(Path(env[var]) / sotto)
+    for r in radici:
+        for b in (r / "bin" / "bash.exe", r / "usr" / "bin" / "bash.exe"):
+            if b.is_file():
+                return str(b)
+    return None
+
+
+def con_git_bash(env):
+    """env con CLAUDE_CODE_GIT_BASH_PATH, se Git per Windows c'è e Claude Code da solo non lo troverebbe."""
+    if os.name == "nt" and not env.get("CLAUDE_CODE_GIT_BASH_PATH"):
+        bash = trova_git_bash(env)
+        if bash and not Path(bash).is_relative_to(Path(env.get("ProgramFiles", r"C:\Program Files"))):
+            env["CLAUDE_CODE_GIT_BASH_PATH"] = bash
+    return env
+
+
 def pulisci_ambiente():
-    """Toglie da os.environ le variabili della sessione di Claude da cui si è partiti (vedi sopra)."""
-    pulito = ambiente_senza_sessione()
+    """Toglie da os.environ le variabili della sessione di Claude da cui si è partiti (vedi sopra) e indica a Claude
+    Code dov'è Git Bash quando da solo non lo troverebbe (vedi trova_git_bash)."""
+    pulito = con_git_bash(ambiente_senza_sessione())
     for k in list(os.environ):
         if k not in pulito:
             del os.environ[k]
+    for k, v in pulito.items():
+        if os.environ.get(k) != v:
+            os.environ[k] = v
 
 
 def amministratore():
@@ -266,7 +302,7 @@ class Esecutore:
         threading.Thread(target=self._scarta_errori, args=(self.proc,), daemon=True).start()
 
     def _ambiente(self):
-        return ambiente_senza_sessione()
+        return con_git_bash(ambiente_senza_sessione())
 
     def _firma(self):
         return tuple(self.imp.get(k) for k in ("modello_compiti", "effort_compiti", "chrome"))
