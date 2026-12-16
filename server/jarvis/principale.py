@@ -25,8 +25,8 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, gemini, lezioni, llm_locale, memoria, muse, \
-    schede, tastiera, ultron, visore
+from . import annulla, audio, bacchetta, casa_voce, diario, fine_turno, gemini, istantanei, lezioni, llm_locale, \
+    memoria, muse, note_app, profili, schede, tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale, SintesiMaschile
 from .esecutore import cartella_lavoro_valida, claude_valido, trova_claude
@@ -110,6 +110,15 @@ PREDEFINITE = {
     "soglia_fine_turno": 0.8,      # al primo controllo (0,3 s) serve questa certezza; al secondo (1 s) basta 0,5
     "esito_diretto": True,         # esito breve dell'esecutore detto subito, senza un altro turno della voce
     "turbo": False,                # Maverick turbo: «apri, clicca, scrivi…» dritti al pilota, senza il modello voce
+    "istantanei": True,            # «scorri giù», «ancora», «premi invio», «scheda successiva»: senza nessun modello
+    # dal 2026-12-16, idee da Freefall (MIT): vedi LEGGIMI «Idee da Freefall»
+    "profilo_modelli": "personalizzato",   # personalizzato | gemini_claude | solo_claude | gemini | locale (profili.py)
+    "coordinate_live": "trova",    # trova: il pilota Live nomina il bersaglio (trova.py) | libere: clic dove vede
+    "gemini_trova_modello": "",    # modello che trova il bersaglio sullo schermo ("" = gemini_modello)
+    "pilota_streaming": True,      # pilota Gemini: ogni azione parte appena arriva, mentre il modello scrive ancora
+    "tolleranza_puntatore": "normale",   # assistiva: la deriva di controller e visori non ferma il pilota
+    "schermo_condiviso": "tutto",  # app: il pilota vede e tocca solo l'app che era davanti (solo_app.py)
+    "input_pilota": "guida",       # sottofondo: clic e tasti come messaggi, il mouse resta tuo (sottofondo.py)
                                    # (~3 s in meno); vale solo con Maverick acceso
     "audio_live": True,            # il pilota Gemini Live parla con la sua voce (24 kHz) mentre lavora, senza risintesi
     "rinfresca_voce": 20,          # minuti senza turni dopo cui la voce riparte leggera (con riassunto); 0 = mai
@@ -162,6 +171,9 @@ SCELTE = {
     "microfono": ["tablet", "pc"], "casse": ["tablet", "pc"], "conferme": ["irreversibili", "sempre", "mai"],
     "stt": MODELLI_STT, "stt_cpu": MODELLI_STT_CPU, "voce": VOCI, "emergenza": ["auto", "sempre", "mai"],
     "modello_emergenza": ["27b", "27b-mtp"], "conferma_alta": ["tocco", "voce"],
+    "profilo_modelli": profili.SCELTE, "coordinate_live": ["trova", "libere"],
+    "tolleranza_puntatore": ["normale", "assistiva"], "schermo_condiviso": ["tutto", "app"],
+    "input_pilota": ["guida", "sottofondo"],
 }
 # frasi brevi che Jarvis dice spesso: la loro voce si prepara all'avvio e si tiene (niente attesa della sintesi)
 _CIELO = {0: "sereno", 10: "poco nuvoloso", 20: "nebbia o foschia", 40: "nebbia", 50: "pioviggine",
@@ -508,6 +520,7 @@ class Jarvis:
             raise ValueError("percorso di Claude Code non valido")
         if nuove.get("cartella_lavoro") and not cartella_lavoro_valida(nuove["cartella_lavoro"]):
             raise ValueError("cartella di lavoro non valida")
+        nuove = profili.espandi(nuove, self.imp)   # un profilo scelto imposta tutti i suoi modelli
         copia = dict(self.imp)
         for k, v in nuove.items():
             if k not in PREDEFINITE:
@@ -1654,6 +1667,17 @@ class Jarvis:
         sc = sequenze.cerca_vocale(testo, scorciatoie_pannello())
         if sc:
             return self.esegui_scorciatoia_vocale(sc)
+        if self._nota_app(testo):
+            return True
+        if self.imp.get("istantanei", True) and os.name == "nt":
+            try:
+                passi = self._istantanei().capisci(testo)
+            except Exception as e:
+                log("comandi istantanei:", repr(e))
+                passi = None
+            if passi:
+                threading.Thread(target=self._esegui_istantaneo, args=(passi,), daemon=True).start()
+                return True
         if _SESSIONE_GIOCO.match(t):
             d = leggi_pannello("/api/gioco/ultimo") or {}
             ultimo = d.get("ultimo")
@@ -1861,6 +1885,68 @@ class Jarvis:
         self.uscita.taci()
         c["esito"].set()
         return True
+
+    def _nota_app(self, testo):
+        """«nota per WhatsApp: niente punto finale», «dimentica le note di WhatsApp», «che note hai per WhatsApp»
+        (note_app.py). Restano sul PC; il pilota le riceve solo quando quell'app è davanti."""
+        orig = re.sub(r"^(?:ehi |hey )?jarvis\W*", "", " ".join(testo.replace("’", "'").split()), flags=re.I)
+        orig = orig.strip(" .!?")
+        m = note_app.NOTA_VIA.match(orig)
+        if m:
+            app = m.group("app").strip()
+            self.di(f"Ho tolto le note per {app}." if note_app.togli(app) else f"Per {app} non avevo note.")
+            self._torna_libero()
+            return True
+        m = note_app.NOTA_LEGGI.match(orig)
+        if m:
+            app = m.group("app").strip()
+            _k, note = note_app.per_app(app, app)
+            self.di(f"Per {app}: " + "; ".join(note) + "." if note else f"Per {app} non ho note.")
+            self._torna_libero()
+            return True
+        m = note_app.NOTA_SI.match(orig)
+        if not m:
+            return False
+
+        def app_note(nome):
+            try:
+                from . import schermo_mcp
+                return schermo_mcp.trova_app(nome, schermo_mcp._indice_app.get("app") or {}) is not None
+            except Exception:
+                return False
+
+        app, nota = note_app.dividi_app_e_nota(m.group("resto"), app_note)
+        try:
+            frase = note_app.aggiungi(app, nota) if app else "Dimmi per quale app e la nota."
+        except ValueError as e:
+            frase = str(e)[0].upper() + str(e)[1:] + "."
+        log("nota per app:", app, "-", nota[:80])
+        self.di(frase)
+        self._torna_libero()
+        return True
+
+    def _istantanei(self):
+        if getattr(self, "_comandi_istantanei", None) is None:
+            self._comandi_istantanei = istantanei.Istantanei()
+        return self._comandi_istantanei
+
+    def _esegui_istantaneo(self, passi):
+        """Comando istantaneo (istantanei.py): niente modello, stessa guardia delle conferme del pilota."""
+        t0 = time.perf_counter()
+        desc = istantanei.descrivi(passi)
+
+        def chiedi(descrizione, impronta_azione="", sempre_ok=False, alto=False):
+            return self.chiedi_conferma(descrizione, impronta=impronta_azione, sempre_ok=sempre_ok, alto=alto)
+
+        try:
+            esito = self._istantanei().esegui(passi, livello=self.imp.get("conferme") or "irreversibili",
+                                               chiedi_fn=chiedi)
+            log(f"istantaneo in {(time.perf_counter() - t0) * 1000:.0f} ms: {desc} -> {esito[:120]}")
+            self.evento(azione="⚡ " + desc)
+        except Exception as e:
+            log("istantaneo non riuscito:", desc, repr(e))
+            self.di(f"Non ci sono riuscito: {str(e)[:120]}")
+        self._torna_libero()
 
     def _torna_libero(self):
         if not self.claude.occupato and not self.claude.lavora_in_sottofondo():

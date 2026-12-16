@@ -28,7 +28,7 @@ from pathlib import Path
 
 from PIL import Image as PILImage
 
-from . import gemini, guardia
+from . import gemini, guardia, orologi, solo_app, trova
 from .trame import descrivi_azione
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -335,8 +335,16 @@ class StreamSchermo:
             self._thread.join(timeout=1.5)
 
     def _cattura(self):
-        """(immagine PIL, zona dello schermo che ritrae). Con la scheda video (dxcam, Desktop Duplication) se c'è ed è
-        lo stesso schermo di mss, se no mss (desktop remoto, macchine virtuali, driver che si riavvia)."""
+        """(immagine PIL, zona dello schermo che ritrae), nera fuori dall'app condivisa in modalità una sola app
+        (solo_app.py)."""
+        img, zona = self._cattura_grezza()
+        if img is not None and zona is not None:
+            img = solo_app.applica(img, zona)
+        return img, zona
+
+    def _cattura_grezza(self):
+        """Con la scheda video (dxcam, Desktop Duplication) se c'è ed è lo stesso schermo di mss, se no mss (desktop
+        remoto, macchine virtuali, driver che si riavvia)."""
         if self._cattura_fn is not None:
             img = self._cattura_fn()
             zona = {"left": 0, "top": 0, "width": img.width, "height": img.height} if img is not None else None
@@ -466,12 +474,25 @@ class StreamSchermo:
             self._stop.wait(_CADENZA_VELOCITA.get(vel, 0.45))
 
 
+DECL_TROVA = {
+    "name": "trova",
+    "description": ("Trova sullo schermo un elemento detto a parole («il campo di ricerca», «il pulsante Invia», "
+                    "«il secondo risultato») e, con `azione`, ci agisce subito: clic, doppio_clic, clic_destro o "
+                    "scrivi (con `testo`: clic nel campo e poi scrive). Restituisce dove l'ha trovato (scala "
+                    "0-1000). Usalo invece di indovinare le coordinate."),
+    "parameters": {"type": "OBJECT", "properties": {
+        "descrizione": {"type": "STRING"}, "azione": {"type": "STRING"}, "testo": {"type": "STRING"}},
+        "required": ["descrizione"]},
+}
+
+
 def _dichiarazioni_live():
     """Gli strumenti dello schermo senza `screenshot` (in Live lo schermo arriva già nel flusso video) e senza
-    `NON_BLOCKING`: un'azione sullo schermo dipende dall'esito della precedente, il modello deve aspettarla."""
+    `NON_BLOCKING`: un'azione sullo schermo dipende dall'esito della precedente, il modello deve aspettarla. Più
+    `trova` (dal 2026-12-16, idea da Freefall): il bersaglio si nomina invece di indovinarne i pixel."""
     from .pilota import STRUMENTI_PILOTA_GEMINI
     decls = [dict(d) for d in STRUMENTI_PILOTA_GEMINI[0]["functionDeclarations"] if d.get("name") != "screenshot"]
-    return [{"functionDeclarations": decls}]
+    return [{"functionDeclarations": decls + [dict(DECL_TROVA)]}]
 
 
 def riga_registro(nome: str, args: dict, risp: dict, secondi: float) -> str:
@@ -491,7 +512,8 @@ class PilotaLive:
     """Pilota streaming continuo via Gemini Live API (`BidiGenerateContent`)."""
 
     def __init__(self, dati: Path, impostazioni, porta, chiave_interna, file_config,
-                 ws_factory=None, strumenti_mod=None, cattura_fn=None, solo_testo=False):
+                 ws_factory=None, strumenti_mod=None, cattura_fn=None, solo_testo=False,
+                 candidati_uia=None, trova_gemini=None):
         self.dati = dati
         self.imp = impostazioni
         self.porta = porta
@@ -501,6 +523,14 @@ class PilotaLive:
         self._strumenti_mod = strumenti_mod
         self._cattura_fn = cattura_fn
         self._solo_testo = solo_testo
+        self._candidati_uia = candidati_uia     # per i test: () -> [trova.Candidato]; None = UI Automation vera
+        self._trova_gemini = trova_gemini       # per i test: (descrizione, jpeg, imp) -> (x, y) | None
+        self._riferimenti = []                  # (x, y, descrizione) restituiti da trova nel compito, scala 0-1000
+        self._trova_fallito = False
+        self.orologi = orologi.Orologi("live", Path(dati) / "orologi")   # dove va il tempo (orologi.py)
+        self.ultimi_orologi = None
+        self._inviato_al_modello = 0.0          # quando è partita la richiesta o l'ultima risposta di uno strumento
+        self._ms_guardia = 0
 
         self.occupato = False
         self.progressi = []
@@ -607,6 +637,16 @@ class PilotaLive:
             "`aggiorna_annotazione` per cambiarne il testo: punteggi, contatori) sullo schermo. "
             "Quando hai finito rispondi con una o due frasi."
         )
+        if self._solo_trova():
+            extra_live += (
+                "\n\n## Niente coordinate a occhio\n"
+                "Per cliccare, fare doppio clic o scrivere in un campo usa `trova` con una descrizione breve "
+                "(«il campo di ricerca», «il pulsante Invia», «il secondo risultato») e l'`azione`: trova "
+                "l'elemento e agisce in una sola chiamata. `clic` e `trascina` con coordinate sono accettati "
+                "solo vicino a un punto che `trova` ti ha già restituito; se `trova` non trova niente, allora "
+                "puoi usare le coordinate che vedi. Scorrere, tasti, scrivere nel campo già attivo e annotare "
+                "non hanno limiti."
+            )
         # I modelli Live rispondono solo in AUDIO (provato il 2026-12-15: TEXT → «response modalities (TEXT) is
         # not supported»). L'esito testuale per Jarvis arriva dalla trascrizione di quello che dice
         gen_cfg = {"responseModalities": ["TEXT"] if self._solo_testo else ["AUDIO"]}
@@ -664,6 +704,9 @@ class PilotaLive:
             self.audio_detto = False
             self._risposta_ts = 0.0
             self._reazione_max = 0.0
+            self._riferimenti = []
+            self._trova_fallito = False
+            self.orologi.inizio(self._t0)
         threading.Thread(target=self._sessione, args=(testo,), daemon=True).start()
 
     def _apri_ws(self):
@@ -719,6 +762,8 @@ class PilotaLive:
     def _applica_env_schermo(self):
         os.environ["JARVIS_VELOCITA_PILOTA"] = str(self.imp.get("velocita_pilota") or "normale")
         os.environ["JARVIS_PRESA_MOUSE"] = "1" if self.imp.get("presa_controllo_mouse", True) else "0"
+        os.environ["JARVIS_TOLLERANZA_PUNTATORE"] = str(self.imp.get("tolleranza_puntatore") or "normale")
+        os.environ["JARVIS_INPUT_PILOTA"] = str(self.imp.get("input_pilota") or "guida")
         os.environ["JARVIS_LATO_SCHERMO"] = str(LATO_FLUSSO)
         os.environ["JARVIS_CONFERME"] = str(self.imp.get("conferme") or "irreversibili")
         for k, v in (self._overlay_env or {}).items():
@@ -734,47 +779,122 @@ class PilotaLive:
             allinea(geo["sinistra"], geo["alto"], SCALA_MODELLO / max(1, geo["larghezza_vera"]),
                     SCALA_MODELLO, SCALA_MODELLO, 1, scala_y=SCALA_MODELLO / max(1, geo["altezza_vera"]))
 
-    def _esegui_tool_call(self, call_id: str, nome: str, args: dict):
-        """Esegue lo strumento e risponde. False = sessione chiusa (presa di controllo o troppi errori)."""
+    def _solo_trova(self) -> bool:
+        """Coordinate libere solo vicino a quello che `trova` ha restituito (impostazione coordinate_live)."""
+        return str(self.imp.get("coordinate_live") or "trova") == "trova"
+
+    def _esegui_schermo(self, nome: str, args: dict):
+        """Uno strumento di schermo_mcp passato dalla guardia: (risposta, azione_fatta). Le eccezioni (anche
+        PRESA_CONTROLLO_UTENTE) salgono a chi chiama."""
         mod = self._modulo_schermo()
         fn = getattr(mod, nome, None) if nome != "screenshot" else None
+        if fn is None:
+            return {"errore": f"strumento sconosciuto: {nome}"}, False
+        livello = self.imp.get("conferme") or "irreversibili"
+        t_guardia = time.monotonic()
+        ok, motivo = guardia.controlla_azione_diretta(
+            f"mcp__schermo__{nome}", args, livello=livello, chiedi_fn=self._chiedi_conferma_jarvis
+        )
+        self._ms_guardia += round((time.monotonic() - t_guardia) * 1000)
+        if not ok:
+            return {"errore": motivo}, False
+        self._applica_env_schermo()
+        if hasattr(mod, "conferma_clic"):   # clic su Invia/Elimina/Paga: conferma a voce
+            mod.conferma_clic = lambda descrizione: self._chiedi_conferma_jarvis(descrizione)
+        self._allinea_coordinate(mod)
+        if nome in _CON_GUARDA:
+            args["guarda"] = False   # l'esito lo vede nel fotogramma mandato subito dopo
+        out = fn(**args)
+        if isinstance(out, list):
+            testi = [str(x) for x in out if not (hasattr(x, "data") and getattr(x, "format", "") == "jpeg")]
+            return {"risultato": " ".join(testi) or "Fatto."}, nome not in _SOLO_LETTURA
+        return {"risultato": str(out)}, nome not in _SOLO_LETTURA
+
+    def _trova_bersaglio(self, descrizione: str):
+        """(x, y, come) nella scala 0-1000 del fotogramma: prima UI Automation, poi Gemini. None se non c'è."""
+        geo = self._stream.geometria if self._stream is not None else None
+        try:
+            candidati = self._candidati_uia() if self._candidati_uia is not None else trova.da_uia()
+        except Exception:
+            candidati = []
+        c = trova.scegli(descrizione, candidati)
+        punto = trova.in_scala_modello(c, geo) if c is not None else None
+        if punto:
+            return punto[0], punto[1], f"«{c.nome or c.valore}» ({c.tipo.replace('Control', '').lower()})"
+        if self._stream is None or (self._trova_gemini is None and not gemini.pronto(self.imp)):
+            return None
+        jpeg = self._stream.fotogramma()
+        punto = (self._trova_gemini or trova.da_gemini)(descrizione, jpeg, self.imp) if jpeg else None
+        return (punto[0], punto[1], "dallo schermo") if punto else None
+
+    def _trova(self, args: dict):
+        descrizione = str(args.get("descrizione") or "").strip()
+        azione = str(args.get("azione") or "").strip().lower()
+        if not descrizione:
+            return {"errore": "manca la descrizione di cosa trovare"}, False
+        trovato = self._trova_bersaglio(descrizione)
+        if trovato is None:
+            self._trova_fallito = True
+            return {"risultato": f"Non trovo «{descrizione}». Guarda lo schermo: se lo vedi usa le coordinate."}, False
+        x, y, come = trovato
+        self._riferimenti.append((x, y, descrizione))
+        detto = f"Trovato {come} in x={x}, y={y}."
+        if not azione:
+            return {"risultato": detto}, False
+        if azione in ("clic", "doppio_clic", "clic_destro"):
+            risp, fatta = self._esegui_schermo("clic", {"x": x, "y": y, "doppio": azione == "doppio_clic",
+                                                        "pulsante": "destro" if azione == "clic_destro" else "sinistro"})
+        elif azione == "scrivi":
+            risp, fatta = self._esegui_schermo("clic", {"x": x, "y": y})
+            if "errore" not in risp:
+                risp, fatta = self._esegui_schermo("scrivi", {"testo": str(args.get("testo") or "")})
+        else:
+            return {"errore": f"azione sconosciuta: {azione} (clic, doppio_clic, clic_destro o scrivi)"}, False
+        if "errore" in risp:
+            return risp, fatta
+        return {"risultato": detto + " " + risp["risultato"]}, fatta
+
+    def _coordinate_rifiutate(self, nome: str, args: dict):
+        """Messaggio d'errore se un clic o un trascina usa coordinate lontane da ogni riferimento di trova."""
+        if not self._solo_trova() or self._trova_fallito:
+            return None
+        lontani = [p for p in trova.punti_grezzi(nome, args)
+                   if not trova.vicino_a_riferimento(p[0], p[1], self._riferimenti)]
+        if not lontani:
+            return None
+        return (f"coordinate a occhio {tuple(lontani[0])} non accettate: usa trova(descrizione, azione) per "
+                "cliccare o scrivere, oppure coordinate vicine a un punto che trova ti ha restituito")
+
+    def _esegui_tool_call(self, call_id: str, nome: str, args: dict):
+        """Esegue lo strumento e risponde. False = sessione chiusa (presa di controllo o troppi errori)."""
         args = dict(args or {})
         azione_fatta = False
-        if fn is None:
-            risp = {"errore": f"strumento sconosciuto: {nome}"}
-            self._errori_consecutivi += 1
-        else:
-            livello = self.imp.get("conferme") or "irreversibili"
-            ok, motivo = guardia.controlla_azione_diretta(
-                f"mcp__schermo__{nome}", args, livello=livello, chiedi_fn=self._chiedi_conferma_jarvis
-            )
-            if not ok:
-                risp = {"errore": motivo}
+        t_chiamata = time.monotonic()
+        fotogramma_ts = getattr(self._stream, "_ultimo_invio", 0.0) if self._stream is not None else 0.0
+        inferenza = round((t_chiamata - self._inviato_al_modello) * 1000) if self._inviato_al_modello else None
+        self._ms_guardia = 0
+        if nome in ("trova", "clic", "trascina", "passi"):
+            self.orologi.segna("puntatore")
+        rifiuto = self._coordinate_rifiutate(nome, args) if nome != "trova" else None
+        try:
+            if rifiuto:
+                risp = {"errore": rifiuto}
+            elif nome == "trova":
+                risp, azione_fatta = self._trova(args)
+            else:
+                risp, azione_fatta = self._esegui_schermo(nome, args)
+            if "errore" in risp:
                 self._errori_consecutivi += 1
             else:
-                self._applica_env_schermo()
-                if hasattr(mod, "conferma_clic"):   # clic su Invia/Elimina/Paga: conferma a voce
-                    mod.conferma_clic = lambda descrizione: self._chiedi_conferma_jarvis(descrizione)
-                self._allinea_coordinate(mod)
-                if nome in _CON_GUARDA:
-                    args["guarda"] = False   # l'esito lo vede nel fotogramma mandato subito dopo
-                try:
-                    out = fn(**args)
-                    self._errori_consecutivi = 0
-                    azione_fatta = nome not in _SOLO_LETTURA
-                    if isinstance(out, list):
-                        testi = [str(x) for x in out if not (hasattr(x, "data") and getattr(x, "format", "") == "jpeg")]
-                        risp = {"risultato": " ".join(testi) or "Fatto."}
-                    else:
-                        risp = {"risultato": str(out)}
-                except Exception as e:
-                    if "PRESA_CONTROLLO_UTENTE" in str(e):
-                        self.registro.append(riga_registro(nome, args, {"errore": "mouse spostato dall'utente"},
-                                                           time.monotonic() - self._t0 if self._t0 else 0.0))
-                        self._chiudi_con_esito("Ho lasciato il controllo perché hai spostato il mouse.", None, presa=True)
-                        return False
-                    self._errori_consecutivi += 1
-                    risp = {"errore": str(e)}
+                self._errori_consecutivi = 0
+        except Exception as e:
+            if "PRESA_CONTROLLO_UTENTE" in str(e):
+                self.registro.append(riga_registro(nome, args, {"errore": "mouse spostato dall'utente"},
+                                                   time.monotonic() - self._t0 if self._t0 else 0.0))
+                self._chiudi_con_esito("Ho lasciato il controllo perché hai spostato il mouse.", None, presa=True)
+                return False
+            self._errori_consecutivi += 1
+            risp = {"errore": str(e)}
 
         self.registro.append(riga_registro(nome, args, risp, time.monotonic() - self._t0 if self._t0 else 0.0))
         if self._errori_consecutivi >= 3:
@@ -782,16 +902,26 @@ class PilotaLive:
                                    escalation=True)
             return False
 
+        t_eseguito = time.monotonic()
+        if azione_fatta:
+            self.orologi.segna("azione")
         if azione_fatta and self._stream is not None:
             try:
                 self._stream.invia_dopo_azione()
             except Exception:
                 pass
+        t_assestato = time.monotonic()
+        self.orologi.azione(
+            nome, osservazione=round((t_chiamata - fotogramma_ts) * 1000) if fotogramma_ts else None,
+            inferenza=inferenza, guardia=self._ms_guardia,
+            azione=round((t_eseguito - t_chiamata) * 1000) - self._ms_guardia,
+            assestamento=round((t_assestato - t_eseguito) * 1000), totale=round((t_assestato - t_chiamata) * 1000))
         ws = self._ws
         if ws is not None and not self._ferma_ev.is_set():
             try:
                 ws.invia_json({"toolResponse": {"functionResponses": [{"id": call_id, "name": nome, "response": risp}]}})
                 self._risposta_ts = time.monotonic()
+                self._inviato_al_modello = self._risposta_ts
             except OSError:
                 pass
         return True
@@ -830,6 +960,7 @@ class PilotaLive:
             escalation=escalation,
             presa_controllo=presa,
         ) + f" connessione={'riusata' if self.riusata else 'nuova'}"
+        self.ultimi_orologi = self.orologi.fine(esito_lbl)
         self._ferma_flusso()
         if errore or escalation or presa:
             self._chiudi_ws()   # ripartire puliti la prossima volta
@@ -862,6 +993,7 @@ class PilotaLive:
                 pass
             self._stream.avvia()
             self._ws.invia_json({"clientContent": {"turns": [{"role": "user", "parts": parti}], "turnComplete": True}})
+            self._inviato_al_modello = time.monotonic()
             self._ciclo()
         except Exception as e:
             if not self._ferma_ev.is_set() and self.occupato:
@@ -896,6 +1028,7 @@ class PilotaLive:
                 continue
             if "toolCall" in msg:
                 self._segna_reazione(ora)
+                self.orologi.segna("feedback")
                 turno_chiuso_ts = 0.0
                 self._testo_turno = []    # l'esito finale è quello che dice dopo l'ultima azione
                 self.audio_detto = False  # conta solo l'audio detto dopo l'ultima azione
@@ -930,6 +1063,8 @@ class PilotaLive:
                 trascritto = (sc.get("outputTranscription") or {}).get("text")
                 if trascritto or sc.get("modelTurn"):
                     self._segna_reazione(ora)
+                    self.orologi.segna("feedback")
+                    self.orologi.segna("risposta")
                 if trascritto:   # quello che il modello dice a voce, come testo: diventa l'esito
                     dopo_azione = False
                     turno_chiuso_ts = 0.0

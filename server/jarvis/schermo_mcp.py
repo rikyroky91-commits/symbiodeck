@@ -28,6 +28,18 @@ from mcp.server.mcpserver import Image, MCPServer
 from PIL import Image as PILImage
 from PIL import ImageChops, ImageStat
 
+try:   # importato da Jarvis (pilota Live e Gemini) o avviato come script da Claude Code
+    from . import rischio, solo_app, sottofondo
+except ImportError:
+    import rischio
+    import solo_app
+    import sottofondo
+
+
+def _in_sottofondo() -> bool:
+    """Impostazione input_pilota = "sottofondo" (sottofondo.py): niente mouse né tastiera veri."""
+    return os.environ.get("JARVIS_INPUT_PILOTA", "guida") == "sottofondo"
+
 user32 = ctypes.windll.user32 if os.name == "nt" else None
 if user32 is not None:
     try:
@@ -112,7 +124,12 @@ class RilevatorePresa:
     (SetCursorPos, SendInput e lo streaming da Apollo arrivano senza dispositivo e non contano): niente falsi allarmi
     da DPI, finestre che si spostano o posizioni vecchie. Conta uno spostamento di almeno `soglia` (circa pixel)
     in `finestra` secondi con almeno `min_eventi` eventi (un sensore che trema dà 1-2 conteggi isolati), o un clic
-    o la rotellina. Vale solo quello che succede dopo `azzera()` (inizio del compito)."""
+    o la rotellina. Vale solo quello che succede dopo `azzera()` (inizio del compito).
+
+    Tolleranza «assistiva» (dal 2026-12-16, idea da Freefall, MIT): con un controller, un visore o un puntatore che
+    trema la deriva lenta non conta; contano solo uno spostamento deciso (TOLLERANZE["assistiva"]) e i clic."""
+
+    TOLLERANZE = {"normale": (35, 0.30, 3), "assistiva": (260, 0.50, 6)}
 
     def __init__(self, soglia=35, finestra=0.30, min_eventi=3, orologio=time.monotonic):
         self.soglia = soglia
@@ -136,6 +153,10 @@ class RilevatorePresa:
     def azzera(self, ora=None):
         self._riferimento = self.orologio() if ora is None else ora
         self._eventi = []
+
+    def imposta_tolleranza(self, nome):
+        self.soglia, self.finestra, self.min_eventi = self.TOLLERANZE.get(str(nome or "normale"),
+                                                                          self.TOLLERANZE["normale"])
 
     def riferimento_almeno(self, ts):
         """Il compito è iniziato a `ts` (monotonic): quello che è successo prima non conta."""
@@ -200,9 +221,10 @@ def _inizio_compito_esterno() -> float:
 
 
 def _controlla_presa_mouse():
-    if os.environ.get("JARVIS_PRESA_MOUSE", "1") == "0" or user32 is None:
-        return
+    if os.environ.get("JARVIS_PRESA_MOUSE", "1") == "0" or user32 is None or _in_sottofondo():
+        return   # in sottofondo il mouse resta tuo: muoverlo non ferma il compito (Esc ×2 sì)
     _avvia_mouse_fisico()
+    _presa.imposta_tolleranza(os.environ.get("JARVIS_TOLLERANZA_PUNTATORE", "normale"))
     ts = _ultima_pos_jarvis.get("ts", 0.0)
     ora = time.monotonic()
     if not ts or ora - ts >= 12.0:
@@ -295,6 +317,7 @@ def _cattura_jpeg(zona, lato_max=LATO_MASSIMO, qualita=80, img=None):
         with mss.mss() as m:
             grezza = m.grab(zona)
         img = PILImage.frombytes("RGB", grezza.size, grezza.bgra, "raw", "BGRX")
+    img = solo_app.applica(img, zona)   # modalità una sola app: il resto dello schermo è nero
     scala = min(1.0 if zona["width"] >= 600 else 2.0, lato_max / max(1, img.width, img.height))
     if scala != 1.0:
         img = img.resize((max(1, int(img.width * scala)), max(1, int(img.height * scala))), PILImage.LANCZOS)
@@ -385,10 +408,9 @@ def allinea_riferimento(sinistra, alto, scala, larghezza, altezza, schermo=1, sc
 # Prima del clic si legge con UI Automation il pulsante sotto il punto: se è Invia, Elimina, Paga... si chiede conferma
 # a voce come per gli altri comandi irreversibili. Qui e non in guardia.py: l'hook di Claude Code vede le coordinate
 # del modello ma non la scala dell'ultimo screenshot (vive in questo processo), quindi non saprebbe dove si clicca.
-_PAROLE_RISCHIO = re.compile(
-    r"\b(invia(?! a\b)|inviare|send(?! to\b)|elimina|eliminare|delete|rimuovi definitivamente|svuota (?:il )?cestino|empty trash|"
-    r"paga|pagare|pay|acquista|compra|buy|conferma (?:l'|il )?ordine|place order|formatta|disinstalla|"
-    r"uninstall)\b", re.I)
+# Le parole e la pulizia del testo (invisibili, lettere sosia) stanno in rischio.py; dal 2026-12-16 conta anche il
+# testo del dialogo attorno al pulsante («OK» in «Eliminare definitivamente 5 file?»), idea da Freefall (MIT).
+_PAROLE_RISCHIO = rischio.PAROLE_RISCHIO
 _TIPI_AZIONABILI = {"ButtonControl", "SplitButtonControl", "MenuItemControl", "HyperlinkControl"}
 ATTESA_ETICHETTA = 0.25   # oltre, il clic parte senza controllo (app senza UI Automation, giochi, canvas)
 
@@ -400,24 +422,75 @@ def _senza_accenti(testo: str) -> str:
 def rischio_etichetta(etichetta: str):
     """La parola a rischio nell'etichetta di un pulsante (es. «invia»), o None. Solo etichette brevi: un paragrafo
     che contiene «send» non è un pulsante."""
-    testo = " ".join(str(etichetta or "").split())
-    if not testo or len(testo) > 60:
-        return None
-    m = _PAROLE_RISCHIO.search(_senza_accenti(testo))
-    return m.group(1).lower() if m else None
+    return rischio.rischio_etichetta(etichetta)
 
 
-def _nome_al_punto(auto, x, y) -> str:
+UIA_IS_DIALOG = 30174          # UIA_IsDialogPropertyId (Windows 10 1703+)
+MAX_TESTI_DIALOGO = 40
+
+
+def _e_dialogo(c) -> bool:
+    """Una finestra di dialogo: proprietà IsDialog di UIA, o la classe dei dialoghi Win32 (#32770)."""
+    try:
+        if c.GetPropertyValue(UIA_IS_DIALOG):
+            return True
+    except Exception:
+        pass
+    try:
+        return c.ControlTypeName == "WindowControl" and c.ClassName == "#32770"
+    except Exception:
+        return False
+
+
+def testo_dialogo(c, profondita=3) -> str:
+    """Titolo e testi del dialogo che contiene `c` (risalendo al massimo 8 livelli), "" se non è in un dialogo."""
+    finestra = c
+    for _ in range(8):
+        if finestra is None:
+            return ""
+        if _e_dialogo(finestra):
+            break
+        try:
+            finestra = finestra.GetParentControl()
+        except Exception:     # elemento sparito, o un controllo che non sa risalire: niente dialogo
+            return ""
+    else:
+        return ""
+    if finestra is None:
+        return ""
+    testi = [(finestra.Name or "").strip()]
+
+    def raccogli(nodo, livello):
+        if livello > profondita or len(testi) > MAX_TESTI_DIALOGO:
+            return
+        for figlio in nodo.GetChildren():
+            if figlio.ControlTypeName in ("TextControl", "DocumentControl") and (figlio.Name or "").strip():
+                testi.append(figlio.Name.strip())
+            raccogli(figlio, livello + 1)
+
+    try:
+        raccogli(finestra, 1)
+    except Exception:
+        pass
+    return " · ".join(t for t in testi if t)[:rischio.MAX_DIALOGO]
+
+
+def _nome_al_punto(auto, x, y, con_dialogo=False):
     """Nome del primo pulsante, voce di menu o collegamento sotto (x, y) risalendo al massimo 3 livelli (il testo
-    dentro un pulsante è un elemento a sé). Vuoto se non è un elemento cliccabile con un nome."""
+    dentro un pulsante è un elemento a sé). Vuoto se non è un elemento cliccabile con un nome. Con con_dialogo=True
+    restituisce (nome, testo del dialogo attorno)."""
     c = auto.ControlFromPoint(int(x), int(y))
     for _ in range(4):
         if c is None:
-            return ""
+            break
         if c.ControlTypeName in _TIPI_AZIONABILI:
-            return (c.Name or "").strip()
+            nome = (c.Name or "").strip()
+            if not con_dialogo:
+                return nome
+            # il testo del dialogo serve solo se il nome da solo non basta già a chiedere
+            return nome, ("" if rischio.rischio_etichetta(nome) else testo_dialogo(c))
         c = c.GetParentControl()
-    return ""
+    return ("", "") if con_dialogo else ""
 
 
 class _LettoreUIA:
@@ -435,18 +508,20 @@ class _LettoreUIA:
                 if time.monotonic() > scadenza:      # richiesta già scaduta (UIA era bloccata): si salta
                     continue
                 try:
-                    risposta["testo"] = _nome_al_punto(auto, x, y)
+                    risposta["testo"], risposta["dialogo"] = _nome_al_punto(auto, x, y, con_dialogo=True)
                 except Exception:
-                    risposta["testo"] = ""
+                    risposta["testo"], risposta["dialogo"] = "", ""
                 risposta["ev"].set()
 
-    def leggi(self, x, y, attesa=ATTESA_ETICHETTA):
+    def leggi(self, x, y, attesa=ATTESA_ETICHETTA, con_dialogo=False):
         if self._thread is None or not self._thread.is_alive():
             self._thread = threading.Thread(target=self._ciclo, daemon=True, name="uia-clic")
             self._thread.start()
-        risposta = {"ev": threading.Event(), "testo": ""}
+        risposta = {"ev": threading.Event(), "testo": "", "dialogo": ""}
         self._coda.put((x, y, risposta, time.monotonic() + attesa))
-        return risposta["testo"] if risposta["ev"].wait(attesa) else ""
+        if not risposta["ev"].wait(attesa):
+            return ("", "") if con_dialogo else ""
+        return (risposta["testo"], risposta["dialogo"]) if con_dialogo else risposta["testo"]
 
 
 _lettore_uia = _LettoreUIA()
@@ -460,6 +535,16 @@ def etichetta_al_punto(vx: int, vy: int) -> str:
         return _lettore_uia.leggi(vx, vy)
     except Exception:
         return ""
+
+
+def contesto_al_punto(vx: int, vy: int):
+    """(nome del pulsante, testo del dialogo attorno) sotto il punto; ("", "") se non si legge in tempo."""
+    if user32 is None:
+        return "", ""
+    try:
+        return _lettore_uia.leggi(vx, vy, con_dialogo=True)
+    except Exception:
+        return "", ""
 
 
 def _chiedi_conferma_http(descrizione: str) -> bool:
@@ -484,14 +569,15 @@ def _chiedi_conferma_http(descrizione: str) -> bool:
 conferma_clic = None
 
 
-def controlla_clic_rischioso(etichetta: str, chiedi=None):
-    """Se l'etichetta è di un'azione irreversibile chiede conferma; ValueError se l'utente non la dà."""
+def controlla_clic_rischioso(etichetta: str, chiedi=None, dialogo: str = ""):
+    """Se l'etichetta (o il dialogo in cui sta il pulsante) è di un'azione irreversibile chiede conferma; ValueError
+    se l'utente non la dà."""
     if os.environ.get("JARVIS_CONFERME", "irreversibili") == "mai":
         return
-    parola = rischio_etichetta(etichetta)
-    if not parola:
+    descrizione = rischio.motivo_conferma(etichetta, dialogo)
+    if not descrizione:
         return
-    descrizione = f"cliccare «{' '.join(etichetta.split())[:50]}» sullo schermo"
+    etichetta = rischio.normalizza(etichetta) or "il pulsante"
     chiedi = chiedi or conferma_clic or _chiedi_conferma_http
     _notifica_overlay({"tipo": "stato", "testo": f"Conferma: {etichetta[:30]}?", "attivita": "conferma"})
     if not chiedi(descrizione):
@@ -516,9 +602,13 @@ def _clic_interno(x: int, y: int, pulsante: str = "sinistro", doppio: bool = Fal
     _controlla_presa_mouse()
     vel = _velocita()
     vx, vy = _vero(x, y)
+    solo_app.controlla_punto(vx, vy)
     if pulsante == "sinistro":
-        controlla_clic_rischioso(etichetta_al_punto(vx, vy))
+        nome, dialogo = contesto_al_punto(vx, vy)
+        controlla_clic_rischioso(nome, dialogo=dialogo)
     _notifica_overlay({"tipo": "cursore", "x": vx, "y": vy, "pulsante": pulsante, "doppio": doppio})
+    if _in_sottofondo():
+        return sottofondo.clic(vx, vy, pulsante, doppio)
     if vel["anteprima"] > 0:
         time.sleep(vel["anteprima"])
     giu, su = SU_GIU.get(pulsante, SU_GIU["sinistro"])
@@ -543,7 +633,11 @@ def clic(x: int, y: int, pulsante: str = "sinistro", doppio: bool = False, guard
 
 def _trascina_interno(x0: int, y0: int, x1: int, y1: int) -> str:
     _controlla_presa_mouse()
+    if _in_sottofondo():
+        raise sottofondo.NonInSottofondo("trascinare in sottofondo non si può: serve la guida (input_pilota = guida)")
     vx0, vy0 = _vero(x0, y0)
+    solo_app.controlla_punto(vx0, vy0)
+    solo_app.controlla_punto(*_vero(x1, y1))
     _notifica_overlay({"tipo": "cursore", "x": vx0, "y": vy0, "pulsante": "sinistro", "doppio": False})
     _sposta(x0, y0, attesa=0.03)
     user32.mouse_event(0x0002, 0, 0, 0, 0)
@@ -564,9 +658,63 @@ def trascina(x0: int, y0: int, x1: int, y1: int, guarda: bool = True):
 
 def _scorri_interno(x: int, y: int, scatti: int = -3) -> str:
     _controlla_presa_mouse()
+    solo_app.controlla_punto(*_vero(x, y))
+    if _in_sottofondo():
+        return sottofondo.scorri(*_vero(x, y), scatti)
     _sposta(x, y, attesa=0.02)
     user32.mouse_event(0x0800, 0, 0, ctypes.c_uint32(int(scatti) * 120).value, 0)
     return f"scorso di {scatti}"
+
+
+class _PUNTO(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+class _RETT(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+
+def _puntatore_o_centro():
+    """(x, y) veri dove agire «qui»: il puntatore se sta sopra la finestra davanti, se no il centro di quella."""
+    p, r = _PUNTO(), _RETT()
+    user32.GetCursorPos(ctypes.byref(p))
+    h = user32.GetForegroundWindow()
+    if h and user32.GetWindowRect(h, ctypes.byref(r)) and r.right > r.left and r.bottom > r.top:
+        if not (r.left <= p.x < r.right and r.top <= p.y < r.bottom):
+            return (r.left + r.right) // 2, (r.top + r.bottom) // 2
+    return p.x, p.y
+
+
+def scorri_qui(scatti: int) -> str:
+    """Comandi istantanei: rotellina sopra la finestra davanti (dove sta il puntatore, se ci sta sopra)."""
+    vx, vy = _puntatore_o_centro()
+    solo_app.controlla_punto(vx, vy)
+    p = _PUNTO()
+    user32.GetCursorPos(ctypes.byref(p))
+    if (p.x, p.y) != (vx, vy):
+        user32.SetCursorPos(vx, vy)
+    _notifica_overlay({"tipo": "stato", "testo": f"Scorro ({scatti})", "attivita": "clicca"})
+    user32.mouse_event(0x0800, 0, 0, ctypes.c_uint32(int(scatti) * 120).value, 0)
+    return f"scorso di {scatti}"
+
+
+def clic_qui(pulsante: str = "sinistro", doppio: bool = False) -> str:
+    """Comandi istantanei: clic dove sta il puntatore, con lo stesso controllo dei pulsanti a rischio."""
+    p = _PUNTO()
+    user32.GetCursorPos(ctypes.byref(p))
+    solo_app.controlla_punto(p.x, p.y)
+    if pulsante == "sinistro":
+        nome, dialogo = contesto_al_punto(p.x, p.y)
+        controlla_clic_rischioso(nome, dialogo=dialogo)
+    _notifica_overlay({"tipo": "cursore", "x": p.x, "y": p.y, "pulsante": pulsante, "doppio": doppio})
+    giu, su = SU_GIU.get(pulsante, SU_GIU["sinistro"])
+    for _ in range(2 if doppio else 1):
+        user32.mouse_event(giu, 0, 0, 0, 0)
+        time.sleep(0.025)
+        user32.mouse_event(su, 0, 0, 0, 0)
+        if doppio:
+            time.sleep(0.05)
+    return f"clic {pulsante}{' doppio' if doppio else ''} in ({p.x},{p.y})"
 
 
 @server.tool()
@@ -598,6 +746,9 @@ def _invia(vk=0, scan=0, flag=0):
 
 def _scrivi_interno(testo: str) -> str:
     _controlla_presa_mouse()
+    if _in_sottofondo():
+        return sottofondo.scrivi(testo)
+    solo_app.controlla_davanti()
     for c in testo:
         if c == "\n":
             _premi([0x0D])
@@ -724,6 +875,9 @@ _appunti = {"api": None}
 def _incolla_interno(testo: str, appunti=None, leggi_campo=None, premi=None, attesa=ATTESA_INCOLLA):
     """Scrive `testo` incollandolo. None se non si è potuto (appunti occupati o con immagini/file, incolla rifiutato):
     allora lo si digita."""
+    if _in_sottofondo():
+        return None      # niente appunti in sottofondo: si digita con i messaggi
+    solo_app.controlla_davanti()
     if appunti is None:
         if _appunti["api"] is None:
             _appunti["api"] = _Appunti()
@@ -805,6 +959,8 @@ def _controlla_scritto(testo: str, leggi=None) -> str:
     """Dopo `scrivi`: se il campo attivo si legge e non contiene il testo, lo dice (un'app appena aperta può perdere
     tasti: provato nel Blocco note il 2026-12-16, «Prova i Jarvis» invece di «Prova di Jarvis»). Vuoto = tutto ok
     o non verificabile (campi password, giochi, app senza UI Automation)."""
+    if leggi is None and _in_sottofondo():
+        return ""        # il campo con il focus è quello dell'utente, non quello dove si è scritto
     atteso = testo.replace("\r", "").strip()
     if not atteso or "\n" in atteso or len(atteso) > 1500:
         return ""
@@ -823,7 +979,7 @@ VK = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B, "tab": 0x09, "esc":
       "space": 0x20, "spazio": 0x20, "backspace": 0x08, "delete": 0x2E, "canc": 0x2E, "home": 0x24, "end": 0x23,
       "pgup": 0x21, "pgdn": 0x22, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "insert": 0x2D,
       "printscreen": 0x2C, "volume_up": 0xAF, "volume_down": 0xAE, "volume_mute": 0xAD,
-      "media_play_pause": 0xB3, "media_next": 0xB0, "media_prev": 0xB1}
+      "media_play_pause": 0xB3, "media_next": 0xB0, "media_prev": 0xB1, "plus": 0xBB, "minus": 0xBD}
 VK.update({f"f{i}": 0x6F + i for i in range(1, 25)})
 VK.update({c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"})
 ESTESI = {0x5B, 0x2D, 0x2E, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x2C}
@@ -839,6 +995,9 @@ def _premi(codici):
 
 def _tasti_interno(combinazione: str) -> str:
     _controlla_presa_mouse()
+    if _in_sottofondo():
+        return sottofondo.tasti(combinazione, VK)
+    solo_app.controlla_davanti()
     codici = []
     for p in combinazione.lower().replace(" ", "").split("+"):
         if p not in VK:
@@ -1059,10 +1218,14 @@ def pulisci_annotazioni() -> str:
 
 # ---------------------------------------------------------------- finestre
 def _elenco():
+    """(hwnd, titolo) delle finestre visibili; in modalità una sola app solo quelle dell'app condivisa."""
     trovate = []
+    solo_pid = solo_app.pid_attivo()
 
     @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
     def ognuna(hwnd, _):
+        if solo_pid is not None and solo_app.pid_finestra(hwnd) != solo_pid:
+            return True
         if user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4):  # niente finestre "possedute"
             n = user32.GetWindowTextLengthW(hwnd)
             if n:
@@ -1176,6 +1339,8 @@ def _avvia_diretto(percorso: str):
 
 def _apri_app_interno(nome: str, attesa: float = 6.0) -> str:
     nome = str(nome or "").strip()
+    if solo_app.pid_attivo() is not None:
+        raise solo_app.FuoriApp("in modalità una sola app non apro altre app")
     if not (_PAGINA_IMPOSTAZIONI.match(nome.lower()) or _NOME_APP.match(nome)):
         raise ValueError("nome non valido: solo il nome dell'app (es. «Blocco note») o una pagina ms-settings:")
     prima = user32.GetForegroundWindow()
@@ -1274,6 +1439,8 @@ def _finestra_uia(titolo):
                 return auto.ControlFromHandle(hwnd), t
         raise ValueError(f"nessuna finestra con '{titolo}' nel titolo")
     hwnd = user32.GetForegroundWindow()
+    if not solo_app.processo_ammesso(solo_app.pid_finestra(hwnd)):
+        raise solo_app.FuoriApp("davanti c'è un'altra app (modalità una sola app): non la leggo")
     return auto.ControlFromHandle(hwnd), (auto.ControlFromHandle(hwnd).Name or "finestra davanti")
 
 
@@ -1367,7 +1534,8 @@ def _usa_controllo_interno(numero: int, azione: str = "clic", testo: str = "") -
             c.GetExpandCollapsePattern().Expand()
             return f"aperto «{c.Name}»"
         if c.ControlTypeName in _TIPI_AZIONABILI:
-            controlla_clic_rischioso(c.Name or "")
+            nome = c.Name or ""
+            controlla_clic_rischioso(nome, dialogo="" if rischio.rischio_etichetta(nome) else testo_dialogo(c))
         try:
             c.GetInvokePattern().Invoke()
         except Exception:

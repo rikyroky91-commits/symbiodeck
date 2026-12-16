@@ -76,6 +76,8 @@ def _jarvis(**imp):
     j.evento = lambda **d: j.eventi.append(d)
     j.imposta_stato = lambda s: setattr(j, "stato", s)
     j.claude = types.SimpleNamespace(occupato=False, lavora_in_sottofondo=lambda: False, locale=False)
+    j._nota_app = lambda t: Jarvis._nota_app(j, t)
+    j.imp["istantanei"] = False      # «apri spotify» qui deve arrivare a Claude (i comandi istantanei: test_idee_freefall)
     j.promemoria = Promemoria(_tmp() / "p.json", log=lambda *a: None)
     j.cambia = lambda d: (j.cambiate.append(d), j.imp.update(d))
     j._torna_libero = lambda: None

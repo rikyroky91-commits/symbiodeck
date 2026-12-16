@@ -917,7 +917,7 @@ def test_pilota_live_flusso_tool_guardia_bargein_ed_escalation():
     with tempfile.TemporaryDirectory() as tmp:
         pl = pilota_live.PilotaLive(
             Path(tmp),
-            {"conferme": "irreversibili", "velocita_pilota": "razzo"},
+            {"conferme": "irreversibili", "velocita_pilota": "razzo", "coordinate_live": "libere"},
             47802, "chiave", Path(tmp) / "cfg.json",
             ws_factory=_ws_factory,
             strumenti_mod=schermo_finto,
@@ -1076,7 +1076,8 @@ def _pilota_live_di_prova(tmp, porta, schermo, cattura=None, conteggio=None):
         return pilota_live.WebSocketClient(f"ws://127.0.0.1:{porta}/", timeout=5.0)
 
     return pilota_live.PilotaLive(
-        Path(tmp), {"conferme": "irreversibili", "velocita_pilota": "razzo"}, 47802, "k", Path(tmp) / "c.json",
+        Path(tmp), {"conferme": "irreversibili", "velocita_pilota": "razzo", "coordinate_live": "libere"}, 47802, "k",
+        Path(tmp) / "c.json",
         ws_factory=_fabbrica, strumenti_mod=schermo,
         cattura_fn=cattura or (lambda: PILImage.new("RGB", (64, 64), (1, 2, 3))), solo_testo=True)
 

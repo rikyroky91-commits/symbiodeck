@@ -153,7 +153,8 @@
       Claude: nessun'altra chiave. Wake word e riconoscimento della voce girano sul PC.</p>
     <div class="voci" id="v-jarvis"></div>
     <h3 style="margin-left:36px">Motore AI di questo PC <span class="tenue">(cambiabile quando vuoi)</span></h3>
-    <div class="modi" id="j-motori" style="grid-template-columns:repeat(3,1fr)">
+    <div class="modi" id="j-motori" style="grid-template-columns:repeat(2,1fr)">
+      <button type="button" data-motore-pc="gemini_claude"><b>⚡🧠 Gemini + Claude (consigliato)</b><span>Gemini Live sullo schermo, Claude per la voce e i compiti: il più veloce e affidabile</span></button>
       <button type="button" data-motore-pc="live"><b>⚡ Gemini Live (più veloce)</b><span>Streaming continuo stile Skydive, zero quota Claude</span></button>
       <button type="button" data-motore-pc="claude"><b>🧠 Claude Code</b><span>Usa il tuo abbonamento Claude Pro/Max</span></button>
       <button type="button" data-motore-pc="locale"><b>💻 Solo locale (offline)</b><span>Gira sulla scheda video del PC, senza Internet né chiavi</span></button>
@@ -597,7 +598,8 @@
     });
     $("emergenza-nota").textContent = ji.emergenza === "sempre" ? "Jarvis non usa Claude: tutto con il cervello locale" : "";
     $("c-profilo").value = ji.modello_emergenza || "27b";
-    var modoPc = ji.emergenza === "sempre" ? "locale" : ((ji.modello_pilota === "live" || ji.modello_pilota === "gemini") ? "live" : "claude");
+    var modoPc = ji.emergenza === "sempre" ? "locale" : ji.profilo_modelli === "gemini_claude" ? "gemini_claude"
+      : ((ji.modello_pilota === "live" || ji.modello_pilota === "gemini") ? "live" : "claude");
     Array.prototype.forEach.call(document.querySelectorAll("[data-motore-pc]"), function (b) {
       b.classList.toggle("scelto", b.getAttribute("data-motore-pc") === modoPc);
     });
@@ -614,9 +616,12 @@
   Array.prototype.forEach.call(document.querySelectorAll("[data-motore-pc]"), function (b) {
     b.onclick = function () {
       var m = b.getAttribute("data-motore-pc");
-      var d = m === "locale" ? { emergenza: "sempre" }
-            : m === "live" ? { emergenza: "auto", modello_pilota: "live" }
-            : { emergenza: "auto", modello_pilota: "sonnet" };
+      // un profilo imposta tutti i modelli insieme (server/jarvis/profili.py); le scelte una per una restano nelle
+      // impostazioni di Jarvis
+      var d = m === "locale" ? { profilo_modelli: "locale" }
+            : m === "gemini_claude" ? { profilo_modelli: "gemini_claude" }
+            : m === "live" ? { emergenza: "auto", modello_pilota: "live", profilo_modelli: "personalizzato" }
+            : { profilo_modelli: "solo_claude" };
       impJarvis(d).catch(function (e) { avviso(e.message, true); });
     };
   });

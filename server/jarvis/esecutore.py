@@ -160,6 +160,7 @@ class Esecutore:
         env_schermo = {
             "JARVIS_VELOCITA_PILOTA": str(self.imp.get("velocita_pilota") or "normale"),
             "JARVIS_PRESA_MOUSE": "1" if self.imp.get("presa_controllo_mouse", True) else "0",
+            "JARVIS_TOLLERANZA_PUNTATORE": str(self.imp.get("tolleranza_puntatore") or "normale"),
             "JARVIS_INIZIO_COMPITO": str(self.file_inizio_compito),
             "JARVIS_CONFERME": str(self.imp.get("conferme") or "irreversibili"),
             # clic su Invia/Elimina/Paga: il server MCP chiede conferma a Jarvis

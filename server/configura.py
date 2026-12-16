@@ -371,6 +371,7 @@ def controlli(cfg, jarvis_risponde=lambda: False, tablet_visti=0, ultima=None, t
             "modello_pilota": imp_j.get("modello_pilota", "live"),
             "modello_voce": imp_j.get("modello_voce", "haiku"),
             "velocita_pilota": imp_j.get("velocita_pilota", "normale"),
+            "profilo_modelli": imp_j.get("profilo_modelli", "personalizzato"),
             "gemini_pronto": _gemini_pronto(),
         },
     }
@@ -427,6 +428,7 @@ CHIAVI_JARVIS = {"emergenza": ("auto", "sempre", "mai"), "microfono": ("tablet",
                  "modello_emergenza": ("27b", "27b-mtp"), "microfono_pc": None, "casse_pc": None, "cartella_lavoro": None,
                  "modello_pilota": ("live", "gemini", "sonnet", "haiku"),
                  "velocita_pilota": ("prudente", "normale", "razzo"),
+                 "profilo_modelli": ("personalizzato", "gemini_claude", "solo_claude", "gemini", "locale"),
                  "gemini_chiave": None}
 
 
@@ -467,7 +469,8 @@ def imposta_jarvis(dati, token, porta, acceso):
             raise RuntimeError(f"Jarvis non le ha accettate: {e.read()[:200].decode('utf-8', 'replace')}")
         return {"salvate": nuove, "dove": "jarvis"}
     imp = impostazioni_jarvis()
-    imp.update(nuove)
+    from jarvis import profili   # un profilo scelto a Jarvis spento: tutti i suoi valori in jarvis.json
+    imp.update(profili.espandi(nuove, imp))
     f = SERVER / "jarvis.json"
     tmp = f.with_suffix(".tmp")
     tmp.write_text(json.dumps(imp, ensure_ascii=False, indent=2), encoding="utf-8")

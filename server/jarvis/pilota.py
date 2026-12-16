@@ -100,6 +100,8 @@ def _env_schermo(imp: dict, overlay_env: dict, inizio_compito="", porta="", chia
     env = {
         "JARVIS_VELOCITA_PILOTA": str(imp.get("velocita_pilota") or "normale"),
         "JARVIS_PRESA_MOUSE": "1" if imp.get("presa_controllo_mouse", True) else "0",
+        "JARVIS_TOLLERANZA_PUNTATORE": str(imp.get("tolleranza_puntatore") or "normale"),
+        "JARVIS_INPUT_PILOTA": str(imp.get("input_pilota") or "guida"),
         "JARVIS_LATO_SCHERMO": "1024",
         "JARVIS_CONFERME": str(imp.get("conferme") or "irreversibili"),
     }
@@ -256,6 +258,42 @@ def _decl_schermo():
 
 
 STRUMENTI_PILOTA_GEMINI = _decl_schermo()
+_SOLO_LETTURA_GEMINI = {"schermi", "screenshot", "finestre", "controlli", "annota", "aggiorna_lista",
+                        "aggiorna_annotazione", "pulisci_annotazioni"}
+
+
+class GuardiaFlusso:
+    """Ogni chiamata di strumento arrivata in streaming si esegue una volta sola (dal 2026-12-16).
+
+    Idea da Freefall (https://github.com/walidboulanouar/freefall, MIT, `src/freefall/brain/stream_guard.py`). Il
+    pilota Gemini esegue ogni chiamata appena arriva, mentre il modello scrive ancora le successive. Se la
+    connessione cade a metà e si richiede il turno, il secondo tentativo ricomincia da capo: le chiamate già eseguite
+    (stessa posizione, stessi argomenti) si saltano invece di rifarle (niente doppio clic); se il secondo tentativo
+    dice altro è un piano diverso: il turno si ferma lì e il modello riguarda lo schermo, invece di eseguire metà di
+    due piani. Due chiamate uguali di fila nello stesso tentativo (scorri, scorri) sono volute e passano."""
+
+    def __init__(self):
+        self.eseguite = []        # (firma, parte) in ordine
+        self._indice = 0
+        self.diverso = False
+        self.saltate = 0
+
+    def nuovo_tentativo(self):
+        self._indice = 0
+
+    def nuova(self, parte) -> str:
+        """"esegui", "salta" (già eseguita in un tentativo prima) o "diverso" (il piano è cambiato)."""
+        firma = json.dumps(parte.get("functionCall") or {}, sort_keys=True, ensure_ascii=False)
+        if self._indice < len(self.eseguite):
+            if self.eseguite[self._indice][0] == firma:
+                self._indice += 1
+                self.saltate += 1
+                return "salta"
+            self.diverso = True
+            return "diverso"
+        self.eseguite.append((firma, parte))
+        self._indice += 1
+        return "esegui"
 
 
 class PilotaGemini:
@@ -264,7 +302,7 @@ class PilotaGemini:
     MAX_TURNI = 20
 
     def __init__(self, dati: Path, impostazioni, porta, chiave_interna, file_config,
-                 strumenti_mod=None, chiama_api=None):
+                 strumenti_mod=None, chiama_api=None, chiama_flusso=None):
         self.dati = dati
         self.imp = impostazioni
         self.porta = porta
@@ -280,7 +318,9 @@ class PilotaGemini:
         self._su_testo = self._su_azione = self._su_fine = lambda *a: None
         self._strumenti_mod = strumenti_mod
         self._chiama_api = chiama_api
+        self._chiama_flusso = chiama_flusso    # per i test: corpo -> parti (o eccezione a metà)
         self.ultime_metriche = None
+        self.ultimi_orologi = None
 
     def ascoltatori(self, testo, azione, fine):
         self._su_testo, self._su_azione, self._su_fine = testo, azione, fine
@@ -344,6 +384,62 @@ class PilotaGemini:
             return self._chiama_api(corpo)
         modello = self.imp.get("gemini_modello") or gemini.MODELLO_VOCE
         return gemini._post_json(modello, "generateContent", corpo, attesa=45)
+
+    def _streaming(self) -> bool:
+        if self._chiama_flusso is not None:
+            return True
+        return self._chiama_api is None and bool(self.imp.get("pilota_streaming", True))
+
+    def _flusso(self, corpo):
+        if self._chiama_flusso is not None:
+            return self._chiama_flusso(corpo)
+        modello = self.imp.get("gemini_modello") or gemini.MODELLO_VOCE
+        return gemini.parti_in_streaming(modello, corpo, attesa=45, ferma=self._ferma_ev)
+
+    def _parti_turno(self, corpo, su_chiamata):
+        """(parti del modello per la storia, errore). Ogni functionCall va a su_chiamata(parte) -> False = basta.
+        In streaming la chiamata parte appena arriva; se la connessione cade si riprova una volta, con GuardiaFlusso
+        che salta quello già eseguito."""
+        if not self._streaming():
+            risp = self._invoca_modello(corpo)
+            if not risp:
+                return None, gemini.ULTIMO_ERRORE[0] or "risposta vuota da Gemini"
+            parti = (((risp.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+            for parte in parti:
+                if isinstance(parte, dict) and "functionCall" in parte and not su_chiamata(parte):
+                    break
+            return parti, None
+        guardia_flusso = GuardiaFlusso()
+        errore = None
+        for tentativo in range(2):
+            guardia_flusso.nuovo_tentativo()
+            parti = []
+            try:
+                for parte in self._flusso(corpo):
+                    if self._ferma_ev.is_set():
+                        return parti, None
+                    if "functionCall" not in parte:
+                        parti.append(parte)
+                        continue
+                    decisione = guardia_flusso.nuova(parte)
+                    if decisione == "diverso":
+                        # piano cambiato: nella storia solo le chiamate davvero eseguite, poi si riguarda lo schermo
+                        return [p for p in parti if "functionCall" not in p] + \
+                            [pp for _f, pp in guardia_flusso.eseguite], None
+                    if decisione == "salta":
+                        parti.append(dict(guardia_flusso.eseguite[guardia_flusso._indice - 1][1]))
+                        continue
+                    parti.append(parte)
+                    if not su_chiamata(parte):
+                        return parti, None
+                return parti, None
+            except OSError as e:
+                errore = str(e) or repr(e)
+                if tentativo == 0 and not self._ferma_ev.is_set():
+                    continue
+        if guardia_flusso.eseguite:   # qualcosa è stato fatto: la storia lo deve sapere
+            return [pp for _f, pp in guardia_flusso.eseguite], None
+        return None, errore or "risposta vuota da Gemini"
 
     def _applica_env_schermo(self):
         for k, v in _env_schermo(self.imp, self._overlay_env).items():
@@ -416,6 +512,8 @@ class PilotaGemini:
                     "y=1000 in basso. Con la richiesta ricevi già lo schermo com'è adesso.")
 
         storia = [{"role": "user", "parts": [{"text": testo_iniziale}] + self._schermo_iniziale()}]
+        from .orologi import Orologi
+        oro = Orologi("gemini", Path(self.dati) / "orologi").inizio(t0)
         try:
             for _ in range(self.MAX_TURNI):
                 if self._ferma_ev.is_set():
@@ -429,58 +527,78 @@ class PilotaGemini:
                     storia.append({"role": "user", "parts": [{"text": "Aggiornamento utente: " + " / ".join(extra)}]})
 
                 turni += 1
+                t_richiesta = time.monotonic()
                 corpo = {
                     "systemInstruction": {"parts": [{"text": sistema}]},
                     "contents": list(storia),
                     "tools": STRUMENTI_PILOTA_GEMINI,
                     "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}},
                 }
-                risp = self._invoca_modello(corpo)
-                if not risp:
-                    esito_finale = "errore_modello"
-                    errore_finale = gemini.ULTIMO_ERRORE[0] or "risposta vuota da Gemini"
+                risposte_tool = []
+                immagini_extra = []
+                st = {"errori": errori_consecutivi, "presa": False, "azioni": 0, "inferenza": True}
+
+                def esegui_chiamata(p):
+                    """Una chiamata di strumento (anche mentre il modello scrive ancora). False = fermarsi."""
+                    if self._ferma_ev.is_set():
+                        return False
+                    oro.segna("feedback")
+                    fc = p["functionCall"]
+                    nome = fc.get("name", "")
+                    args = fc.get("args") or {}
+                    st["azioni"] += 1
+                    desc = descrivi_azione(f"mcp__schermo__{nome}", args)
+                    if desc:
+                        self._su_azione(desc)
+                    if nome in ("clic", "trascina", "passi", "usa_controllo"):
+                        oro.segna("puntatore")
+                    t_strumento = time.monotonic()
+                    inferenza = round((t_strumento - t_richiesta) * 1000) if st["inferenza"] else None
+                    st["inferenza"] = False      # le chiamate dopo la prima nello stesso turno non hanno un'inferenza
+                    try:
+                        out, jpeg_b64 = self._esegui_tool(nome, args)
+                        if nome not in _SOLO_LETTURA_GEMINI and "errore" not in out:
+                            oro.segna("azione")
+                        st["errori"] = st["errori"] + 1 if "errore" in out else 0
+                    except Exception as e:
+                        if "PRESA_CONTROLLO_UTENTE" in str(e):
+                            st["presa"] = True
+                            return False
+                        st["errori"] += 1
+                        out, jpeg_b64 = {"errore": str(e)}, None
+                    oro.azione(nome, inferenza=inferenza, totale=round((time.monotonic() - t_strumento) * 1000))
+                    risposte_tool.append({"functionResponse": {"name": nome, "response": out}})
+                    if jpeg_b64:
+                        immagini_extra.append({"inlineData": {"mimeType": "image/jpeg", "data": jpeg_b64}})
+                    return st["errori"] < 3
+
+                parti, errore_turno = self._parti_turno(corpo, esegui_chiamata)
+                errori_consecutivi = st["errori"]
+                azioni += st["azioni"]
+                oro.segna("feedback")
+                if st["presa"]:
+                    presa = True
+                    esito_finale = "presa_controllo"
+                    risultato_testo = "Ho lasciato il controllo perché hai spostato il mouse."
                     break
-                parti = (((risp.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+                if parti is None:
+                    esito_finale = "errore_modello"
+                    errore_finale = errore_turno
+                    break
                 if parti:
                     storia.append({"role": "model", "parts": parti})
                 chiamate = [p for p in parti if isinstance(p, dict) and "functionCall" in p]
                 testi = [p.get("text", "") for p in parti if isinstance(p, dict) and p.get("text") and not p.get("thought")]
                 if not chiamate:
+                    oro.segna("risposta")
                     risultato_testo = "".join(testi).strip() or "Fatto."
                     escalation = risultato_testo.startswith("[PASSA_ESECUTORE]")
                     break
-
-                risposte_tool = []
-                immagini_extra = []
-                for p in chiamate:
-                    if self._ferma_ev.is_set():
-                        break
-                    fc = p["functionCall"]
-                    nome = fc.get("name", "")
-                    args = fc.get("args") or {}
-                    azioni += 1
-                    desc = descrivi_azione(f"mcp__schermo__{nome}", args)
-                    if desc:
-                        self._su_azione(desc)
-                    try:
-                        out, jpeg_b64 = self._esegui_tool(nome, args)
-                        if "errore" in out:
-                            errori_consecutivi += 1
-                        else:
-                            errori_consecutivi = 0
-                    except Exception as e:
-                        msg_err = str(e)
-                        if "PRESA_CONTROLLO_UTENTE" in msg_err:
-                            presa = True
-                            esito_finale = "presa_controllo"
-                            risultato_testo = "Ho lasciato il controllo perché hai spostato il mouse."
-                            break
-                        errori_consecutivi += 1
-                        out, jpeg_b64 = {"errore": msg_err}, None
-
-                    risposte_tool.append({"functionResponse": {"name": nome, "response": out}})
-                    if jpeg_b64:
-                        immagini_extra.append({"inlineData": {"mimeType": "image/jpeg", "data": jpeg_b64}})
+                # ogni chiamata nella storia deve avere la sua risposta: quelle non eseguite (stop) restano senza
+                if len(risposte_tool) < len(chiamate):
+                    for p in chiamate[len(risposte_tool):]:
+                        risposte_tool.append({"functionResponse": {"name": p["functionCall"].get("name", ""),
+                                                                   "response": {"errore": "non eseguita"}}})
 
                 if presa or self._ferma_ev.is_set():
                     break
@@ -500,6 +618,7 @@ class PilotaGemini:
             errore_finale = str(e)
         finally:
             self.occupato = False
+            self.ultimi_orologi = oro.fine(esito_finale)
             self.ultime_metriche = formatta_metriche(
                 "gemini",
                 str(self.imp.get("velocita_pilota") or "normale"),
@@ -583,19 +702,28 @@ class Pilota:
         self._su_azione(desc)
 
     def _on_fine_live(self, risultato, errore):
+        self._fine_condivisione()
         for riga in getattr(self.live, "registro", None) or []:
             self.log("pilota azione:", riga)
         if self.live.ultime_metriche:
             self.log(self.live.ultime_metriche)
+        if getattr(self.live, "ultimi_orologi", None):
+            from .orologi import riga_log
+            self.log(riga_log(self.live.ultimi_orologi))
         self.esito_detto = bool(getattr(self.live, "audio_detto", False)) and not errore
         self._su_fine(risultato, errore)
 
     def _on_fine_gemini(self, risultato, errore):
+        self._fine_condivisione()
         if self.gemini.ultime_metriche:
             self.log(self.gemini.ultime_metriche)
+        if self.gemini.ultimi_orologi:
+            from .orologi import riga_log
+            self.log(riga_log(self.gemini.ultimi_orologi))
         self._su_fine(risultato, errore)
 
     def _on_fine_claude(self, risultato, errore):
+        self._fine_condivisione()
         durata = time.monotonic() - self._t0 if self._t0 else 0.0
         esc = str(risultato or "").strip().startswith("[PASSA_ESECUTORE]")
         presa = "PRESA_CONTROLLO_UTENTE" in str(risultato or "")
@@ -611,10 +739,28 @@ class Pilota:
         ))
         self._su_fine(risultato, errore)
 
+    def _condividi(self):
+        """Modalità una sola app (impostazione schermo_condiviso = "app"): il compito vede e tocca solo l'app che
+        era davanti quando l'hai chiesto (solo_app.py). Altrimenti tutto lo schermo."""
+        from . import solo_app
+        pid = solo_app.pid_davanti() if self.imp.get("schermo_condiviso") == "app" and os.name == "nt" else 0
+        solo_app.imposta(pid)
+        return pid
+
+    def _fine_condivisione(self):
+        from . import solo_app
+        solo_app.imposta(0)
+
     def chiedi(self, testo: str):
         self._t0 = time.monotonic()
         self._azioni = 0
         self.esito_detto = False
+        if self._condividi():
+            testo += ("\n\n[Modalità una sola app: vedi e puoi toccare solo l'app che era davanti; il resto dello "
+                      "schermo è nero e i clic fuori sono rifiutati. Non aprire altre app.]")
+        if self.imp.get("input_pilota") == "sottofondo":
+            testo += ("\n\n[In sottofondo: il mouse e la tastiera restano all'utente. Niente scorciatoie con Ctrl, Alt o "
+                      "Win e niente trascinamenti (non funzionano); usa i menu, i pulsanti e i tasti singoli.]")
         self._attivo().chiedi(testo)
 
     def prepara(self):

@@ -92,6 +92,47 @@ def _post_json(modello, metodo, corpo, attesa=30):
         return None
 
 
+def parti_in_streaming(modello, corpo, attesa=45, ferma=None):
+    """Le parti della risposta (testo, pensieri, functionCall) una per una, man mano che arrivano
+    (streamGenerateContent con SSE). OSError se la connessione cade o la chiave manca."""
+    k = chiave()
+    if not k:
+        ULTIMO_ERRORE[0] = "chiave Gemini mancante"
+        raise OSError("chiave Gemini mancante")
+    req = urllib.request.Request(
+        f"{BASE}/{modello}:streamGenerateContent?alt=sse",
+        data=json.dumps(corpo, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", "X-Goog-Api-Key": k},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=attesa) as resp:
+            for riga_raw in resp:
+                if ferma is not None and ferma.is_set():
+                    return
+                riga = riga_raw.decode("utf-8", "replace").strip()
+                if not riga.startswith("data:"):
+                    continue
+                payload = riga[5:].strip()
+                if not payload or payload == "[DONE]":
+                    continue
+                try:
+                    ev = json.loads(payload)
+                except ValueError:
+                    continue
+                cand = (ev.get("candidates") or [{}])[0]
+                for part in (cand.get("content") or {}).get("parts") or []:
+                    if isinstance(part, dict):
+                        yield part
+        ULTIMO_ERRORE[0] = ""
+    except urllib.error.HTTPError as e:
+        try:
+            dettaglio = e.read()[:200].decode("utf-8", "replace")
+        except OSError:
+            dettaglio = ""
+        ULTIMO_ERRORE[0] = f"HTTP {e.code} {dettaglio}".strip()
+        raise OSError(ULTIMO_ERRORE[0]) from e
+
+
 def _estrai_testo(risposta):
     if not isinstance(risposta, dict):
         return None

@@ -2075,6 +2075,53 @@ messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
 **Ancora da fare**: microfono diretto a Live (oggi la voce passa da STT → modello voce → `pilota`), hook di
 mouse/tastiera della sovrimpressione solo durante il lavoro, misure sui 5 compiti di prova.
 
+## Idee da Freefall: trova-bersaglio, istantanei, note per app, orologi, sottofondo, profili (2026-12-16)
+Richiesta dell'utente: «analizza questa repo [walidboulanouar/freefall] e vedi se possiamo prendere qualcosa», poi
+«implementa tutto. per i modelli metti sempre la modalità di scelta ma nel mio personalissimo caso abbiamo
+utilizziamo gemini e claude nella loro combinazione piu veloce e affidabile possibile». Idee da Freefall (MIT,
+https://github.com/walidboulanouar/freefall), riscritte in Python; ogni modulo cita il file d'origine. Branch
+`claude/idee-freefall`.
+1. **Pulsanti rischiosi anche nei dialoghi** (`rischio.py`): oltre all'etichetta («Elimina») si legge il testo del
+   dialogo attorno («l'azione non potrà essere annullata», «modifiche non salvate»): «OK» lì chiede conferma, «Annulla»
+   no. Le lettere sosia cirilliche/greche e i caratteri invisibili non ingannano più il controllo (NFKC).
+2. **Trova-bersaglio per il pilota Live** (`trova.py`, impostazione `coordinate_live` = trova | libere): invece di
+   cliccare coordinate a occhio, Live chiama `trova(descrizione, azione)`; si cerca prima tra i controlli UI
+   Automation della finestra (ruoli, ordinali «il secondo risultato», sinonimi cerca/ricerca/search), poi si chiede
+   a Gemini il riquadro (`box_2d`) sullo screenshot. Le coordinate libere restano possibili solo vicino a un
+   bersaglio trovato.
+3. **Comandi istantanei** (`istantanei.py`, `istantanei`): «scorri giù», «ancora», «pagina su», «scheda successiva»,
+   «zoom», «indietro»/«ricarica» (nei browser), «premi ctrl s», «clicca qui», «digita …», «apri <app>»: zero modelli,
+   ~20 ms, sempre dietro la guardia (conferme e pulsanti rischiosi).
+4. **Note per app** (`note_app.py`): «nota per WhatsApp: niente punto finale», «che note hai per WhatsApp»,
+   «dimentica le note di WhatsApp»; il pilota le riceve solo quando quell'app è davanti. Restano in
+   `jarvis-dati/note-app.json`.
+5. **Orologi** (`orologi.py`, `tests/banco_velocita.py`): per ogni compito di Live e Gemini osservazione,
+   inferenza, guardia, azione, assestamento, in `jarvis-dati/**/orologi/AAAA-MM-GG.jsonl`; `python -m jarvis.orologi`
+   dà p50/p95. Il banco con modello finto (900 ms) ha trovato ~400 ms di «assestamento» a ogni azione in velocità
+   normale: da guardare a casa.
+6. **Tolleranza del puntatore** (`tolleranza_puntatore` = normale | assistiva): con controller o visore la deriva
+   del mouse non ferma il pilota, un clic sì.
+7. **Una sola app** (`solo_app.py`, `schermo_condiviso` = tutto | app): il pilota vede solo le finestre dell'app che
+   era davanti (il resto dello screenshot è nero) e clic, tasti, scorrimenti e UIA fuori da lì sono rifiutati.
+8. **Pilota Gemini in streaming** (`pilota_streaming`): `streamGenerateContent` con SSE, ogni `functionCall` si esegue
+   appena arriva, mentre il modello scrive le altre. `GuardiaFlusso` (da `stream_guard.py`): se la connessione cade
+   e si riprova, le azioni già fatte non si rifanno; se il nuovo tentativo dice altro ci si ferma e si riguarda.
+9. **Sottofondo** (`sottofondo.py`, `input_pilota` = guida | sottofondo): clic con UI Automation (Invoke/Toggle/
+   Select) o PostMessage, rotellina, testo con WM_CHAR, tasti singoli: il mouse resta all'utente. Niente scorciatoie
+   con Ctrl/Alt/Win e niente trascinamenti (rifiutati con il motivo). Chrome, Electron e i giochi spesso ignorano i
+   clic come messaggi: per questo prima UIA.
+10. **Profili dei modelli** (`profili.py`, `profilo_modelli`): una scelta che imposta tutti i modelli; quelle una per
+   una restano (cambiandone una il profilo torna «personalizzato»). **gemini_claude** (quello dell'utente): voce Haiku,
+   compiti Opus (medio), Maverick in Live con `gemini-4-live` e clic con «trova», REST/trova con
+   `gemini-3.8-flash`, streaming, Turbo e istantanei accesi. Gli altri: solo_claude, gemini, locale. Nuovo pulsante
+   «Gemini + Claude (consigliato)» nella configurazione e righe nelle impostazioni (tablet, PC, 6 lingue).
+**Provato** (portatile, senza Jarvis): `tests/test_idee_freefall.py` (20 test, anche Live con WebSocket finto che
+usa `trova` e un flusso Gemini che cade a metà senza ripetere il clic), suite completa `python tests/tutti.py`, banco
+di velocità con modello finto.
+**Non provato dal vivo**: niente Gemini vero, niente UI Automation e PostMessage su app reali, niente voce. Da
+provare sul PC di casa: profilo Gemini + Claude, «trova» su 5 compiti veri, sottofondo nel Blocco note e in Chrome,
+una sola app con due finestre, e `python -m jarvis.orologi` dopo una giornata d'uso.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

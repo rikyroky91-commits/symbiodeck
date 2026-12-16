@@ -796,6 +796,9 @@
     var MODELLI = [["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
     var MODELLI_VOCE = MODELLI.concat([["gemini", "Gemini 3.8 Flash"]]);
     var LIVELLI = [["low", "Basso"], ["medium", "Medio"], ["high", "Alto"], ["xhigh", "Molto"], ["max", "Max"]];
+    gruppo(c, "Modelli: profilo");
+    c.appendChild(riga("Profilo dei modelli", "una scelta per tutti i modelli · Gemini + Claude: Gemini sullo schermo, Claude per voce e compiti · cambiando un modello qui sotto torna personalizzato",
+      scelte("profilo_modelli", [["gemini_claude", "Gemini + Claude"], ["solo_claude", "Solo Claude"], ["gemini", "Gemini"], ["locale", "Locale"], ["personalizzato", "Personalizzato"]])));
     gruppo(c, "Voce: chi ti risponde");
     c.appendChild(riga("Modello della voce", "risponde subito e conversa · Gemini 3.8 Flash non consuma quota Claude",
       scelte("modello_voce", MODELLI_VOCE)));
@@ -815,6 +818,16 @@
     c.appendChild(riga("Velocità del pilota", "razzo: zero attese extra", scelte("velocita_pilota", [["prudente", "Prudente"], ["normale", "Normale"], ["razzo", "Razzo"]])));
     c.appendChild(riga("Sovrimpressione", "cursore fantasma, didascalia e freno Esc ×2 esclusi dagli screenshot", interruttore("sovrimpressione")));
     c.appendChild(riga("Cedi al mouse", "se sposti il mouse Jarvis si ferma subito", interruttore("presa_controllo_mouse")));
+    c.appendChild(riga("Comandi istantanei", "«scorri giù», «ancora», «premi invio», «scheda successiva», «digita…»: in pochi millisecondi, senza nessun modello", interruttore("istantanei")));
+    c.appendChild(riga("Clic del pilota Live", "trova: nomina il bersaglio e lo trova (UI Automation, poi Gemini), più preciso e sicuro · libere: clicca dove vede",
+      scelte("coordinate_live", [["trova", "Trova"], ["libere", "Libere"]])));
+    c.appendChild(riga("Pilota Gemini in streaming", "ogni azione parte appena arriva, mentre il modello scrive ancora le altre", interruttore("pilota_streaming")));
+    c.appendChild(riga("Mouse e tastiera del pilota", "guida: usa il mouse vero · sottofondo: agisce nelle finestre e il mouse resta tuo (niente Ctrl/Alt né trascinamenti)",
+      scelte("input_pilota", [["guida", "Guida"], ["sottofondo", "Sottofondo"]])));
+    c.appendChild(riga("Schermo condiviso", "una sola app: il pilota vede e tocca solo l'app che era davanti, il resto è nero",
+      scelte("schermo_condiviso", [["tutto", "Tutto"], ["app", "Una sola app"]])));
+    c.appendChild(riga("Tolleranza del puntatore", "assistiva: con controller o visore la deriva del mouse non ferma il pilota (un clic sì)",
+      scelte("tolleranza_puntatore", [["normale", "Normale"], ["assistiva", "Assistiva"]])));
     c.appendChild(riga("Turbo", "la marcia veloce di Maverick: apri, clicca, scrivi… vanno dritti al pilota (più rapido, a volte sbaglia strada) · tasto ⚡ in alto", interruttore("turbo")));
     c.appendChild(riga("Voce di Gemini Live", "il pilota Live parla con la sua voce mentre lavora (più rapido, voce diversa)", interruttore("audio_live")));
     c.appendChild(riga("Salva screenshot nelle sessioni", "spento: pulisce le immagini dai file di Claude Code", interruttore("salva_schermo")));
