@@ -2000,6 +2000,12 @@ messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
     posizione di una forma senza ridisegnare le altre.
   - *Installazione*: le librerie CUDA solo con scheda NVIDIA (`requirements-jarvis-nvidia.txt`), Jarvis
     installabile senza Claude Code, pulsante «Prova adesso» in Configura (microfono, sfera, schermo, voce).
+  - *Modalità turbo* (al posto della Live Diretta, idea dell'utente): con l'impostazione `turbo` (spenta di base,
+    o «Jarvis, modalità turbo») le frasi che iniziano con apri, chiudi, clicca, premi, scrivi, digita, incolla,
+    seleziona, scorri, vai su/in, torna indietro (anche all'infinito: «puoi aprire…») vanno dritte al pilota senza
+    il modello voce, che costava ~3 s (prova scritta del 2026-12-16). Restano alla voce domande, frasi con «?»,
+    accendi/metti/cerca (domotica, musica, ricerche), i ritagli della bacchetta, la modalità privata. La voce trova
+    una nota con quello che è andato al pilota. Non provato dal vivo.
   - *Non fatto di proposito*: «Modalità Live Diretta» (microfono sempre aperto verso Google: privacy, e l'eco va
     tarata sull'hardware vero) e il doppio microfono. Da fare a casa, con prove dal vivo.
   - Errore nell'audit: `docs/piano-skydive.md` citava già `gemini-4-live` per Live; corretta solo la riga su

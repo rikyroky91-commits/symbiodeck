@@ -108,6 +108,7 @@ PREDEFINITE = {
     "fine_turno": True,            # Smart Turn (fine_turno.py): capisce dalla voce che hai finito, a 0,3 s di silenzio
     "soglia_fine_turno": 0.8,      # al primo controllo (0,3 s) serve questa certezza; al secondo (1 s) basta 0,5
     "esito_diretto": True,         # esito breve dell'esecutore detto subito, senza un altro turno della voce
+    "turbo": False,                # comandi «apri, clicca, scrivi…» dritti al pilota, senza il modello voce (~3 s in meno)
     "audio_live": True,            # il pilota Gemini Live parla con la sua voce (24 kHz) mentre lavora, senza risintesi
     "rinfresca_voce": 20,          # minuti senza turni dopo cui la voce riparte leggera (con riassunto); 0 = mai
     "preavvio": True,              # voce ed esecutore avviati prima della domanda (zero token)
@@ -192,6 +193,8 @@ _RAPPORTO = re.compile(r"^(?:dammi |fammi )?(?:un |il )?(?:rapporto(?: di stato|
                        r"|stato dei sistemi|diagnostica(?: rapida)?)(?: per favore| grazie)?$")
 _PRIVATA_NO = re.compile(r"^(?:(?:esci|disattiva|spegni|togli|chiudi)\b.*\bmodalit[aà] (?:privata|locale)"
                          r"|torna (?:a|con) claude|modalit[aà] normale)$")
+_TURBO_SI = re.compile(r"^(?:(?:attiva|accendi|metti) (?:la )?(?:modalit[aà] )?turbo|modalit[aà] turbo|turbo)$")
+_TURBO_NO = re.compile(r"^(?:(?:disattiva|spegni|togli|esci dalla) (?:la )?(?:modalit[aà] )?turbo|turbo spento)$")
 _VELOCITA_RAZZO = re.compile(r"^(?:pilota (?:pi[uù] )?veloce|modalit[aà] razzo|vai (?:pi[uù] )?veloce)$", re.I)
 _VELOCITA_PRUDENTE = re.compile(r"^(?:pilota prudente|vai (?:pi[uù] )?piano|rallenta(?: il pilota)?)$", re.I)
 _VELOCITA_NORMALE = re.compile(r"^(?:velocit[aà] normale|pilota normale)$", re.I)
@@ -1617,6 +1620,12 @@ class Jarvis:
                 self.di("Modalità privata: da adesso resta tutto su questo PC.")
             else:
                 self.di("Sono già in modalità privata.")
+            return True
+        if _TURBO_SI.match(t) or _TURBO_NO.match(t):
+            acceso = bool(_TURBO_SI.match(t))
+            self.cambia({"turbo": acceso})
+            self.di("Modalità turbo accesa: apri, clicca e scrivi vanno dritti al pilota." if acceso
+                    else "Modalità turbo spenta.")
             return True
         if _VELOCITA_RAZZO.match(t):
             self.cambia({"velocita_pilota": "razzo"})

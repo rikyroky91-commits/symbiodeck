@@ -26,6 +26,24 @@ MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", 
         "novembre", "dicembre"]
 
 
+# Modalità turbo: comandi di sola interfaccia che vanno dritti al pilota, senza il giro dal modello voce (~3 s in meno,
+# misurato il 2026-12-16). Solo verbi che non si confondono con domotica, musica o domande: «accendi», «metti»,
+# «cerca» restano al modello voce, che sa scegliere.
+_CORSIA_VELOCE = re.compile(
+    r"^(?:(?:ehi |hey )?jarvis\W*)?(?:(?:per favore|puoi|potresti|mi)\s+)*"
+    r"(?:apri(?:re|mi)?|chiud(?:i|ere|ila|ilo)|clicca(?:re)?|prem(?:i|ere)|scriv(?:i|ere)|digita(?:re)?|"
+    r"incolla(?:re)?|seleziona(?:re)?|scorr(?:i|ere)|ingrandi(?:sci|re)|riduci a icona|minimizza(?:re)?|"
+    r"massimizza(?:re)?|(?:vai|andare) (?:su|in|nelle|nella|sul)|torna(?:re)? indietro)\b", re.I)
+
+
+def corsia_veloce(testo):
+    """True se la frase (solo la prima riga, quella dell'utente) è un comando da pilota: apri, clicca, scrivi…"""
+    riga = " ".join((testo or "").strip().splitlines()[:1]).replace("’", "'").strip()
+    if not riga or len(riga) > 200 or "?" in riga:
+        return False
+    return bool(_CORSIA_VELOCE.match(riga))
+
+
 def adesso():
     t = time.localtime()
     return f"{GIORNI[t.tm_wday]} {t.tm_mday} {MESI[t.tm_mon - 1]} {t.tm_year}, ore {t.tm_hour}:{t.tm_min:02d}"
@@ -125,6 +143,7 @@ class Cervello:
     ultimo_turno_voce = 0.0
     pilota = None
     imp = {}
+    locale = False
     su_stato_schermo = None
     _richiesta_pilota = ""
     _inizio_pilota = 0.0
@@ -196,6 +215,14 @@ class Cervello:
         self._ultima_frase = testo
         self._immagine = percorso      # il ritaglio di questa domanda, per l'esecutore
         self._scambi = (self._scambi + [("utente", testo)])[-12:]
+        if self._turbo(testo, immagine or percorso):
+            richiesta = (testo or "").strip().splitlines()[0].strip()
+            self.log("turbo: dritto al pilota")
+            self._affida_pilota(richiesta)
+            self._nota_per_voce = ((self._nota_per_voce + "\n") if self._nota_per_voce else "") + (
+                f"[Modalità turbo: «{richiesta[:200]}» è andato dritto al pilota schermo, senza passare da te]")
+            self._v_fine("Vado.", None)   # il turno della voce si chiude subito; l'esito arriva dal pilota
+            return
         messaggio = f"[{adesso()}]{self.contesto()} {testo}"
         if self._nota_per_voce:
             messaggio = self._nota_per_voce + "\n" + messaggio
@@ -204,6 +231,13 @@ class Cervello:
             self.voce.chiedi(messaggio, immagine)
         else:
             self.voce.chiedi(messaggio)
+
+    def _turbo(self, testo, immagine=None):
+        if not self.imp.get("turbo") or immagine or self.locale or self.imp.get("privata"):
+            return False
+        if self.pilota is None or not self.imp.get("pilota_attivo", True):
+            return False
+        return corsia_veloce(testo)
 
     def interrompi(self):
         self.voce.interrompi()

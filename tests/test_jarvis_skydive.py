@@ -1372,6 +1372,60 @@ def _prova_frasi_in_coda(queue, types, _t, Jarvis):
     assert dette[0] == "Ci provo, scrivo il testo.", "compito di un turno vecchio: la risposta nuova resta"
 
 
+def test_turbo_manda_i_comandi_dritti_al_pilota():
+    from jarvis.cervello import corsia_veloce
+    for si in ("apri il blocco note", "Jarvis, apri Firefox e scrivi ciao", "clicca su Salva",
+               "puoi aprire il blocco note", "chiudila", "vai su impostazioni", "scrivi ciao Marco\n[nota]"):
+        assert corsia_veloce(si), si
+    for no in ("accendi la luce", "metti musica", "cerca un volo per Roma", "apri il cassetto?",
+               "come si apre un file zip", "che ore sono", "", "apri " + "x" * 300, "aprile è il mese"):
+        assert not corsia_veloce(no), no
+    assert principale._TURBO_SI.match("modalità turbo") and principale._TURBO_SI.match("attiva turbo")
+    assert principale._TURBO_NO.match("disattiva la modalità turbo") and not principale._TURBO_SI.match("turbo spento")
+    assert principale.PREDEFINITE["turbo"] is False, "si accende solo a scelta dell'utente"
+
+    class _Finto:
+        def __init__(self):
+            self.occupato, self.ricevuti = False, []
+
+        def chiedi(self, *a):
+            self.ricevuti.append(a[0])
+
+    def cervello(imp):
+        c = Cervello.__new__(Cervello)
+        c.log = lambda *a: None
+        c.imp = imp
+        c.voce, c.pilota = _Finto(), _Finto()
+        c.locale = False
+        c.contesto = lambda: ""
+        c._azione = c._testo = lambda *a: None
+        c.fini = []
+        c._fine = lambda r, e: c.fini.append((r, e))
+        c._scambi, c._nota_per_voce, c._risposta_voce = [], "", ""
+        c._azioni_pilota, c._richiesta_pilota, c._inizio_pilota = [], "", 0.0
+        c._affidato_nel_turno = False
+        c.su_stato_schermo = None
+        return c
+
+    c = cervello({"turbo": True, "pilota_attivo": True})
+    c.chiedi("apri il blocco note\n[nota di Ultron]")
+    time.sleep(0.05)
+    assert c.voce.ricevuti == [] and c.fini == [("Vado.", None)]
+    assert len(c.pilota.ricevuti) == 1 and "apri il blocco note" in c.pilota.ricevuti[0]
+    assert c._richiesta_pilota == "apri il blocco note" and "turbo" in c._nota_per_voce
+    c.chiedi("che tempo fa domani")
+    assert len(c.voce.ricevuti) == 1 and "turbo" in c.voce.ricevuti[0], "la voce sa cosa è andato al pilota"
+
+    for imp in ({"turbo": False, "pilota_attivo": True}, {"turbo": True, "pilota_attivo": False},
+                {"turbo": True, "pilota_attivo": True, "privata": True}):
+        c = cervello(imp)
+        c.chiedi("apri il blocco note")
+        assert len(c.voce.ricevuti) == 1 and c.pilota.ricevuti == [], imp
+    c = cervello({"turbo": True, "pilota_attivo": True})
+    c.chiedi("apri questa", b"jpeg", "ritaglio.jpg")
+    assert len(c.voce.ricevuti) == 1, "con un ritaglio della bacchetta decide la voce"
+
+
 if __name__ == "__main__":
     for nome, f in list(globals().items()):
         if nome.startswith("test_") and callable(f):

@@ -790,6 +790,7 @@
     c.appendChild(riga("Velocità del pilota", "razzo: zero attese extra", scelte("velocita_pilota", [["prudente", "Prudente"], ["normale", "Normale"], ["razzo", "Razzo"]])));
     c.appendChild(riga("Sovrimpressione", "cursore fantasma, didascalia e freno Esc ×2 esclusi dagli screenshot", interruttore("sovrimpressione")));
     c.appendChild(riga("Cedi al mouse", "se sposti il mouse Jarvis si ferma subito", interruttore("presa_controllo_mouse")));
+    c.appendChild(riga("Modalità turbo", "apri, clicca, scrivi… vanno dritti al pilota (più rapido, a volte sbaglia strada)", interruttore("turbo")));
     c.appendChild(riga("Voce di Gemini Live", "il pilota Live parla con la sua voce mentre lavora (più rapido, voce diversa)", interruttore("audio_live")));
     c.appendChild(riga("Salva screenshot nelle sessioni", "spento: pulisce le immagini dai file di Claude Code", interruttore("salva_schermo")));
     c.appendChild(riga("Interrompibile", "mentre parla ti ascolta: se gli parli sopra si ferma", interruttore("interrompibile")));

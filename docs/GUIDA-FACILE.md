@@ -104,6 +104,11 @@ ti chiede **conferma a voce**.
 - **"Con Gemini Live sento una voce diversa da quella di Jarvis"**
   È la voce di Gemini Live, che parla mentre lavora (risposte 2-4 secondi prima). Se preferisci sempre la voce di
   Jarvis: Impostazioni → **Voce di Gemini Live** → no.
+- **"Voglio che i comandi sullo schermo partano prima"**
+  Accendi la **Modalità turbo** (Impostazioni, oppure dì «Jarvis, modalità turbo»; per spegnerla «disattiva
+  turbo»). Le frasi che iniziano con apri, chiudi, clicca, premi, scrivi, scorri, vai su… vanno dritte al pilota
+  sullo schermo: circa 3 secondi in meno. Le domande, la musica, le luci e «cerca…» passano come sempre da Jarvis.
+  Se una richiesta finisce nel posto sbagliato, spegni il turbo.
 - **"Jarvis non mi sente"**
   Controlla nel Passo 3 / Impostazioni che sia selezionato il microfono giusto (`PC` o `Tablet`) e che Windows non abbia il microfono in muto.
 - **"Si muove troppo veloce / troppo lento"**
