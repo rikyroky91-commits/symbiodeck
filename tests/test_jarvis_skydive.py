@@ -118,6 +118,7 @@ def test_presa_mouse_senza_azioni_recenti_non_ferma():
         sm._controlla_presa_mouse()          # azione vecchia: nessuno stop
         sm._ultima_pos_jarvis.update(xy=(10, 10), ts=time.monotonic())
         sm._controlla_presa_mouse()          # i movimenti di prima dell'azzeramento non contano
+        time.sleep(0.05)     # Windows con Python < 3.13: time.monotonic avanza a scatti di ~15 ms
         for _ in range(5):
             sm._presa.movimento(20, 20)
         try:
