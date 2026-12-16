@@ -1952,7 +1952,21 @@ messaggio dice «domani alle…»): dipende dall'ora, non da queste modifiche.
   sullo schermo. Ora segue ogni stato di Jarvis (messaggio `presenza`): ascolto, penso, parlo, conferma, seguito, con
   il colore e l'animazione di ognuno; a riposo sparisce. Alone, STOP e ganci su mouse/tastiera restano solo mentre
   lavora. Provato il processo vero con tutti gli stati (resta vivo); test `test_sovrimpressione_presenza_...`.
-**Non ancora provato dal vivo**: un compito su app vere del PC con mouse vero e sovrimpressione accesa.
+- **Prove su app vere (2026-12-16 mattina, PC di casa, comandi scritti a Jarvis con `/jarvis/scrivi`)**:
+  | Compito | Prima | Dopo le correzioni |
+  |---|---|---|
+  | Indicare il pulsante Start (`annota`) | 7,6 s, 1 azione | — |
+  | Blocco note + scrivere una frase | 9,3 s «fatto» ma niente scritto (errore «percorso non trovato»); poi 57 s con una lettera persa | **11,9 s, 2 azioni, testo esatto** (riletto con UI Automation) |
+  | Impostazioni del Bluetooth | 35 s, 12 azioni (aperta anche Gestione attività) | 15 s, 2 azioni; poi corretto un'attesa inutile di 6 s |
+  Correzioni: `apri_app` (app dal nome o pagine `ms-settings:`, aspetta la finestra), digitazione a 12 ms per
+  carattere (a 4 ms il Blocco note di Windows 11 perdeva lettere), rilettura del testo scritto anche in `passi`,
+  registro di ogni azione nel log (`pilota azione: ...`), regola «mai fatto senza averlo visto», niente `win+r`
+  (chiede conferma: 46 s persi), sovrimpressione che si chiude con Jarvis (ne erano rimaste 4 aperte).
+  Suite completa: 60/60; test Skydive: 28/28.
+- **Microfoni**: Jarvis ascolta un microfono alla volta (impostazione «Microfono»: tablet o PC). Sul PC c'è quello
+  delle cuffie PlayStation Link: si apre e manda audio, ma il 2026-12-16 il livello era zero (cuffie spente?).
+  Non provato a voce.
+**Non ancora provato dal vivo**: comandi a voce (dal tablet e dal microfono del PC) con il widget sullo schermo.
 **Ancora da fare**: microfono diretto a Live (oggi la voce passa da STT → modello voce → `pilota`), hook di
 mouse/tastiera della sovrimpressione solo durante il lavoro, misure sui 5 compiti di prova.
 
