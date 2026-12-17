@@ -97,7 +97,7 @@ def formatta_metriche(motore: str, velocita: str, durata_s: float, turni: int, a
             f"presa_controllo={int(bool(presa_controllo))}")
 
 
-def _env_schermo(imp: dict, overlay_env: dict, inizio_compito="", porta="", chiave_interna="") -> dict:
+def _env_schermo(imp: dict, overlay_env: dict, inizio_compito="", porta="", chiave_interna="", freno="") -> dict:
     env = {
         "JARVIS_VELOCITA_PILOTA": str(imp.get("velocita_pilota") or "normale"),
         "JARVIS_PRESA_MOUSE": "1" if imp.get("presa_controllo_mouse", True) else "0",
@@ -108,6 +108,8 @@ def _env_schermo(imp: dict, overlay_env: dict, inizio_compito="", porta="", chia
     }
     if inizio_compito:
         env["JARVIS_INIZIO_COMPITO"] = str(inizio_compito)
+    if freno:
+        env["JARVIS_FRENO"] = str(freno)
     if porta and chiave_interna:   # server MCP a parte: i clic su Invia/Elimina chiedono conferma a Jarvis
         env["JARVIS_PORTA"] = str(porta)
         env["JARVIS_INTERNO"] = str(chiave_interna)
@@ -148,7 +150,7 @@ class PilotaClaude(Esecutore):
                     "command": python,
                     "args": [str(QUI / "schermo_mcp.py")],
                     "env": _env_schermo(self.imp, self._overlay_env, self.file_inizio_compito, self.porta,
-                                        self.chiave_interna),
+                                        self.chiave_interna, freno=self.file_freno),
                 }
             }
         }
@@ -194,12 +196,18 @@ def _decl_schermo():
 
     # L'API Gemini rifiuta un ARRAY senza "items" (e con lui tutta la richiesta): ogni lista ha il suo schema
     num, txt, intero, vero = {"type": "NUMBER"}, {"type": "STRING"}, {"type": "INTEGER"}, {"type": "BOOLEAN"}
+    tasto_seq = {"type": "OBJECT", "properties": {"tasti": txt, "durata_ms": intero, "pausa_ms": intero},
+                 "required": ["tasti"]}
     passo = {"type": "OBJECT", "properties": {
-        "azione": {"type": "STRING", "description": "clic, doppio_clic, trascina, scorri, scrivi, tasti, attendi, "
-                                                    "porta_davanti, apri_app o usa_controllo"},
+        "azione": {"type": "STRING", "description": "clic, doppio_clic, trascina, raffica_clic, trascina_percorso, "
+                                                    "scorri, scrivi, tasti, sequenza_tasti, attendi, porta_davanti, "
+                                                    "apri_app o usa_controllo"},
         "x": intero, "y": intero, "x0": intero, "y0": intero, "x1": intero, "y1": intero,
         "pulsante": txt, "doppio": vero, "scatti": intero, "testo": txt, "combinazione": txt, "ms": intero,
         "titolo": txt, "numero": intero, "tipo_azione": txt, "nome": txt,
+        "durata_ms": intero, "conteggio": intero, "intervallo_ms": intero,
+        "punti": {"type": "ARRAY", "items": {"type": "ARRAY", "items": num}},
+        "passi": {"type": "ARRAY", "items": tasto_seq},
     }, "required": ["azione"]}
     forma = {"type": "OBJECT", "properties": {
         "tipo": {"type": "STRING", "description": "cerchio, riquadro, freccia, evidenzia, testo, passo, tracciato, "
@@ -243,8 +251,7 @@ def _decl_schermo():
               {"combinazione": {"type": "STRING"}, "durata_ms": {"type": "INTEGER"},
                "guarda": {"type": "BOOLEAN"}}, ("combinazione",)),
             d("sequenza_tasti", "Esegue in ritmo una sequenza di tasti/combo (piano QWERTY, combo giochi, teleop).",
-              {"passi": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-                  "tasti": txt, "durata_ms": intero, "pausa_ms": intero}, "required": ["tasti"]}},
+              {"passi": {"type": "ARRAY", "items": tasto_seq},
                "guarda": {"type": "BOOLEAN"}}, ("passi",)),
             d("passi", "Esegue più azioni GUI in una sola chiamata.",
               {"azioni": {"type": "ARRAY", "items": passo}, "guarda": {"type": "BOOLEAN"}}, ("azioni",)),
@@ -355,12 +362,23 @@ class PilotaGemini:
         with self._blocco:
             self._coda.clear()
 
+    def _frena_schermo(self):
+        """Azioni lunghe già partite (raffiche, sequenze di tasti, percorsi): si fermano subito, non a fine azione."""
+        try:
+            fn = getattr(self._modulo_schermo(), "frena", None)
+            if fn is not None:
+                fn()
+        except Exception:
+            pass
+
     def interrompi(self):
         self._ferma_ev.set()
+        self._frena_schermo()
 
     def ferma(self):
         self._ferma_ev.set()
         self.occupato = False
+        self._frena_schermo()
 
     def accoda(self, testo: str):
         with self._blocco:

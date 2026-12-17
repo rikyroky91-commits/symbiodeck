@@ -2299,6 +2299,49 @@ Arrivate su `main` senza aggiornare questo file; riassunte qui dalla lettura del
 - *Test*: in CI mancava `mss`; sei test stavano dopo il blocco che li lancia e tre file non lanciavano niente, quindi
   risultavano OK senza girare.
 
+## Maverick v6: le 16 demo di Skydive, e la sua revisione (2026-12-17)
+Richiesta: «analizza questo video e fai in modo che maverick faccia le stesse cose» (video `vinrBhsbUaE`, *ChatGPT
+Skydive Is WILD – 16 New Examples*: Click Speed Test, disegno in Excalidraw, pianoforte QWERTY, rotte curve dell'ATC,
+2048 e platformer giocati da solo, traduzione dal vivo…). La v6 (`9782f58`) è arrivata su `main` senza questa sezione.
+- `raffica_clic`: fino a 200 clic sullo stesso punto, 15-500 ms l'uno dall'altro. Prima di partire c'è il controllo
+  dei pulsanti a rischio (Invia, Elimina, Paga…), poi ogni 5 clic quello del mouse preso dall'utente.
+- `trascina_percorso`: trascinamento lungo una polilinea di 2-120 punti (disegno a mano libera, rotte curve). Il
+  tasto del mouse si rilascia sempre, anche se il percorso si ferma a metà.
+- `tasti(..., durata_ms=)` tiene premuto fino a 3 s; `sequenza_tasti` suona fino a 80 tasti o combinazioni a ritmo
+  (`{tasti, durata_ms, pausa_ms}`), senza un giro di rete tra una nota e l'altra. Le combinazioni vietate
+  (`win+l`, `alt+f4`, `ctrl+alt+canc`…) sono bloccate anche dentro la sequenza, in `guardia.py` e in `schermo_mcp.py`.
+- `sottotitolo`: barra in basso al centro per traduzioni, commenti o quiz (fino a 240 caratteri, 1-30 s). Sotto la
+  pillola un piccolo badge mostra il tempo di risposta del pilota Live (es. «1.2 s»).
+- Modalità autonoma in `pilota_live.py`: se la richiesta è un gioco o un compito continuo («gioca tu», «gara
+  wikipedia», «traduci dal vivo»…) il limite sale a 500 azioni e `GuardiaPiano` a 12 ripetizioni. STOP, Esc ×2 e
+  il mouse preso fermano sempre.
+
+**Revisione della v6**, cosa è stato corretto:
+- *Freno sulle azioni lunghe*: STOP, doppio Esc e «fermati» fermavano il pilota solo all'azione successiva. Una
+  `sequenza_tasti` poteva durare quasi 7 minuti (80 × 3 s tenuti + 2 s di pausa), una raffica lenta 100 s, una
+  `attendi` dentro `passi` 5 s. Ora c'è un freno (`frena()` in `schermo_mcp.py`): i piloti nello stesso processo
+  lo tirano in `ferma()`/`interrompi()`. Per il server MCP di Claude Code, che gira in un altro processo,
+  l'esecutore tocca il file `freno-schermo` (variabile `JARVIS_FRENO`). Raffiche, sequenze, tasti tenuti, percorsi
+  e attese lo guardano ogni 50 ms al massimo. Quando scatta rilasciano tasti e mouse, poi rispondono come a una
+  presa di controllo (`PRESA_CONTROLLO_UTENTE`), così il modello non riprova.
+- *Pulsante sconosciuto*: in `clic`, `clic_qui`, `raffica_clic` e `trascina_percorso` un nome come «left» o
+  «Sinistro» diventava un clic sinistro senza il controllo dei pulsanti a rischio, che si fa solo per «sinistro».
+  Ora un nome sconosciuto dà errore. In `clic` e `clic_qui` il difetto c'era già prima della v6.
+- *`passi`*: le azioni in blocco non conoscevano `raffica_clic`, `trascina_percorso` e `sequenza_tasti`, e
+  ignoravano `durata_ms` di `tasti`. Ora le eseguono, e lo schema per Gemini le descrive.
+- *Tasti e mouse rilasciati sempre*: se qualcosa si rompe a metà, `_premi` rilascia i tasti già premuti e il vecchio
+  `trascina` rilascia il tasto sinistro.
+- *Raffica lenta*: dopo 12 s (200 clic a 500 ms) il controllo del mouse preso dall'utente smetteva di funzionare,
+  perché Jarvis risultava fermo. Ora la raffica tiene aggiornato il momento dell'ultima azione.
+- *Sovrimpressione*: un pacchetto firmato ma malformato (per esempio `secondi` non numerico in un sottotitolo)
+  faceva cadere il ciclo dell'HUD. Ora si scarta.
+
+**Provato** (Windows, venv): `tests/tutti.py` tutto verde, con 6 test nuovi in `test_jarvis_v6_skydive16.py`
+(11/11): freno a metà sequenza, freno via file su una raffica (stessi clic giù e su), tasto tenuto 3 s mollato in
+meno di 1 s, pulsante sconosciuto rifiutato senza nessun clic, azioni nuove dentro `passi` e attesa interrotta,
+freno tirato da esecutore, pilota Live e pilota Gemini. **Non provato dal vivo**: lo STOP vero su un Click Speed Test o
+un pianoforte nel browser, le 16 demo con Gemini Live.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

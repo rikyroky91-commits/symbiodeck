@@ -70,6 +70,53 @@ class PresaControlloUtente(RuntimeError):
     """L'utente ha spostato il mouse manualmente durante il controllo di Jarvis."""
 
 
+class FrenoUtente(PresaControlloUtente):
+    """Freno tirato (doppio Esc, STOP sulla pillola, «fermati») mentre un'azione lunga era a metà. È una presa di
+    controllo: chi chiama si ferma e non riprova, come quando l'utente muove il mouse."""
+
+
+# Freno delle azioni lunghe (2026-12-17): raffiche, sequenze di tasti, tasti tenuti, percorsi e attese potevano
+# durare minuti senza sentire lo stop, che fermava il pilota solo all'azione dopo. Il pilota nello stesso processo
+# chiama frena(); il server MCP di Claude Code legge la data del file JARVIS_FRENO, che Jarvis tocca quando ferma.
+_freno = {"ts": 0.0}
+
+
+def frena():
+    """Ferma le azioni lunghe in corso (il pilota nello stesso processo la chiama quando viene interrotto)."""
+    _freno["ts"] = time.time()
+
+
+def _freno_tirato(dal: float) -> bool:
+    """True se il freno è stato tirato da `dal` (time.time() dell'inizio dell'azione) in poi."""
+    if _freno["ts"] >= dal:
+        return True
+    percorso = os.environ.get("JARVIS_FRENO", "")
+    if not percorso:
+        return False
+    try:
+        return os.stat(percorso).st_mtime >= dal
+    except OSError:
+        return False
+
+
+def _controlla_freno(dal: float):
+    if _freno_tirato(dal):
+        raise FrenoUtente("PRESA_CONTROLLO_UTENTE: freno tirato (Esc o STOP), mi fermo subito e lascio il controllo.")
+
+
+def _attendi_con_freno(secondi: float, dal: float, controlla_presa: bool = False):
+    """time.sleep che si interrompe col freno (e, se chiesto, con la presa del mouse) ogni 50 ms al massimo."""
+    fine = time.monotonic() + max(0.0, secondi)
+    while True:
+        _controlla_freno(dal)
+        if controlla_presa:
+            _controlla_presa_mouse()
+        resta = fine - time.monotonic()
+        if resta <= 0:
+            return
+        time.sleep(min(0.05, resta))
+
+
 def _velocita():
     nome = os.environ.get("JARVIS_VELOCITA_PILOTA", "normale").strip().lower()
     return _VELOCITA.get(nome, _VELOCITA["normale"])
@@ -651,6 +698,7 @@ def _sposta(x, y, attesa=0.025):
 
 
 def _clic_interno(x: int, y: int, pulsante: str = "sinistro", doppio: bool = False) -> str:
+    pulsante = _pulsante_valido(pulsante)
     _controlla_presa_mouse()
     vel = _velocita()
     vx, vy = _vero(x, y)
@@ -663,7 +711,7 @@ def _clic_interno(x: int, y: int, pulsante: str = "sinistro", doppio: bool = Fal
         return sottofondo.clic(vx, vy, pulsante, doppio)
     if vel["anteprima"] > 0:
         time.sleep(vel["anteprima"])
-    giu, su = SU_GIU.get(pulsante, SU_GIU["sinistro"])
+    giu, su = SU_GIU[pulsante]
     vx, vy = _sposta(x, y, attesa=vel["pausa_clic"])
     for _ in range(2 if doppio else 1):
         user32.mouse_event(giu, 0, 0, 0, 0)
@@ -693,10 +741,12 @@ def _trascina_interno(x0: int, y0: int, x1: int, y1: int) -> str:
     _notifica_overlay({"tipo": "cursore", "x": vx0, "y": vy0, "pulsante": "sinistro", "doppio": False})
     _sposta(x0, y0, attesa=0.03)
     user32.mouse_event(0x0002, 0, 0, 0, 0)
-    passi_n = 10
-    for i in range(1, passi_n + 1):
-        _sposta(x0 + (x1 - x0) * i / passi_n, y0 + (y1 - y0) * i / passi_n, attesa=0.015)
-    user32.mouse_event(0x0004, 0, 0, 0, 0)
+    try:   # il tasto si rilascia sempre: un errore a metà lasciava il sinistro premuto
+        passi_n = 10
+        for i in range(1, passi_n + 1):
+            _sposta(x0 + (x1 - x0) * i / passi_n, y0 + (y1 - y0) * i / passi_n, attesa=0.015)
+    finally:
+        user32.mouse_event(0x0004, 0, 0, 0, 0)
     return "trascinato"
 
 
@@ -708,12 +758,23 @@ def trascina(x0: int, y0: int, x1: int, y1: int, guarda: bool = True):
     return _risposta_con_guarda(esito, guarda)
 
 
+def _pulsante_valido(pulsante: str) -> str:
+    """Nome del pulsante del mouse o ValueError: prima un nome sconosciuto («left», «destra») diventava un clic
+    sinistro senza il controllo dei pulsanti a rischio (che si fa solo per «sinistro»)."""
+    nome = str(pulsante or "sinistro").strip().lower()
+    if nome not in SU_GIU:
+        raise ValueError(f"pulsante sconosciuto: {pulsante!r} (usa sinistro, destro o centrale)")
+    return nome
+
+
 def _raffica_clic_interno(x: int, y: int, conteggio: int = 10, intervallo_ms: int = 30,
                           pulsante: str = "sinistro") -> str:
     """Esegue una raffica veloce di clic sul punto (x, y) (es. Click Speed Test o clic rapidi nei giochi)."""
+    pulsante = _pulsante_valido(pulsante)
     _controlla_presa_mouse()
     if _in_sottofondo():
         raise sottofondo.NonInSottofondo("raffica_clic richiede la guida attiva (input_pilota = guida)")
+    dal = time.time()
     n = max(1, min(int(conteggio), 200))
     pausa_s = max(15, min(int(intervallo_ms), 500)) / 1000.0
     vx, vy = _vero(x, y)
@@ -723,18 +784,23 @@ def _raffica_clic_interno(x: int, y: int, conteggio: int = 10, intervallo_ms: in
         controlla_clic_rischioso(prima[0], dialogo=prima[1], ricontrolla=(prima, lambda: impronta_punto(vx, vy)))
     _notifica_overlay({"tipo": "cursore", "x": vx, "y": vy, "pulsante": pulsante, "doppio": False})
     _sposta(x, y, attesa=0.02)
-    giu, su = SU_GIU.get(pulsante, SU_GIU["sinistro"])
+    giu, su = SU_GIU[pulsante]
     t0 = time.monotonic()
     eseguiti = 0
     for i in range(n):
+        _controlla_freno(dal)
         if i > 0 and i % 5 == 0:
             _controlla_presa_mouse()
+            # il cursore è ancora di Jarvis: senza, dopo 12 s (200 clic a 500 ms) la presa non si sentiva più
+            _ultima_pos_jarvis["ts"] = time.monotonic()
         user32.mouse_event(giu, 0, 0, 0, 0)
-        time.sleep(0.008)
-        user32.mouse_event(su, 0, 0, 0, 0)
+        try:
+            time.sleep(0.008)
+        finally:
+            user32.mouse_event(su, 0, 0, 0, 0)
         eseguiti += 1
         if i + 1 < n and pausa_s > 0.008:
-            time.sleep(pausa_s - 0.008)
+            _attendi_con_freno(pausa_s - 0.008, dal)
     dt = max(0.001, time.monotonic() - t0)
     return f"raffica di {eseguiti} clic in ({vx},{vy}) ({eseguiti / dt:.1f} clic/s)"
 
@@ -750,7 +816,9 @@ def raffica_clic(x: int, y: int, conteggio: int = 10, intervallo_ms: int = 30, p
 
 def _trascina_percorso_interno(punti: list, durata_ms: int = 350, pulsante: str = "sinistro") -> str:
     """Trascina fluidamente il mouse lungo una polilinea `[[x, y], ...]` (disegno a mano libera, rotte curve)."""
+    pulsante = _pulsante_valido(pulsante)
     _controlla_presa_mouse()
+    dal = time.time()
     if _in_sottofondo():
         raise sottofondo.NonInSottofondo("trascina_percorso richiede la guida attiva (input_pilota = guida)")
     if not isinstance(punti, list) or len(punti) < 2 or len(punti) > 120:
@@ -763,7 +831,7 @@ def _trascina_percorso_interno(punti: list, durata_ms: int = 350, pulsante: str 
     for x, y in coppie:
         solo_app.controlla_punto(*_vero(x, y))
     dur_s = max(50, min(int(durata_ms), 5000)) / 1000.0
-    giu, su = SU_GIU.get(pulsante, SU_GIU["sinistro"])
+    giu, su = SU_GIU[pulsante]
     vx0, vy0 = _vero(*coppie[0])
     _notifica_overlay({"tipo": "cursore", "x": vx0, "y": vy0, "pulsante": pulsante, "doppio": False})
     _sposta(coppie[0][0], coppie[0][1], attesa=0.025)
@@ -776,6 +844,7 @@ def _trascina_percorso_interno(punti: list, durata_ms: int = 350, pulsante: str 
             x0, y0 = coppie[i]
             x1, y1 = coppie[i + 1]
             for s in range(1, sub_per_seg + 1):
+                _controlla_freno(dal)
                 _controlla_presa_mouse()
                 t = s / sub_per_seg
                 _sposta(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, attesa=pausa)
@@ -836,6 +905,7 @@ def scorri_qui(scatti: int) -> str:
 
 def clic_qui(pulsante: str = "sinistro", doppio: bool = False) -> str:
     """Comandi istantanei: clic dove sta il puntatore, con lo stesso controllo dei pulsanti a rischio."""
+    pulsante = _pulsante_valido(pulsante)
     p = _PUNTO()
     user32.GetCursorPos(ctypes.byref(p))
     solo_app.controlla_punto(p.x, p.y)
@@ -843,7 +913,7 @@ def clic_qui(pulsante: str = "sinistro", doppio: bool = False) -> str:
         prima = impronta_punto(p.x, p.y)
         controlla_clic_rischioso(prima[0], dialogo=prima[1], ricontrolla=(prima, lambda: impronta_punto(p.x, p.y)))
     _notifica_overlay({"tipo": "cursore", "x": p.x, "y": p.y, "pulsante": pulsante, "doppio": doppio})
-    giu, su = SU_GIU.get(pulsante, SU_GIU["sinistro"])
+    giu, su = SU_GIU[pulsante]
     for _ in range(2 if doppio else 1):
         user32.mouse_event(giu, 0, 0, 0, 0)
         time.sleep(0.025)
@@ -1160,17 +1230,18 @@ ESTESI = {0x5B, 0x2D, 0x2E, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x2C
 
 
 def _premi(codici, durata_ms: int = 0):
-    for vk in codici:
-        _invia(vk, user32.MapVirtualKeyW(vk, 0), 0x0001 if vk in ESTESI else 0)
-        time.sleep(0.02)
-    try:
+    dal = time.time()
+    premuti = []
+    try:   # anche quelli già premuti si rilasciano se qualcosa va storto a metà
+        for vk in codici:
+            _invia(vk, user32.MapVirtualKeyW(vk, 0), 0x0001 if vk in ESTESI else 0)
+            premuti.append(vk)
+            time.sleep(0.02)
         if durata_ms > 0:
-            fine = time.monotonic() + max(20, min(int(durata_ms), 3000)) / 1000.0
-            while time.monotonic() < fine:
-                _controlla_presa_mouse()
-                time.sleep(min(0.05, max(0.005, fine - time.monotonic())))
+            # tenuto premuto: si molla subito col freno (Esc/STOP) o se l'utente muove il mouse
+            _attendi_con_freno(max(20, min(int(durata_ms), 3000)) / 1000.0, dal, controlla_presa=True)
     finally:
-        for vk in reversed(codici):
+        for vk in reversed(premuti):
             _invia(vk, user32.MapVirtualKeyW(vk, 0), (0x0001 if vk in ESTESI else 0) | 0x0002)
 
 
@@ -1221,10 +1292,12 @@ def _sequenza_tasti_interno(passi: list) -> str:
         if _normalizza_tasti_sicurezza(combo) in _TASTI_VIETATI:
             raise ValueError("combinazione di sistema bloccata per sicurezza")
         normalizzati.append((combo, max(0, min(dur, 3000)), max(0, min(pausa, 2000))))
+    dal = time.time()
     for i, (combo, dur, pausa) in enumerate(normalizzati):
+        _controlla_freno(dal)   # fino a 80 × (3 s + 2 s): senza, lo stop arrivava solo a sequenza finita
         _tasti_interno(combo, durata_ms=dur)
         if i + 1 < len(normalizzati) and pausa > 0:
-            time.sleep(pausa / 1000.0)
+            _attendi_con_freno(pausa / 1000.0, dal)
     return f"eseguita sequenza di {len(normalizzati)} tasti"
 
 
@@ -1246,6 +1319,7 @@ def _esegui_passi(azioni, esecutori, controlla_presa=None):
         raise ValueError(f"troppi passi ({len(azioni)}, massimo {MAX_PASSI})")
     totale = len(azioni)
     eseguiti = []
+    dal = time.time()
     for idx, passo in enumerate(azioni, 1):
         if not isinstance(passo, dict):
             return eseguiti, totale, f"passo {idx}/{totale}: formato non valido", False
@@ -1253,11 +1327,12 @@ def _esegui_passi(azioni, esecutori, controlla_presa=None):
         if tipo not in esecutori and tipo != "attendi":
             return eseguiti, totale, f"passo {idx}/{totale}: azione sconosciuta '{tipo}'", False
         try:
+            _controlla_freno(dal)
             if controlla_presa and tipo != "attendi":
                 controlla_presa()
             if tipo == "attendi":
                 ms = max(0, min(int(passo.get("ms", 300)), 5000))
-                time.sleep(ms / 1000.0)
+                _attendi_con_freno(ms / 1000.0, dal)
                 eseguiti.append(f"{idx}. attendi {ms}ms")
             else:
                 esito = esecutori[tipo](passo)
@@ -1278,7 +1353,10 @@ def passi(azioni: list, guarda: bool = True):
       - trascina: {azione: "trascina", x0, y0, x1, y1}
       - scorri: {azione: "scorri", x, y, scatti=-3}
       - scrivi: {azione: "scrivi", testo}
-      - tasti: {azione: "tasti", combinazione}
+      - tasti: {azione: "tasti", combinazione, durata_ms=0}   (durata_ms > 0 = tenuto premuto, max 3000)
+      - raffica_clic: {azione: "raffica_clic", x, y, conteggio=10, intervallo_ms=30, pulsante="sinistro"}
+      - trascina_percorso: {azione: "trascina_percorso", punti=[[x, y], ...], durata_ms=350}
+      - sequenza_tasti: {azione: "sequenza_tasti", passi=[{tasti, durata_ms, pausa_ms}, ...]}
       - attendi: {azione: "attendi", ms=300}
       - porta_davanti: {azione: "porta_davanti", titolo}
       - apri_app: {azione: "apri_app", nome}   (aspetta da solo che l'app sia davanti)
@@ -1293,7 +1371,13 @@ def passi(azioni: list, guarda: bool = True):
         "trascina": lambda p: _trascina_interno(int(p["x0"]), int(p["y0"]), int(p["x1"]), int(p["y1"])),
         "scorri": lambda p: _scorri_interno(int(p["x"]), int(p["y"]), int(p.get("scatti", -3))),
         "scrivi": lambda p: _scrivi_e_controlla(str(p.get("testo", ""))),
-        "tasti": lambda p: _tasti_interno(str(p.get("combinazione", ""))),
+        "tasti": lambda p: _tasti_interno(str(p.get("combinazione", "")), durata_ms=int(p.get("durata_ms", 0) or 0)),
+        "raffica_clic": lambda p: _raffica_clic_interno(int(p["x"]), int(p["y"]), int(p.get("conteggio", 10)),
+                                                        int(p.get("intervallo_ms", 30)),
+                                                        str(p.get("pulsante", "sinistro"))),
+        "trascina_percorso": lambda p: _trascina_percorso_interno(p.get("punti"), int(p.get("durata_ms", 350)),
+                                                                  str(p.get("pulsante", "sinistro"))),
+        "sequenza_tasti": lambda p: _sequenza_tasti_interno(p.get("passi")),
         "porta_davanti": lambda p: porta_davanti(str(p.get("titolo", ""))),
         "apri_app": lambda p: _apri_app_interno(str(p.get("nome", ""))),
         "usa_controllo": lambda p: _usa_controllo_interno(int(p["numero"]), str(p.get("tipo_azione", "clic")),

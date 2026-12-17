@@ -607,6 +607,12 @@ class PilotaLive:
 
     def ferma(self):
         self._ferma_ev.set()
+        try:   # azioni lunghe già partite (raffiche, sequenze di tasti, percorsi): si fermano subito
+            fn = getattr(self._modulo_schermo(), "frena", None)
+            if fn is not None:
+                fn()
+        except Exception:
+            pass
         self._ferma_flusso()
         self._chiudi_ws()
         self.occupato = False

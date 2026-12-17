@@ -252,6 +252,7 @@ class Esecutore:
             "JARVIS_PRESA_MOUSE": "1" if self.imp.get("presa_controllo_mouse", True) else "0",
             "JARVIS_TOLLERANZA_PUNTATORE": str(self.imp.get("tolleranza_puntatore") or "normale"),
             "JARVIS_INIZIO_COMPITO": str(self.file_inizio_compito),
+            "JARVIS_FRENO": str(self.file_freno),
             "JARVIS_CONFERME": str(self.imp.get("conferme") or "irreversibili"),
             # clic su Invia/Elimina/Paga: il server MCP chiede conferma a Jarvis
             "JARVIS_PORTA": str(self.porta), "JARVIS_INTERNO": self.chiave_interna,
@@ -464,6 +465,19 @@ class Esecutore:
         """Il server MCP "schermo" ne legge la data: i movimenti del mouse di prima del compito non lo fermano."""
         return self.dati / "inizio-compito"
 
+    @property
+    def file_freno(self):
+        """Il server MCP "schermo" ne legge la data: toccato quando il lavoro si ferma, interrompe le azioni lunghe
+        già partite (raffiche, sequenze di tasti, tasti tenuti, percorsi)."""
+        return self.dati / "freno-schermo"
+
+    def _tira_freno(self):
+        try:
+            self.file_freno.touch()
+            os.utime(self.file_freno, None)
+        except OSError:
+            pass
+
     def _segna_inizio_compito(self):
         try:
             self.file_inizio_compito.touch()
@@ -505,6 +519,7 @@ class Esecutore:
             return True
 
     def interrompi(self):
+        self._tira_freno()
         with self._blocco:
             if self._vivo() and self.occupato:
                 try:

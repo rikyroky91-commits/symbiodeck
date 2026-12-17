@@ -555,7 +555,10 @@ class StatoSovrimpressione:
         elif tipo == "sottotitolo":
             txt = str(msg.get("testo") or "").strip()[:240]
             if txt:
-                dur = max(1.0, min(float(msg.get("secondi", 6.0)), 30.0))
+                try:
+                    dur = max(1.0, min(float(msg.get("secondi", 6.0)), 30.0))
+                except (ValueError, TypeError):
+                    dur = 6.0
                 self.sottotitolo = {
                     "testo": txt,
                     "lingua": str(msg.get("lingua") or "").strip()[:32],
@@ -1732,7 +1735,10 @@ def _esegui_processo_windows():
                     break
                 pacchetto = verifica_pacchetto(raw, token_atteso)
                 if pacchetto:
-                    stato.applica(pacchetto)
+                    try:
+                        stato.applica(pacchetto)
+                    except (ValueError, TypeError, KeyError, AttributeError):
+                        pass   # pacchetto firmato ma malformato (es. "secondi": "tanti"): si scarta, l'HUD resta su
                     sporco = True
             _ganci(bool((stato.attivo or stato.sfera or stato.conferma) and not stato.nascosto_gioco))
             while clic_coda:
