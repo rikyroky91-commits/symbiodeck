@@ -73,7 +73,7 @@ _COMANDI = [(re.compile(p, re.I), d) for p, d in _COMANDI]
 _MCP_PERICOLOSI = re.compile(r"(send|post|publish|reply|delete|remove|trash|create_event|update_event|purchase|buy|pay|"
                              r"transfer|share|invite|archive|merge|push|upload)", re.I)
 _MCP_LETTURA_SCHERMO = {"schermi", "screenshot", "finestre", "controlli", "annota", "aggiorna_lista", "pulisci_annotazioni",
-                        "aggiorna_annotazione"}
+                        "aggiorna_annotazione", "sottotitolo"}
 _TASTI_PERICOLOSI = {"alt+f4", "shift+delete", "shift+canc", "ctrl+alt+del", "ctrl+alt+delete",
                       "win+r", "win+x", "win+l", "ctrl+alt+end", "ctrl+shift+esc"}
 _SOLO_LETTURA = {"Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite", "Task", "Agent", "ToolSearch",
@@ -134,6 +134,20 @@ def _valuta_schermo_azione(azione, i, livello):
         if _normalizza_tasti(combo) in {_normalizza_tasti(t) for t in _TASTI_PERICOLOSI}:
             return f"premere la combinazione {combo}"
         return "usare schermo: tasti" if livello == "sempre" else None
+    if azione == "sequenza_tasti":
+        passi = i.get("passi")
+        if not isinstance(passi, list) or not passi or len(passi) > 80:
+            return "eseguire una sequenza di tasti non valida o troppo lunga"
+        vietati = {_normalizza_tasti(t) for t in _TASTI_PERICOLOSI}
+        for p in passi:
+            combo = p if isinstance(p, str) else (
+                p[0] if isinstance(p, (list, tuple)) and p else (
+                    (p.get("tasti") or p.get("combinazione") or "") if isinstance(p, dict) else ""
+                )
+            )
+            if _normalizza_tasti(combo) in vietati:
+                return f"premere la combinazione {combo} nella sequenza di tasti"
+        return f"eseguire una sequenza di {len(passi)} tasti" if livello == "sempre" else None
     if azione == "scrivi":
         testo = str(i.get("testo", ""))
         for regola, descrizione in _COMANDI:

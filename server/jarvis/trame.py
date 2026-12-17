@@ -159,10 +159,18 @@ def descrivi_azione(nome, ingresso):
                 return "Pulisco le annotazioni"
             if azione == "clic":
                 return f"Clicco in ({i.get('x', '?')}, {i.get('y', '?')})"
+            if azione == "raffica_clic":
+                return f"Raffica di {i.get('conteggio', 10)} clic in ({i.get('x', '?')}, {i.get('y', '?')})"
+            if azione == "trascina_percorso":
+                return f"Traccio un percorso di {len(i.get('punti') or [])} punti"
             if azione == "scrivi":
                 return f"Scrivo sullo schermo: {_breve(i.get('testo', ''), 35)}"
             if azione == "tasti":
                 return f"Premo {i.get('combinazione', '')}"
+            if azione == "sequenza_tasti":
+                return f"Eseguo una sequenza di {len(i.get('passi') or [])} tasti"
+            if azione == "sottotitolo":
+                return f"Sottotitolo: {_breve(i.get('testo', ''), 35)}" if i.get("testo") else "Pulisco il sottotitolo"
             if azione == "usa_controllo":
                 return f"Uso il controllo #{i.get('numero', '?')}"
         if srv == "jarvis" and azione == "pilota":

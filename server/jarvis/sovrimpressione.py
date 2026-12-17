@@ -354,13 +354,15 @@ class StatoSovrimpressione:
         self.schermo = None          # (vx, vy, vw, vh) per tenere il menu dentro lo schermo virtuale
         self.campo = False           # il campo per scrivere è aperto (primo posto del menu)
         self.lenta = False           # True quando Gemini Live tarda > 3,5 s a rispondere («Connessione lenta»)
+        self.latenza_s = None        # ultimo tempo di risposta del pilota (es. 1.2 s)
         self.conferma = None         # {"id", "descrizione", "alto", "scadenza", "totale"} della scheda locale
+        self.sottotitolo = None      # {"testo", "lingua", "scadenza"} per traduzione/commento live in basso
 
     @property
     def solo_riposo(self) -> bool:
         """True se c'è da mostrare solo la sfera piccola di riposo (niente pillola, niente animazione)."""
         return bool(self.sempre and not (self.attivo or self.presenza or self.avviso or self.menu
-                                         or self.annotazioni or self.cursore or self.conferma))
+                                         or self.annotazioni or self.cursore or self.conferma or self.sottotitolo))
 
     def apri_menu(self, ora: float = None, completo: bool = False):
         t = time.monotonic() if ora is None else float(ora)
@@ -372,7 +374,7 @@ class StatoSovrimpressione:
         if self.nascosto_gioco:
             return False
         return bool(self.attivo or self.presenza or self.annotazioni or self.cursore or self.avviso or self.menu
-                    or self.conferma or self.sempre)
+                    or self.conferma or self.sottotitolo or self.sempre)
 
     @property
     def sfera(self) -> bool:
@@ -407,6 +409,8 @@ class StatoSovrimpressione:
             self.menu = None
         if self.conferma and t >= self.conferma.get("scadenza", 0.0):
             self.conferma = None
+        if self.sottotitolo and t >= self.sottotitolo.get("scadenza", 0.0):
+            self.sottotitolo = None
         self.annotazioni = [a for a in self.annotazioni if t < a.get("scadenza", 0.0)]
 
     def applica(self, msg: dict, ora: float = None):
@@ -434,12 +438,19 @@ class StatoSovrimpressione:
                     pass
             if "testo" in msg:
                 self.didascalia = str(msg["testo"])[:120]
+            if "latenza_s" in msg:
+                try:
+                    val = float(msg["latenza_s"])
+                    self.latenza_s = val if val > 0 else None
+                except (ValueError, TypeError):
+                    self.latenza_s = None
             if not self.attivo:
                 self.cursore = None
                 self.cursore_prec = None
                 self.stato_jarvis = "riposo"
                 self.attivita = "riposo"
                 self.lenta = False
+                self.latenza_s = None
         elif tipo == "lenta":
             self.lenta = bool(msg.get("attivo", False))
         elif tipo == "livello":
@@ -541,6 +552,17 @@ class StatoSovrimpressione:
                 self.menu = None
             else:
                 self.conferma = None
+        elif tipo == "sottotitolo":
+            txt = str(msg.get("testo") or "").strip()[:240]
+            if txt:
+                dur = max(1.0, min(float(msg.get("secondi", 6.0)), 30.0))
+                self.sottotitolo = {
+                    "testo": txt,
+                    "lingua": str(msg.get("lingua") or "").strip()[:32],
+                    "scadenza": t + dur,
+                }
+            else:
+                self.sottotitolo = None
         elif tipo == "chiudi":
             self.chiudi_richiesto = True
         self.pota(t)
@@ -552,7 +574,8 @@ HUD_LARGHEZZA, HUD_ALTEZZA = 460, 130   # sfera (centro a y=38) + pillola (y 74-
 def modalita_compatta(stato) -> bool:
     """True se basta il riquadro della sfera: niente alone del lavoro, cursore o annotazioni sul resto dello schermo
     (anche quando non c'è niente da mostrare: si svuota solo il riquadro)."""
-    return not (stato.attivo or stato.annotazioni or stato.cursore or stato.menu or getattr(stato, "conferma", None))
+    return not (stato.attivo or stato.annotazioni or stato.cursore or stato.menu
+                or getattr(stato, "conferma", None) or getattr(stato, "sottotitolo", None))
 
 
 def _colore_argb(hex_colore: str, alpha: int = 255) -> int:
@@ -1427,6 +1450,25 @@ def _esegui_processo_windows():
                     _pillola(px + (pw - 180) / 2, py + ph + 8, 180.0, 26.0, 0xEB261C0E, 0xCCFFB341)
                     _testo("Connessione lenta", px + (pw - 180) / 2 + 8, py + ph + 8, 164.0, 26.0,
                            0xFFFFB341, font_small, fmt_centro)
+                elif stato.latenza_s is not None and not stato.conferma and not stato.menu:
+                    badge_txt = f"{stato.latenza_s:.1f} s"
+                    bw_lat = 78.0
+                    _pillola(px + (pw - bw_lat) / 2, py + ph + 6, bw_lat, 22.0, 0xD8111318, 0x5539D5FF)
+                    _testo(badge_txt, px + (pw - bw_lat) / 2 + 4, py + ph + 6, bw_lat - 8, 22.0,
+                           0xFF8FF0FF, font_small, fmt_centro)
+
+        # 2a-bis. Barra sottotitoli live in basso al centro (traduzione simultanea / commenti / quiz)
+        if stato.sottotitolo:
+            st_txt = stato.sottotitolo.get("testo", "")
+            st_lang = stato.sottotitolo.get("lingua", "")
+            etichetta_sub = f"[{st_lang}]  {st_txt}" if st_lang else st_txt
+            sw_sub = float(max(260, min(780, len(etichetta_sub) * 10 + 48)))
+            sh_sub = 46.0 if len(etichetta_sub) <= 72 else 68.0
+            sx_sub = prim_ox + (pw_prim - sw_sub) / 2.0
+            sy_sub = prim_oy + ph_prim - sh_sub - 64.0
+            if _pillola(sx_sub, sy_sub, sw_sub, sh_sub, 0xEE0D0F14, 0x8839D5FF):
+                _testo(etichetta_sub, sx_sub + 18, sy_sub + 4, sw_sub - 36, sh_sub - 8,
+                       0xFFF8FAFC, font_big if sh_sub < 50 else font, fmt_centro)
 
         # 2b. Scheda locale Conferma / Annulla (prioritaria sul menu)
         if stato.conferma:

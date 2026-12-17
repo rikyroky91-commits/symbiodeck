@@ -54,14 +54,28 @@ ATTESA_DOPO_AZIONE = 8.0
 ATTESA_DOPO_AZIONE_MIN = 2.5
 SILENZIO_MAX = 60.0       # nessun messaggio dal server per così tanto mentre lavora = bloccato
 MAX_AZIONI = 120
+MAX_AZIONI_AUTONOMO = 500
 MAX_RIPETIZIONI = 4       # stessa azione con gli stessi valori di fila = lo schermo non risponde: ci si ferma
-_RIPETIBILI = {"scorri", "tasti", "attendi"}
+MAX_RIPETIZIONI_AUTONOMO = 12
+_RIPETIBILI = {"scorri", "tasti", "attendi", "raffica_clic", "sequenza_tasti"}
 
 # Strumenti che non toccano lo schermo: niente fotogramma nuovo dopo
 _SOLO_LETTURA = {"schermi", "finestre", "controlli", "annota", "aggiorna_lista", "pulisci_annotazioni",
-                 "aggiorna_annotazione"}
+                 "aggiorna_annotazione", "sottotitolo"}
 # Strumenti che accettano guarda=: in Live l'immagine di ritorno non arriva al modello (vede il flusso)
-_CON_GUARDA = {"clic", "trascina", "scorri", "scrivi", "tasti", "passi", "usa_controllo", "apri_app"}
+_CON_GUARDA = {"clic", "trascina", "raffica_clic", "trascina_percorso", "scorri", "scrivi", "tasti",
+               "sequenza_tasti", "passi", "usa_controllo", "apri_app"}
+
+
+def _e_compito_autonomo(testo: str) -> bool:
+    """True se l'utente chiede un gioco/gara/traduzione continua a lungo orizzonte."""
+    t = " ".join(str(testo or "").lower().split())
+    parole = (
+        "gioca tu", "gioca per me", "play it for me", "continua finch", "autonomamente",
+        "senza fermarti", "gara wikipedia", "wikipedia race", "click speed", "raffica",
+        "traduci dal vivo", "traduzione live", "sottotitoli live", "suona il piano",
+    )
+    return any(p in t for p in parole)
 
 IN_ATTESA = object()   # ricevi_json: nessun messaggio entro il timeout, la connessione è ancora valida
 
@@ -953,8 +967,15 @@ class PilotaLive:
         """Primo segno di vita del modello dopo la risposta di uno strumento: ne misura il tempo di reazione."""
         self._notifica_lenta(False)
         if self._risposta_ts:
-            self._reazione_max = max(self._reazione_max, ora - self._risposta_ts)
+            dt = ora - self._risposta_ts
+            self._reazione_max = max(self._reazione_max, dt)
             self._risposta_ts = 0.0
+            try:
+                fn = getattr(self._modulo_schermo(), "_notifica_overlay", None)
+                if fn is not None and dt > 0:
+                    fn({"tipo": "stato", "latenza_s": round(dt, 1)})
+            except Exception:
+                pass
 
     def _azzera_presa(self):
         """Inizio e fine compito: dimentica posizioni e movimenti del mouse del compito prima."""
@@ -1015,14 +1036,16 @@ class PilotaLive:
             self._stream.avvia()
             self._ws.invia_json({"clientContent": {"turns": [{"role": "user", "parts": parti}], "turnComplete": True}})
             self._inviato_al_modello = time.monotonic()
-            self._ciclo()
+            self._ciclo(autonomo=_e_compito_autonomo(testo_iniziale))
         except Exception as e:
             if not self._ferma_ev.is_set() and self.occupato:
                 self._chiudi_con_esito("", f"PilotaLive: {e}")
 
-    def _ciclo(self):
+    def _ciclo(self, autonomo: bool = False):
         ultimo_msg = time.monotonic()
-        guardia_piano = GuardiaPiano(max_ripetizioni=MAX_RIPETIZIONI, ripetibili=_RIPETIBILI)
+        max_azioni = MAX_AZIONI_AUTONOMO if autonomo else MAX_AZIONI
+        max_rip = MAX_RIPETIZIONI_AUTONOMO if autonomo else MAX_RIPETIZIONI
+        guardia_piano = GuardiaPiano(max_ripetizioni=max_rip, ripetibili=_RIPETIBILI)
         dopo_azione = False      # risposta di uno strumento mandata, il modello non ha ancora detto niente dopo
         turno_chiuso_ts = 0.0    # turnComplete arrivato mentre dopo_azione: si aspetta la continuazione
         while not self._ferma_ev.is_set() and self.occupato:
@@ -1059,8 +1082,8 @@ class PilotaLive:
                     nome = fc.get("name", "")
                     args = fc.get("args") or {}
                     self._azioni += 1
-                    if self._azioni > MAX_AZIONI:
-                        self._chiudi_con_esito(f"[PASSA_ESECUTORE] Il pilota Live ha superato {MAX_AZIONI} azioni.",
+                    if self._azioni > max_azioni:
+                        self._chiudi_con_esito(f"[PASSA_ESECUTORE] Il pilota Live ha superato {max_azioni} azioni.",
                                                None, escalation=True)
                         return
                     desc = descrivi_azione(f"mcp__schermo__{nome}", args)

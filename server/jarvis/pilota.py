@@ -226,13 +226,26 @@ def _decl_schermo():
             d("trascina", "Trascina da (x0,y0) a (x1,y1).",
               {"x0": {"type": "INTEGER"}, "y0": {"type": "INTEGER"}, "x1": {"type": "INTEGER"},
                "y1": {"type": "INTEGER"}, "guarda": {"type": "BOOLEAN"}}, ("x0", "y0", "x1", "y1")),
+            d("raffica_clic", "Esegue una raffica veloce di `conteggio` clic (1-200) sullo stesso punto (x,y).",
+              {"x": {"type": "INTEGER"}, "y": {"type": "INTEGER"}, "conteggio": {"type": "INTEGER"},
+               "intervallo_ms": {"type": "INTEGER"}, "pulsante": {"type": "STRING"},
+               "guarda": {"type": "BOOLEAN"}}, ("x", "y")),
+            d("trascina_percorso", "Trascina il mouse lungo una curva/polilinea di punti [[x,y], ...] (disegno a mano libera, rotte curve).",
+              {"punti": {"type": "ARRAY", "items": {"type": "ARRAY", "items": num}},
+               "durata_ms": {"type": "INTEGER"}, "pulsante": {"type": "STRING"},
+               "guarda": {"type": "BOOLEAN"}}, ("punti",)),
             d("scorri", "Rotellina del mouse sopra (x,y).",
               {"x": {"type": "INTEGER"}, "y": {"type": "INTEGER"}, "scatti": {"type": "INTEGER"},
                "guarda": {"type": "BOOLEAN"}}, ("x", "y")),
             d("scrivi", "Scrive testo nella finestra attiva.",
               {"testo": {"type": "STRING"}, "guarda": {"type": "BOOLEAN"}}, ("testo",)),
-            d("tasti", "Preme una combinazione di tasti (es. ctrl+s, enter).",
-              {"combinazione": {"type": "STRING"}, "guarda": {"type": "BOOLEAN"}}, ("combinazione",)),
+            d("tasti", "Preme una combinazione di tasti (es. ctrl+s, enter, d). Con durata_ms > 0 tiene premuto.",
+              {"combinazione": {"type": "STRING"}, "durata_ms": {"type": "INTEGER"},
+               "guarda": {"type": "BOOLEAN"}}, ("combinazione",)),
+            d("sequenza_tasti", "Esegue in ritmo una sequenza di tasti/combo (piano QWERTY, combo giochi, teleop).",
+              {"passi": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+                  "tasti": txt, "durata_ms": intero, "pausa_ms": intero}, "required": ["tasti"]}},
+               "guarda": {"type": "BOOLEAN"}}, ("passi",)),
             d("passi", "Esegue più azioni GUI in una sola chiamata.",
               {"azioni": {"type": "ARRAY", "items": passo}, "guarda": {"type": "BOOLEAN"}}, ("azioni",)),
             d("apri_app", "Apre un'app dal nome come nel menu Start (es. «Blocco note») o una pagina delle "
@@ -246,9 +259,12 @@ def _decl_schermo():
             d("usa_controllo", "Agisce su un controllo numerato dall'ultimo `controlli`.",
               {"numero": {"type": "INTEGER"}, "azione": {"type": "STRING"}, "testo": {"type": "STRING"},
                "guarda": {"type": "BOOLEAN"}}, ("numero",)),
-            d("annota", "Disegna forme temporanee in sovrimpressione senza cliccare.",
+            d("annota", "Disegna forme temporanee in sovrimpressione senza cliccare (monitor=2 per secondo schermo).",
               {"forme": {"type": "ARRAY", "items": forma}, "secondi": {"type": "NUMBER"},
-               "pulisci": {"type": "BOOLEAN"}}, ("forme",)),
+               "pulisci": {"type": "BOOLEAN"}, "monitor": {"type": "INTEGER"}}, ("forme",)),
+            d("sottotitolo", "Mostra una barra sottotitoli live in basso al centro sullo schermo (traduzione, commenti).",
+              {"testo": {"type": "STRING"}, "lingua": {"type": "STRING"},
+               "secondi": {"type": "NUMBER"}}, ("testo",)),
             d("aggiorna_lista", "Spunta o deseleziona una voce (indice 0-based) di una checklist `lista`.",
               {"titolo": {"type": "STRING"}, "indice": {"type": "INTEGER"}, "fatto": {"type": "BOOLEAN"}}, ("indice",)),
             d("aggiorna_annotazione", "Cambia testo, colori, sottotitolo o posizione di una forma di `annota` con quell'`id`, "
@@ -263,7 +279,7 @@ def _decl_schermo():
 
 STRUMENTI_PILOTA_GEMINI = _decl_schermo()
 _SOLO_LETTURA_GEMINI = {"schermi", "screenshot", "finestre", "controlli", "annota", "aggiorna_lista",
-                        "aggiorna_annotazione", "pulisci_annotazioni"}
+                        "aggiorna_annotazione", "pulisci_annotazioni", "sottotitolo"}
 
 
 class GuardiaFlusso:

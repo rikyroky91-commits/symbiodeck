@@ -708,6 +708,90 @@ def trascina(x0: int, y0: int, x1: int, y1: int, guarda: bool = True):
     return _risposta_con_guarda(esito, guarda)
 
 
+def _raffica_clic_interno(x: int, y: int, conteggio: int = 10, intervallo_ms: int = 30,
+                          pulsante: str = "sinistro") -> str:
+    """Esegue una raffica veloce di clic sul punto (x, y) (es. Click Speed Test o clic rapidi nei giochi)."""
+    _controlla_presa_mouse()
+    if _in_sottofondo():
+        raise sottofondo.NonInSottofondo("raffica_clic richiede la guida attiva (input_pilota = guida)")
+    n = max(1, min(int(conteggio), 200))
+    pausa_s = max(15, min(int(intervallo_ms), 500)) / 1000.0
+    vx, vy = _vero(x, y)
+    solo_app.controlla_punto(vx, vy)
+    if pulsante == "sinistro":
+        prima = impronta_punto(vx, vy)
+        controlla_clic_rischioso(prima[0], dialogo=prima[1], ricontrolla=(prima, lambda: impronta_punto(vx, vy)))
+    _notifica_overlay({"tipo": "cursore", "x": vx, "y": vy, "pulsante": pulsante, "doppio": False})
+    _sposta(x, y, attesa=0.02)
+    giu, su = SU_GIU.get(pulsante, SU_GIU["sinistro"])
+    t0 = time.monotonic()
+    eseguiti = 0
+    for i in range(n):
+        if i > 0 and i % 5 == 0:
+            _controlla_presa_mouse()
+        user32.mouse_event(giu, 0, 0, 0, 0)
+        time.sleep(0.008)
+        user32.mouse_event(su, 0, 0, 0, 0)
+        eseguiti += 1
+        if i + 1 < n and pausa_s > 0.008:
+            time.sleep(pausa_s - 0.008)
+    dt = max(0.001, time.monotonic() - t0)
+    return f"raffica di {eseguiti} clic in ({vx},{vy}) ({eseguiti / dt:.1f} clic/s)"
+
+
+@server.tool()
+def raffica_clic(x: int, y: int, conteggio: int = 10, intervallo_ms: int = 30, pulsante: str = "sinistro",
+                 guarda: bool = True):
+    """Esegue una raffica rapida di `conteggio` clic (1-200) sullo stesso punto (x, y) ogni `intervallo_ms` ms."""
+    _notifica_overlay({"tipo": "stato", "testo": f"Raffica {conteggio} clic ({x},{y})", "attivita": "clicca"})
+    esito = _raffica_clic_interno(x, y, conteggio=conteggio, intervallo_ms=intervallo_ms, pulsante=pulsante)
+    return _risposta_con_guarda(esito, guarda)
+
+
+def _trascina_percorso_interno(punti: list, durata_ms: int = 350, pulsante: str = "sinistro") -> str:
+    """Trascina fluidamente il mouse lungo una polilinea `[[x, y], ...]` (disegno a mano libera, rotte curve)."""
+    _controlla_presa_mouse()
+    if _in_sottofondo():
+        raise sottofondo.NonInSottofondo("trascina_percorso richiede la guida attiva (input_pilota = guida)")
+    if not isinstance(punti, list) or len(punti) < 2 or len(punti) > 120:
+        raise ValueError("punti deve essere una lista tra 2 e 120 coppie [x, y]")
+    coppie = []
+    for p in punti:
+        if not isinstance(p, (list, tuple)) or len(p) < 2:
+            raise ValueError("ogni punto del percorso deve essere [x, y]")
+        coppie.append((float(p[0]), float(p[1])))
+    for x, y in coppie:
+        solo_app.controlla_punto(*_vero(x, y))
+    dur_s = max(50, min(int(durata_ms), 5000)) / 1000.0
+    giu, su = SU_GIU.get(pulsante, SU_GIU["sinistro"])
+    vx0, vy0 = _vero(*coppie[0])
+    _notifica_overlay({"tipo": "cursore", "x": vx0, "y": vy0, "pulsante": pulsante, "doppio": False})
+    _sposta(coppie[0][0], coppie[0][1], attesa=0.025)
+    user32.mouse_event(giu, 0, 0, 0, 0)
+    try:
+        sub_per_seg = max(1, min(6, 48 // max(1, len(coppie) - 1)))
+        tot_passi = (len(coppie) - 1) * sub_per_seg
+        pausa = dur_s / max(1, tot_passi)
+        for i in range(len(coppie) - 1):
+            x0, y0 = coppie[i]
+            x1, y1 = coppie[i + 1]
+            for s in range(1, sub_per_seg + 1):
+                _controlla_presa_mouse()
+                t = s / sub_per_seg
+                _sposta(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, attesa=pausa)
+    finally:
+        user32.mouse_event(su, 0, 0, 0, 0)
+    return f"tracciato percorso di {len(coppie)} punti"
+
+
+@server.tool()
+def trascina_percorso(punti: list, durata_ms: int = 350, pulsante: str = "sinistro", guarda: bool = True):
+    """Trascina il mouse lungo una lista di punti [[x,y], ...] (per disegnare in Excalidraw/Paint o tracciare rotte)."""
+    _notifica_overlay({"tipo": "stato", "testo": f"Traccio percorso ({len(punti or [])} punti)", "attivita": "clicca"})
+    esito = _trascina_percorso_interno(punti, durata_ms=durata_ms, pulsante=pulsante)
+    return _risposta_con_guarda(esito, guarda)
+
+
 def _scorri_interno(x: int, y: int, scatti: int = -3) -> str:
     _controlla_presa_mouse()
     solo_app.controlla_punto(*_vero(x, y))
@@ -1075,15 +1159,22 @@ VK.update({c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"})
 ESTESI = {0x5B, 0x2D, 0x2E, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x2C}
 
 
-def _premi(codici):
+def _premi(codici, durata_ms: int = 0):
     for vk in codici:
         _invia(vk, user32.MapVirtualKeyW(vk, 0), 0x0001 if vk in ESTESI else 0)
         time.sleep(0.02)
-    for vk in reversed(codici):
-        _invia(vk, user32.MapVirtualKeyW(vk, 0), (0x0001 if vk in ESTESI else 0) | 0x0002)
+    try:
+        if durata_ms > 0:
+            fine = time.monotonic() + max(20, min(int(durata_ms), 3000)) / 1000.0
+            while time.monotonic() < fine:
+                _controlla_presa_mouse()
+                time.sleep(min(0.05, max(0.005, fine - time.monotonic())))
+    finally:
+        for vk in reversed(codici):
+            _invia(vk, user32.MapVirtualKeyW(vk, 0), (0x0001 if vk in ESTESI else 0) | 0x0002)
 
 
-def _tasti_interno(combinazione: str) -> str:
+def _tasti_interno(combinazione: str, durata_ms: int = 0) -> str:
     if _normalizza_tasti_sicurezza(combinazione) in _TASTI_VIETATI:
         raise ValueError("combinazione di sistema bloccata per sicurezza")
     _controlla_presa_mouse()
@@ -1095,15 +1186,53 @@ def _tasti_interno(combinazione: str) -> str:
         if p not in VK:
             raise ValueError(f"tasto sconosciuto: {p}")
         codici.append(VK[p])
-    _premi(codici)
-    return f"premuto {combinazione}"
+    _premi(codici, durata_ms=durata_ms)
+    return f"premuto {combinazione}" + (f" ({int(durata_ms)} ms)" if durata_ms > 0 else "")
 
 
 @server.tool()
-def tasti(combinazione: str, guarda: bool = True):
-    """Preme una combinazione, es. "ctrl+s", "alt+f4", "win+d", "enter", "ctrl+shift+esc"."""
+def tasti(combinazione: str, durata_ms: int = 0, guarda: bool = True):
+    """Preme una combinazione (es. "ctrl+s", "enter", "d"). Con `durata_ms > 0` tiene premuto fino a 3000 ms."""
     _notifica_overlay({"tipo": "stato", "testo": f"Tasti: {combinazione}", "attivita": "scrive"})
-    esito = _tasti_interno(combinazione)
+    esito = _tasti_interno(combinazione, durata_ms=durata_ms)
+    return _risposta_con_guarda(esito, guarda)
+
+
+def _sequenza_tasti_interno(passi: list) -> str:
+    """Esegue una sequenza ritmata di tasti/combo (pianoforte QWERTY, combo RTS, teleoperazione)."""
+    if not isinstance(passi, list) or not passi or len(passi) > 80:
+        raise ValueError("passi deve essere una lista tra 1 e 80 tasti")
+    normalizzati = []
+    for idx, p in enumerate(passi, 1):
+        if isinstance(p, str):
+            combo, dur, pausa = p, 0, 60
+        elif isinstance(p, (list, tuple)) and len(p) >= 1:
+            combo = str(p[0])
+            pausa = int(p[1]) if len(p) >= 2 else 60
+            dur = int(p[2]) if len(p) >= 3 else 0
+        elif isinstance(p, dict):
+            combo = str(p.get("tasti") or p.get("combinazione") or "")
+            dur = int(p.get("durata_ms", 0) or 0)
+            pausa = int(p.get("pausa_ms", 60) or 0)
+        else:
+            raise ValueError(f"passo {idx} non valido")
+        if not combo.strip():
+            raise ValueError(f"passo {idx} senza tasti")
+        if _normalizza_tasti_sicurezza(combo) in _TASTI_VIETATI:
+            raise ValueError("combinazione di sistema bloccata per sicurezza")
+        normalizzati.append((combo, max(0, min(dur, 3000)), max(0, min(pausa, 2000))))
+    for i, (combo, dur, pausa) in enumerate(normalizzati):
+        _tasti_interno(combo, durata_ms=dur)
+        if i + 1 < len(normalizzati) and pausa > 0:
+            time.sleep(pausa / 1000.0)
+    return f"eseguita sequenza di {len(normalizzati)} tasti"
+
+
+@server.tool()
+def sequenza_tasti(passi: list, guarda: bool = True):
+    """Esegue in ritmo una sequenza di tasti/combo: lista di stringhe o {tasti, durata_ms, pausa_ms} (max 80)."""
+    _notifica_overlay({"tipo": "stato", "testo": f"Sequenza {len(passi or [])} tasti", "attivita": "scrive"})
+    esito = _sequenza_tasti_interno(passi)
     return _risposta_con_guarda(esito, guarda)
 
 
@@ -1376,6 +1505,16 @@ def pulisci_annotazioni() -> str:
     """Cancella subito tutte le annotazioni visive dalla sovrimpressione."""
     _notifica_overlay({"tipo": "pulisci"})
     return "Annotazioni rimosse."
+
+
+@server.tool()
+def sottotitolo(testo: str, lingua: str = "", secondi: float = 6.0) -> str:
+    """Mostra una barra sottotitoli in basso al centro sullo schermo (traduzione live, commenti, quiz). Vuoto = pulisce."""
+    pulito = str(testo or "").strip()[:240]
+    durata = max(1.0, min(float(secondi), 30.0))
+    _notifica_overlay({"tipo": "sottotitolo", "testo": pulito, "lingua": str(lingua or "").strip()[:32],
+                       "secondi": durata})
+    return "Sottotitolo rimosso." if not pulito else f"Sottotitolo mostrato per {durata:.0f} s."
 
 
 # ---------------------------------------------------------------- finestre
