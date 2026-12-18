@@ -2459,6 +2459,35 @@ piano). **Non provato**: Jarvis vero rilanciato con la correzione (il rilancio s
 richiesto» senza dump e senza attesa. Se torna un dump in arrow.dll vuol dire che pyarrow è entrato prima del
 pacchetto `jarvis`, cioè da un processo avviato in un altro modo. Si vede da `sys.modules["pyarrow"]` che non è `None`.
 
+## Barra di scrittura di Jarvis & Maverick rifatta (2026-12-18)
+Richiesta: «sistema la grafica di maverick perché è orrenda e la barra di scrittura è fatta male oltre il widget e
+non c'è nessun feedback visivo al passaggio del mouse».
+
+Causa: la barra (`server/jarvis/campo_scrivi.py`, Ctrl+Shift+J o «Scrivi» dal menu della sfera) riceve dalla sfera
+un riquadro di 560 × 108 pixel veri, ma i font erano in punti: con lo schermo a 200% un 11 pt diventa 40 px per riga
+e il contenuto chiedeva ~180 px. Visto dal vivo: campo tagliato a metà, suggerimento che usciva a destra, pillole
+Esecutore/Maverick/Auto e «Invia» proprio invisibili. In più bordo bianco di 1 px, blu e bianchi fuori dallo stile.
+- Tutto in pixel veri (come la sfera e il suo menu, font 15 px e 12 px) e misure da `disposizione()`, funzione pura:
+  margini uguali di 10 px, campo sopra e piede sotto (pillole a sinistra, «Tab cambia», × e Invia a destra). Se la
+  sfera desse un riquadro più grande, `scala()` ingrandisce tutto (fino a 2,5×).
+- Il testo lungo va a capo dentro il campo e la finestra si allunga riga per riga fino a 4 righe (conta anche gli a
+  capo automatici, non solo gli Invio); oltre scorre dentro il campo.
+- Disegno su Canvas con angoli arrotondati; finestra con angoli Windows 11 e bordo grigio sottile via DWM.
+- Feedback: ogni pulsante ha normale / mouse sopra / premuto (e la manina). Pillola Maverick anticipa l'ambra al
+  passaggio, scelta = ambra piena; Esecutore e Auto scelti = bianco. Invia è spento finché il campo è vuoto, al
+  passaggio diventa bianco con contorno ambra, poi «Invio…» → «Inviato ✓» verde o «Non inviato» rosso (prima diceva
+  «Inviato» prima ancora di sapere). Campo: contorno grigio, più chiaro col mouse sopra, ambra col fuoco.
+- Gli oggetti del Canvas si aggiornano sul posto: cancellare e ricreare quello sotto il mouse fa ripartire `<Enter>`
+  all'infinito.
+- Test `tests/test_campo_scrivi_grafica.py` (tutto dentro la finestra, niente sovrapposizioni, margini, 1-4 righe,
+  scala, stati diversi).
+
+**Provato** dal vivo sul PC di casa (4K al 200%), barra lanciata a mano con `JARVIS_OVERLAY_REGISTRABILE=1` e
+porta finta: prima/dopo fotografati, hover su Maverick, Invia e ×, clic su Maverick, testo lungo su 2 righe, 5 righe
+che si fermano a 4, «Inviato ✓» verde, chiusura dopo l'invio. Suite `tests/tutti.py` 70 ok (al primo giro 1
+fallito, non ripetuto nei due giri dopo). **Non provato**: lo stato rosso «Non inviato» a schermo (lo schermo si è
+spento durante la prova) e l'apertura dalla sfera vera con Jarvis acceso.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
