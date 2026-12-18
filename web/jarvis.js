@@ -151,12 +151,12 @@
   function mostraChiuso() {
     var c = chiusoSulPC && !collegato;
     radice.classList.toggle("chiuso-pc", c);
-    $("j-parla").textContent = c ? "⏻ Riapri Jarvis" : "◉ Parla";
+    $("j-parla").textContent = c ? "↻ Riapri" : "◉ Parla";   // ⏻ sul tablet non c'è nel font
     if (!c) return;
     impostaStato("spento");
     chip("j-chip-pc", "JARVIS CHIUSO", false);
     $("j-stato").textContent = "Chiuso sul PC";
-    $("j-azione").textContent = "tocca «Riapri Jarvis» per riaccenderlo";
+    $("j-azione").textContent = "tocca «Riapri» per riaccenderlo";
   }
   function riapriJarvis() {
     window.dispatchEvent(new CustomEvent("riapri-jarvis"));
@@ -496,6 +496,7 @@
     e.preventDefault();
     var t = $("j-testo").value.trim();
     if (!t) return;
+    if (seChiuso()) return;   // Jarvis chiuso: prima si riapre, il testo resta nel campo per mandarlo dopo
     $("j-testo").value = "";
     adattaCampo();
     api("/jarvis/scrivi", { testo: t }).catch(function (err) { avviso(err.message); });
