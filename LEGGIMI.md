@@ -2424,7 +2424,40 @@ su questo PC i registri Applicazione e Sistema vengono svuotati a ogni avvio (ev
 alle 21:38:51), quindi gli eventi 1000/41/1001 vanno letti prima di riavviare. Visti nello stesso giorno, da guardare a
 parte: Jarvis cade con 0xC0000005 dentro `pyarrow\arrow.dll` (dump del 16/12 e del 18/12, con e senza RivaTuner), e alle
 21:38 il PC si è riavviato per una schermata blu (`C:\Windows\Minidump\121826-19484-01.dmp`, leggibile solo da
-amministratore).
+amministratore). La caduta di Jarvis in pyarrow è spiegata e corretta nella sezione seguente.
+
+## Jarvis che cadeva dentro pyarrow (2026-12-18)
+Sette dump di Jarvis (`python -m jarvis`) in `%LOCALAPPDATA%\CrashDumps`, 16/12 e 18/12, tutti 0xC0000005 nello stesso
+punto di `pyarrow\arrow.dll` (+0xbc4ee1, lettura dell'indirizzo 0x18), con e senza RivaTuner. Sono di due tipi:
+- **al caricamento di arrow.dll** (`python3.11.exe.PID.dmp`, 73 thread): la callback TLS di arrow.dll parte dentro
+  `LoadLibraryExW` e cade. Windows ferma l'eccezione, salva il dump e Jarvis va avanti;
+- **all'uscita** (`python3.11.exe(1).PID.dmp`, stesso PID, un solo thread rimasto): la stessa callback rifà lo stesso
+  errore e questa volta il processo cade. Sono finite così le uscite del 16/12 verso le 08:16 e del 18/12 alle 20:28
+  (dopo «riavvio richiesto») e alle 21:11. Il dump da 260-350 MB richiede un minuto, poi il pannello scrive «jarvis
+  (amministratore) non risponde: rilancio l'attività».
+
+Chi porta pyarrow: nessun file di Jarvis lo importa. Lo fa `ciclo_ascolto` con `from openwakeword.model import Model`:
+`openwakeword/__init__` importa `custom_verifier_model`, che importa sklearn, che importa pandas 3, che importa
+pyarrow 24 (installato per streamlit). Perché cade: arrow.dll contiene mimalloc compilato con lo slot TLS **fisso**
+(nel file, `.data` ha già 0x2cf, cioè offset 0x1678 del TEB = slot 63). Lo usa senza chiederlo a Windows (`TlsAlloc`).
+In un Python vuoto lo slot 63 è libero e funziona; in Jarvis, con più di 300 DLL (CUDA, onnxruntime, ctranslate2...),
+lo slot 63 è già di un'altra DLL. mimalloc legge il puntatore di quella DLL come se fosse suo, trova 0 nel primo campo e
+legge 0+0x18. Nel dump lo slot 63 del thread vale davvero un puntatore non suo. Quando non cade, mimalloc può anche
+scrivere in quello slot, quindi rovinare i dati dell'altra DLL.
+
+Correzione (`server/jarvis/__init__.py`): appena parte il pacchetto `jarvis`, quindi prima di qualsiasi thread e anche
+per `python -m jarvis.allena_parola`, `sys.modules.setdefault("pyarrow", None)`. Così `import pyarrow` dà ImportError e
+pandas e sklearn vanno avanti senza (lo prevedono: `PYARROW_INSTALLED = False`). Jarvis pyarrow non lo usa. pyarrow
+non si disinstalla: lo vuole streamlit, e gli altri programmi Python continuano a usarlo. Test: `tests/test_jarvis_pyarrow.py`.
+
+**Provato** sul PC di casa: un Python vuoto che prende lo slot 63 con `TlsAlloc` e ci mette un puntatore, poi importa
+pandas, cade allo stesso indirizzo (arrow.dll +0xbc4ee1, lettura 0x18, dump identico a quelli di Jarvis) e il processo
+esce con 0xC0000005. Con `import jarvis` prima, pandas funziona e arrow.dll non entra nel processo, e non c'è nessun
+dump. Con `jarvis` importato, `openwakeword` carica `Model` e `VAD` e calcola un punteggio (pandas e sklearn caricati,
+pyarrow no). `python tests/tutti.py`: 70 ok, 1 fallito (`test_idee_pilota`, quello che vuole una finestra in primo
+piano). **Non provato**: Jarvis vero rilanciato con la correzione (il rilancio stacca il tablet), quindi un «riavvio
+richiesto» senza dump e senza attesa. Se torna un dump in arrow.dll vuol dire che pyarrow è entrato prima del
+pacchetto `jarvis`, cioè da un processo avviato in un altro modo. Si vede da `sys.modules["pyarrow"]` che non è `None`.
 
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
