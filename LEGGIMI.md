@@ -2384,6 +2384,46 @@ Parla, Maverick, Turbo e Invia parlavano con un Jarvis spento («PC ✕»).
 **Provato** sul PC di casa col tablet: tocco su «Riapri» alle 21:33:56, Jarvis ripartito e tablet ricollegato
 («PC ✓») alle 21:34:01. Suite `tests/tutti.py` 69 ok.
 
+## Il pannello che cadeva da solo: RivaTuner dentro Python (2026-12-18)
+Nel log del guardiano (`server/pannello.log`) ci sono due tipi di «server caduto»:
+- **codice -1** (12/12 ×4, 13/12 ×2, 15/12, 18/12 20:27:51 e 21:32:39): non sono cadute. È il codice che lascia
+  `Stop-Process`: ognuna coincide, a pochi secondi, con una sessione di Claude Code che riavviava il pannello per
+  caricare il codice nuovo (trovate tutte e 9 nelle trascrizioni). Nessun evento di errore in Windows.
+- **codice -1073740940** (18/12 21:30:10) = 0xC0000374, heap corrotto: la caduta vera. Windows ha salvato il dump
+  (`%LOCALAPPDATA%\CrashDumps\python3.11.exe.4688.dmp`). Sullo stack del thread che cade c'è `RTSSHooks64.dll`, il
+  gancio CBT globale di RivaTuner (`RTSSCBTProc`), chiamato dentro una finestra del pannello via ctypes/user32;
+  dentro RivaTuner libera memoria (`GetModuleHandleA` → `RtlFreeHeap`) e lì Windows trova l'heap rotto.
+  RivaTuner entra in ogni programma con una finestra; il pannello ne ha tre (spegnimento/sospensione, mouse vero,
+  dock). Prova sul PC di casa: un Python avviato da wscript, come il pannello, ha `RTSSHooks64.dll` già alla prima
+  riga di codice.
+
+Correzione (`server/ganci.py`): `pannello.py` avviato dal guardiano fa solo da lanciatore e rilancia se stesso con
+la protezione di Windows **DisableExtensionPoints** accesa dalla nascita (la usano Edge e Chrome: niente ganci
+globali, AppInit_DLLs, IME vecchi). Il lanciatore aspetta il figlio e restituisce al guardiano il suo codice di
+uscita, quindi il log resta uguale. Il figlio sta in un job object: se si termina il lanciatore muore anche lui (niente
+pannello orfano sulla porta), mentre i programmi che il pannello avvia (Jarvis, adb...) escono dal job e sopravvivono
+come prima. Non servono permessi di amministratore e RivaTuner non si tocca (gli FPS il pannello li legge dalla
+memoria condivisa, senza ganci). Nel log, all'avvio: «ganci globali bloccati dalla nascita del processo»; se il
+rilancio non riesce il pannello parte lo stesso e blocca i ganci solo da quel momento. Dopo 2 minuti controlla se una
+DLL di ganci è entrata lo stesso e lo scrive. Il rilancio non si fa con `--collegamenti`. Test: `tests/test_ganci.py`.
+
+**Provato** sul PC di casa con RivaTuner acceso: un Python figlio normale con una finestra si prende `RTSSHooks64.dll`,
+quello nato protetto no; codici di uscita restituiti interi (0, 7, -1073740940); lanciatore terminato → pannello
+figlio terminato, un suo programma figlio ancora vivo; catena vera wscript → `pannello.py` del worktree → figlio
+protetto (log «bloccati dalla nascita», poi «server già in esecuzione», codice 0 al VBS). `python tests/tutti.py`:
+69 ok, 1 fallito (`test_idee_pilota`, che vuole una finestra in primo piano: in quel momento non ce n'era nessuna,
+`GetForegroundWindow` = 0; non tocca il pannello). **Non provato**: il pannello vero acceso per ore con la protezione (serve un riavvio del pannello, che stacca il
+tablet per ~5 s) e quindi che le cadute con heap corrotto non tornino; il dump mostra dove l'heap è stato trovato
+rotto, non con certezza chi l'ha rotto.
+
+Se cade di nuovo: Windows salva già da solo il dump in `%LOCALAPPDATA%\CrashDumps` (python3.11.exe.PID.dmp; il PID è
+quello dell'evento 1000 «Errore applicazione»). Sullo stack conta la DLL che non è di Windows né di Python. Attenzione:
+su questo PC i registri Applicazione e Sistema vengono svuotati a ogni avvio (evento 104 «File di registro cancellato»
+alle 21:38:51), quindi gli eventi 1000/41/1001 vanno letti prima di riavviare. Visti nello stesso giorno, da guardare a
+parte: Jarvis cade con 0xC0000005 dentro `pyarrow\arrow.dll` (dump del 16/12 e del 18/12, con e senza RivaTuner), e alle
+21:38 il PC si è riavviato per una schermata blu (`C:\Windows\Minidump\121826-19484-01.dmp`, leggibile solo da
+amministratore).
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

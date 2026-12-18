@@ -27,6 +27,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+# 2026-12-18: il gancio di RivaTuner (RTSSHooks64.dll) entrava nel pannello e lo faceva cadere con l'heap corrotto
+# (0xC0000374). Il processo avviato dal guardiano fa solo da lanciatore: rilancia il pannello con i ganci globali
+# bloccati dalla nascita, lo aspetta e restituisce al guardiano il suo codice di uscita. Vedi ganci.py
+if __name__ == "__main__" and "--collegamenti" not in sys.argv:
+    import ganci
+    if ganci.deve_rilanciare():
+        _codice = ganci.rilancia_protetto([sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
+        if _codice is not None:
+            os._exit(_codice)
+
 try:
     import psutil
 except ImportError:  # il pannello funziona lo stesso, con meno dati
@@ -3059,7 +3069,31 @@ def avvia_https_xr(principale):
         log("HTTPS per Jarvis XR non attivo:", XR["errore"])
 
 
+def controlla_ganci_dopo(secondi=120):
+    """Qualche minuto dopo l'avvio: se una DLL di ganci (RivaTuner) è entrata lo stesso, lo si scrive nel log."""
+    time.sleep(secondi)
+    try:
+        import ganci
+        entrati = ganci.dll_ganci()
+        if entrati:
+            log("ganci globali: dentro il pannello ci sono", ", ".join(entrati),
+                "(il rilancio protetto non ha funzionato: guarda le righe «ganci globali» all'avvio)")
+    except Exception as e:
+        log("ganci globali: controllo non riuscito:", repr(e))
+
+
 def main():
+    # 2026-12-18: per primo, prima di ogni finestra. Di solito il processo è già nato protetto dal lanciatore in
+    # cima al file; se il rilancio non è riuscito i ganci globali si bloccano almeno da qui in poi (server/ganci.py)
+    try:
+        import ganci
+        bloccati, testo = ganci.blocca_ganci_globali()
+        if "--collegamenti" not in sys.argv:
+            log(testo)
+        if bloccati:
+            threading.Thread(target=controlla_ganci_dopo, daemon=True, name="controllo-ganci").start()
+    except Exception as e:
+        log("ganci globali non bloccati:", repr(e))
     try:
         from jarvis.esecutore import pulisci_ambiente
         pulisci_ambiente()      # avviato da una sessione di Claude Code: Jarvis non deve ereditarne le variabili
