@@ -2367,6 +2367,23 @@ iniettando i CSS nuovi nella pagina prima di pubblicarli.
 fuori dal bordo), conferma, finestre Energia, Casa, Sentinella e Portal. **Non provato**: il flusso con «Hey Jarvis» a
 Jarvis acceso (era stato chiuso dal menu della sfera) e la conferma vera mandata dal PC.
 
+## Riapri Jarvis dal tablet (2026-12-18)
+Richiesta: «una volta chiuso Maverick dal desktop non riesco più ad aprirlo dal tablet».
+
+«Chiudi Jarvis» (menu della sfera o icona vicino all'orologio) lascia `jarvis-dati/chiuso-dall-utente`, e finché
+c'è il custode del pannello non lo riavvia. Lo toglieva solo Symbiodeck sul PC: dal tablet non c'era modo, e
+Parla, Maverick, Turbo e Invia parlavano con un Jarvis spento («PC ✕»).
+- `pannello.py`: il flusso porta `jarvis_chiuso`; `/api/azione {"tipo": "jarvis", "azione": "riapri"}` toglie il file
+  (`riapri_jarvis()`), poi il custode lo rilancia (da amministratore con l'attività pianificata). Dal tablet si può
+  solo riaprire.
+- Tablet: con Jarvis chiuso la sfera è grigia, il chip dice «JARVIS CHIUSO», lo stato «Chiuso sul PC» e il pulsante
+  grande diventa «↻ Riapri». Anche Maverick, Turbo e Invia lo riaprono (il testo resta nel campo). Dopo la richiesta
+  il tablet si ricollega ogni 3 s per un minuto.
+- Test `tests/test_jarvis_riapri.py`.
+
+**Provato** sul PC di casa col tablet: tocco su «Riapri» alle 21:33:56, Jarvis ripartito e tablet ricollegato
+(«PC ✓») alle 21:34:01. Suite `tests/tutti.py` 69 ok.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
