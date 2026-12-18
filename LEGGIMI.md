@@ -2342,6 +2342,31 @@ meno di 1 s, pulsante sconosciuto rifiutato senza nessun clic, azioni nuove dent
 freno tirato da esecutore, pilota Live e pilota Gemini. **Non provato dal vivo**: lo STOP vero su un Click Speed Test o
 un pianoforte nel browser, le 16 demo con Gemini Live.
 
+## Grafica del tablet dopo il vetro (2026-12-18)
+Richiesta: «la grafica dell'app del tablet si è rovinata. Quando chiamo Jarvis non passa più nell'altra pagina ma
+resta in sovraimpressione. Controlla tutta la UI grafica e sistemala».
+
+Controllata dal vivo sul tablet (WebView 88) con DevTools via adb (`adb forward ... localabstract:webview_devtools_remote_*`),
+iniettando i CSS nuovi nella pagina prima di pubblicarli.
+- *Jarvis trasparente* (la causa): `vetro.css` dava a `#jarvis` uno sfondo con `var(--j-alone)`, e `--j-alone` era un
+  `color-mix()`. Il WebView 88 non conosce `color-mix` (arriva con Chrome 111) e, dato che c'è una `var()`, non scarta
+  la regola: la annulla al calcolo. Lo sfondo diventava `none` e il pannello del PC si vedeva sotto Jarvis. Ora l'alone
+  ha un colore fisso per ogni stato, `#jarvis` ha anche un `background-color` pieno, e i `color-mix` rimasti (riflesso
+  delle schede CPU/FPS/GPU) stanno sotto `@supports`. Anche l'alone della sfera usava `color-mix`.
+- *Testata di Jarvis*: con Maverick e Turbo era larga circa 1100 px su 960: Turbo usciva dallo schermo e la ✕ per
+  chiudere non si vedeva. Ora si accorciano con i puntini i chip lunghi (modo, quota), i pulsanti non si stringono e
+  sotto i 1100 px il sottotitolo del logo sparisce.
+- *Impostazioni*: le righe con tante scelte («Profilo dei modelli», 5 pulsanti) uscivano dal bordo e schiacciavano la
+  descrizione in una colonna di una parola. Ora il controllo va sotto, a destra, se non ci sta accanto.
+- *Conferma*: senza sfocatura vera il foglio semitrasparente lasciava leggere le impostazioni attraverso SÌ e NO. Sul
+  tablet (niente `vetro-vero`) ora è pieno.
+- *Avviso di Jarvis nascosto*: l'ombra arancione spuntava in alto al centro anche a riposo. Ora è nascosto davvero.
+- *Pulsanti Invia (Casa) e Attiva (Sentinella)*: avevano il riempimento di serie del browser (1px 6px), minuscoli.
+
+**Provato** sul tablet: Jarvis a pagina piena, testata intera con la ✕, scheda Impostazioni (65 righe, nessun elemento
+fuori dal bordo), conferma, finestre Energia, Casa, Sentinella e Portal. **Non provato**: il flusso con «Hey Jarvis» a
+Jarvis acceso (era stato chiuso dal menu della sfera) e la conferma vera mandata dal PC.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

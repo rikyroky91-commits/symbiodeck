@@ -159,6 +159,9 @@ body.modifica .comandi { margin-bottom: 52px; }
 /* tastiera aperta: la finestra sta nella metà alta dello schermo */
 .riga-cerca { display: flex; gap: 8px; }
 .riga-cerca input { flex: 1; }
+/* pulsanti principali delle finestre (Invia di Casa, Attiva della Sentinella): senza questa regola restavano con il
+   riempimento di serie del browser (1px 6px), minuscoli e scomodi da toccare */
+.riga-cerca button.primario, .s-riga button.primario { padding: 8px 18px; border-radius: 10px; white-space: nowrap; flex: none; }
 .via-tastiera { padding: 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, .08); white-space: nowrap; }
 .azioni { gap: 8px; }
 body:not(.tastiera) .via-tastiera { display: none; }
