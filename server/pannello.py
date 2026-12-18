@@ -539,6 +539,7 @@ class Campionatore(threading.Thread):
             dati["pc"] = self.stato_pc
             dati["config"] = self.versione_config
             dati["pagina"] = IMPRONTA_PAGINA
+            dati["jarvis_chiuso"] = jarvis_chiuso_dall_utente()   # il tablet mostra «Riapri Jarvis»
             dati["sentinella"] = self._sentinella()
             dati["mouse_vero"] = self.mouse_vero
             dati["portal"] = self._portal()
@@ -2215,6 +2216,10 @@ class Gestore(BaseHTTPRequestHandler):
             stato = camp.portal.comanda(str(d.get("azione") or ""), d.get("profilo"))
             camp.portal_cambiato()
             return {"ok": True, "portal": stato}
+        if tipo == "jarvis":
+            if d.get("azione") != "riapri":
+                raise ValueError("azione di Jarvis sconosciuta")
+            return {"ok": True, "riaperto": riapri_jarvis()}
         raise ValueError("azione sconosciuta")
 
     def comando_casa(self, d):
@@ -2468,8 +2473,20 @@ ATTIVITA_JARVIS = "Pannello PC - Jarvis"
 
 
 def jarvis_chiuso_dall_utente():
-    """True se l'utente ha chiuso Jarvis dal menu (file lasciato da Jarvis, tolto da app_desktop.py)."""
+    """True se l'utente ha chiuso Jarvis dal menu (file lasciato da Jarvis, tolto da app_desktop.py o dal tablet)."""
     return (QUI / "jarvis-dati" / "chiuso-dall-utente").exists()
+
+
+def riapri_jarvis():
+    """«Riapri Jarvis» dal tablet (dal 2026-12-18): prima solo Symbiodeck sul PC toglieva il file, e dal tablet non
+    c'era modo di riaccenderlo. Tolto il file, il custode lo rilancia da solo in pochi secondi (anche da
+    amministratore, con l'attività pianificata). True se era davvero chiuso."""
+    try:
+        (QUI / "jarvis-dati" / "chiuso-dall-utente").unlink()
+    except FileNotFoundError:
+        return False
+    log("jarvis riaperto dal tablet")
+    return True
 
 
 AUMID_POWERSHELL = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"

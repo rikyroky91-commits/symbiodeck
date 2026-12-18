@@ -130,7 +130,9 @@
     sorgente = new EventSource(BASE + "/jarvis/flusso?t=" + encodeURIComponent(token));
     sorgente.onmessage = function (e) {
       if (!collegato) window.dispatchEvent(new CustomEvent("jarvis-collegato", { detail: true }));
+      var primo = !collegato;
       collegato = true;
+      if (primo) mostraChiuso();
       try { evento(JSON.parse(e.data)); } catch (err) { /* evento non valido */ }
     };
     sorgente.onerror = function () {
@@ -138,7 +140,44 @@
       collegato = false;
       linguetta.className = "assente";
       chip("j-chip-pc", "PC ✕", false);
+      mostraChiuso();
     };
+  }
+
+  // Jarvis chiuso dal menu sul PC (dal 2026-12-18): prima il tablet restava su «PC ✕» e Parla, Maverick e Turbo
+  // parlavano con un Jarvis spento; solo Symbiodeck sul PC lo riapriva. Ora il pannello (pannello.js) dice quando è
+  // chiuso apposta, e qui il pulsante grande diventa «Riapri Jarvis» (lo riapre il pannello, che è sempre acceso).
+  var chiusoSulPC = false, riprovaVeloce = null;
+  function mostraChiuso() {
+    var c = chiusoSulPC && !collegato;
+    radice.classList.toggle("chiuso-pc", c);
+    $("j-parla").textContent = c ? "⏻ Riapri Jarvis" : "◉ Parla";
+    if (!c) return;
+    impostaStato("spento");
+    chip("j-chip-pc", "JARVIS CHIUSO", false);
+    $("j-stato").textContent = "Chiuso sul PC";
+    $("j-azione").textContent = "tocca «Riapri Jarvis» per riaccenderlo";
+  }
+  function riapriJarvis() {
+    window.dispatchEvent(new CustomEvent("riapri-jarvis"));
+    $("j-azione").textContent = "Riapro Jarvis sul PC…";
+    // Jarvis riparte in qualche secondo: ci si ricollega spesso per un minuto invece di aspettare i 15 s di sempre
+    clearInterval(riprovaVeloce);
+    var fine = Date.now() + 60000;
+    riprovaVeloce = setInterval(function () {
+      if (collegato || Date.now() > fine) return clearInterval(riprovaVeloce);
+      collega();
+    }, 3000);
+  }
+  window.addEventListener("jarvis-chiuso", function (e) {
+    chiusoSulPC = !!e.detail;
+    mostraChiuso();
+    if (!chiusoSulPC && !collegato) collega();
+  });
+  function seChiuso() {   // Parla, Maverick e Turbo con Jarvis chiuso: lo riaprono
+    if (!chiusoSulPC || collegato) return false;
+    riapriJarvis();
+    return true;
   }
 
   // ------------------------------------------------------------ eventi dal PC
@@ -429,7 +468,10 @@
   $("j-mai").onclick = function () { rispondi(false, true); };
 
   // ------------------------------------------------------------ comandi
-  $("j-parla").onclick = function () { api("/jarvis/tocca", {}).catch(function (e) { avviso(e.message); }); };
+  $("j-parla").onclick = function () {
+    if (seChiuso()) return;
+    api("/jarvis/tocca", {}).catch(function (e) { avviso(e.message); });
+  };
   $("j-taci").onclick = function () { api("/jarvis/taci", {}).catch(function (e) { avviso(e.message); }); };
   $("j-nuova").onclick = function () {
     api("/jarvis/nuova", {}).then(function () { avviso("Nuova conversazione"); }, function (e) { avviso(e.message); });
@@ -791,8 +833,12 @@
     $("j-turbo").classList.toggle("spento", !maverickAcceso());
     window.dispatchEvent(new CustomEvent("jarvis-impostazioni", { detail: imp }));
   }
-  $("j-maverick").onclick = function () { cambia("pilota_attivo", !maverickAcceso()); };
+  $("j-maverick").onclick = function () {
+    if (seChiuso()) return;
+    cambia("pilota_attivo", !maverickAcceso());
+  };
   $("j-turbo").onclick = function () {
+    if (seChiuso()) return;
     var acceso = maverickAcceso() && !!imp.turbo;
     if (!acceso && !maverickAcceso()) cambia("pilota_attivo", true);
     cambia("turbo", !acceso);

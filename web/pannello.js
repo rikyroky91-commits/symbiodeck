@@ -104,11 +104,22 @@
     avviso(g.etichetta || g.nome);
   }
 
-  var paginaVista = "";
+  var paginaVista = "", jarvisChiuso = null;
+  // jarvis.js chiede di riaprire Jarvis: passa dal pannello, perché Jarvis chiuso non risponde
+  window.addEventListener("riapri-jarvis", function () {
+    api("/api/azione", { tipo: "jarvis", azione: "riapri" }).then(function () {
+      avviso("Riapro Jarvis sul PC: pochi secondi…");
+    }, function (e) { avviso("Jarvis: " + e.message); });
+  });
   function mostra(d) {
     if (d) gestoDati(d.gesto);
     if (d && d.sentinella) sentinellaDati(d.sentinella);
     if (d && d.portal) portalDati(d.portal);
+    // Jarvis chiuso dal menu sul PC: Jarvis (jarvis.js) mostra «Riapri Jarvis» invece di restare su «PC ✕»
+    if (d && d.jarvis_chiuso !== undefined && d.jarvis_chiuso !== jarvisChiuso) {
+      jarvisChiuso = d.jarvis_chiuso;
+      window.dispatchEvent(new CustomEvent("jarvis-chiuso", { detail: !!jarvisChiuso }));
+    }
     if (d && d.config && config.versione && d.config !== config.versione) caricaConfig();  // cambiata dal companion
     // pannello aggiornato sul PC: la pagina si ricarica da sola (prima restava quella vecchia fino a un errore di rete)
     if (d && d.pagina) {
