@@ -2412,8 +2412,10 @@ quello nato protetto no; codici di uscita restituiti interi (0, 7, -1073740940);
 figlio terminato, un suo programma figlio ancora vivo; catena vera wscript → `pannello.py` del worktree → figlio
 protetto (log «bloccati dalla nascita», poi «server già in esecuzione», codice 0 al VBS). `python tests/tutti.py`:
 69 ok, 1 fallito (`test_idee_pilota`, che vuole una finestra in primo piano: in quel momento non ce n'era nessuna,
-`GetForegroundWindow` = 0; non tocca il pannello). **Non provato**: il pannello vero acceso per ore con la protezione (serve un riavvio del pannello, che stacca il
-tablet per ~5 s) e quindi che le cadute con heap corrotto non tornino; il dump mostra dove l'heap è stato trovato
+`GetForegroundWindow` = 0; non tocca il pannello). Pannello vero riavviato alle 22:23:47: nel log «ganci
+globali bloccati dalla nascita del processo», sulla porta 47800 il figlio protetto senza `RTSSHooks64.dll` (il
+lanciatore la ha, ma aspetta e basta), pagina che risponde. **Non provato**: il pannello acceso per ore con la
+protezione, quindi che le cadute con heap corrotto non tornino; il dump mostra dove l'heap è stato trovato
 rotto, non con certezza chi l'ha rotto.
 
 Se cade di nuovo: Windows salva già da solo il dump in `%LOCALAPPDATA%\CrashDumps` (python3.11.exe.PID.dmp; il PID è
