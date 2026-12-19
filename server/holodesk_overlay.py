@@ -75,6 +75,17 @@ def disegna_cursore(diam: int, colore_rgb: tuple[int, int, int], pieno: bool, et
     return img
 
 
+def disegna_cornice(w: int, h: int, scala: float = 1.0):
+    """Cornice viola attorno al pulsante che la mira assistita colpirà."""
+    from PIL import Image, ImageDraw
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    sp = max(2, int(2 * scala))
+    d.rounded_rectangle([sp // 2, sp // 2, w - 1 - sp // 2, h - 1 - sp // 2], radius=int(6 * scala),
+                        outline=(178, 132, 255, 235), width=sp, fill=(178, 132, 255, 28))
+    return img
+
+
 def disegna_pillola(larg: int, alt: int, testo: str, accento_rgb: tuple[int, int, int], scala: float = 1.0):
     from PIL import Image, ImageDraw, ImageFont
     img = Image.new("RGBA", (larg, alt), (0, 0, 0, 0))
@@ -300,6 +311,10 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
     w_c1 = _FinestraOverlay(user32, gdi32, hinst, nome_cls, diam, diam, escludi)
     w_c2 = _FinestraOverlay(user32, gdi32, hinst, nome_cls, diam, diam, escludi)
     w_pill = _FinestraOverlay(user32, gdi32, hinst, nome_cls, pw, ph, escludi)
+    w_bers = _FinestraOverlay(user32, gdi32, hinst, nome_cls, 8, 8, escludi)    # cornice del bersaglio (mira)
+    ultimo_bers = None
+    w_menu = _FinestraOverlay(user32, gdi32, hinst, nome_cls, 8, 8, escludi)    # menu rapido (palmo girato)
+    ultimo_menu = None
 
     # Pre-genera gli sprite cursore (zero allocazioni nei tick senza cambi!)
     sp_cyan = disegna_cursore(diam, (53, 200, 255), False)
@@ -358,7 +373,10 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
             azione = str(stato.get("azione") or "")
             fps = int(round(float(stato.get("fps") or 0)))
             modo = "Finestra" if stato.get("modo") == "finestra" else "Zoom"
-            if stato.get("pausa"):
+            if stato.get("maverick"):
+                testo = "TOUCH OS · MAVERICK AL LAVORO: mani ferme · Esc×2"
+                col = (178, 132, 255)
+            elif stato.get("pausa"):
                 testo = "TOUCH OS · PAUSA (mouse fisico) · Esc×2"
                 col = (255, 179, 65)
             elif azione:
@@ -372,10 +390,53 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
                 img_p = disegna_pillola(pw, ph, testo, col, scala=scala)
                 w_pill.mostra_immagine(img_p, (sw - pw) // 2, int(14 * scala))
 
-            # Cursori mani (posizionati sul monitor reale 4K con margine attivo 0.12..0.88)
-            mani = stato.get("mani") or []
+            # Puntatori delle mani: dove il motore ha messo davvero puntatore e dita (0..1 sullo schermo). Pieno
+            # ambra = dito appoggiato (tocco o trascinamento), azzurro = puntatore
+            punt = stato.get("puntatori")
+            if isinstance(punt, list):
+                for idx, win in ((0, w_c1), (1, w_c2)):
+                    if idx < len(punt):
+                        q = punt[idx]
+                        px = int(float(q.get("x", 0.5)) * (sw - 1)) - diam // 2
+                        py = int(float(q.get("y", 0.5)) * (sh - 1)) - diam // 2
+                        win.mostra_immagine(sp_ambra if q.get("contatto") else sp_cyan, px, py)
+                    else:
+                        win.nascondi()
+                b = stato.get("bersaglio")
+                r = b.get("rect") if isinstance(b, dict) else None
+                chiave = tuple(r) if r else None
+                if chiave != ultimo_bers:
+                    ultimo_bers = chiave
+                    if r:
+                        x0, y0 = int(r[0] * sw) - 4, int(r[1] * sh) - 4
+                        bw, bh = max(8, int((r[2] - r[0]) * sw) + 8), max(8, int((r[3] - r[1]) * sh) + 8)
+                        w_bers.mostra_immagine(disegna_cornice(bw, bh, scala), x0, y0)
+                    else:
+                        w_bers.nascondi()
+            mn = stato.get("menu")
+            if isinstance(mn, dict):
+                apertura = min(1.0, float(mn.get("aperto_da") or 0) / 0.18)
+                chiave_m = (round(apertura, 2), mn.get("sel"), mn.get("x"), mn.get("y"))
+                if chiave_m != ultimo_menu:
+                    ultimo_menu = chiave_m
+                    try:
+                        from jarvis.holodesk_menu import disegna_menu
+                        # pixel veri per pixel logico: r = RAGGIO / larghezza logica dello schermo
+                        from jarvis.holodesk_menu import RAGGIO
+                        k = sw * float(mn.get("r") or 0.078) / RAGGIO
+                        img_m = disegna_menu(k, mn.get("sel"), apertura)
+                        w_menu.mostra_immagine(img_m, int(float(mn["x"]) * sw) - img_m.size[0] // 2,
+                                               int(float(mn["y"]) * sh) - img_m.size[1] // 2)
+                    except Exception:
+                        w_menu.nascondi()
+            elif ultimo_menu is not None:
+                ultimo_menu = None
+                w_menu.nascondi()
+            mani = [] if isinstance(punt, list) else (stato.get("mani") or [])
             reale = stato.get("cursore_reale")
             for idx, win in ((0, w_c1), (1, w_c2)):
+                if isinstance(punt, list):
+                    break
                 if idx < len(mani):
                     m = mani[idx]
                     if idx == 0 and isinstance(reale, list) and len(reale) == 2:
@@ -406,6 +467,8 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
         w_c1.chiudi()
         w_c2.chiudi()
         w_pill.chiudi()
+        w_bers.chiudi()
+        w_menu.chiudi()
     return 0
 
 

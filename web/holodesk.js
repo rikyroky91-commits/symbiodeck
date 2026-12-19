@@ -87,7 +87,7 @@
     var mvr = d.mouse_vr || {};
     $("btn-mouse-vr").classList.toggle("si", !!mvr.attivo);
     $("btn-touch-os").classList.toggle("si", !!d.touch_os_attivo);
-    $("btn-zoom-modo").textContent = "Zoom: " + (mvr.modalita_zoom === "finestra" ? "Finestra" : "Rotella");
+    $("btn-zoom-modo").textContent = "Due mani: " + ({ finestra: "Finestra", dita: "Dita" }[mvr.modalita_zoom] || "Zoom");
     var baz = $("badge-azione-vr");
     if (mvr.azione) {
       baz.textContent = mvr.azione;
@@ -150,21 +150,34 @@
       threeObj.group.scale.setScalar(d.rotazione_3d.scala || 1);
     }
 
-    disegnaMani(d.mani || [], mvr.zoom_barra || null);
-    if (!mvr.attivo) gestisciInterazioneMani(d.mani || []);
-    else if ((d.mani || []).length >= 2 && d.mani[0].pizzico && d.mani[1].pizzico) {
-      var dz = Math.hypot(d.mani[0].cursore[0] - d.mani[1].cursore[0], d.mani[0].cursore[1] - d.mani[1].cursore[1]);
-      var sz = Math.max(58, Math.min(150, Math.round(dz * 220)));
-      var fg = $("file-griglia");
-      if (fg) fg.style.setProperty("--dim-icona", sz + "px");
-      segnaTutorial("3d");
+    disegnaMani(d.mani || [], mvr);
+    // I pizzichi sulla pagina sono tocchi veri di Windows (motore delle mani sul PC, modo «pagina»): pannelli,
+    // pulsanti, cartelle e file si toccano come su un tablet. Qui resta solo il nucleo 3D a due mani.
+    gestisciInterazioneMani(d.mani || []);
+    var hm = $("hud-mani");
+    if (hm) {
+      var modi = { sistema: "su tutto Windows", pagina: "su questa pagina", spento: "spente" };
+      hm.textContent = "Mani " + (modi[mvr.modo] || "spente") + (mvr.tocco ? " · tocco" : " · mouse") +
+        (mvr.assistito ? " · mira assistita" : "") + (mvr.pausa_pilota ? " · ferme: Maverick al lavoro" : "");
     }
+  }
+
+  // Punto sullo schermo (0..1, dal motore delle mani) -> coordinate della pagina
+  function daSchermo(q) {
+    var dpr = window.devicePixelRatio || 1;
+    var bordoX = (window.outerWidth - window.innerWidth) / 2;
+    var bordoY = window.outerHeight - window.innerHeight - bordoX;
+    return {
+      x: q.x * screen.width - window.screenX - bordoX,
+      y: q.y * screen.height - window.screenY - Math.max(0, bordoY)
+    };
   }
 
   // ── Disegno scheletro e cursore mani + raggio pinch-zoom 2 mani ────────────
   var CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
               [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-  function disegnaMani(mani, zoomBarra) {
+  function disegnaMani(mani, mvr) {
+    var zoomBarra = mvr.zoom_barra || null;
     var cv = $("canvas-mani");
     var dpr = window.devicePixelRatio || 1;
     var w = window.innerWidth, h = window.innerHeight;
@@ -180,17 +193,64 @@
       ctx.lineWidth = 3;
       ctx.setLineDash([8, 6]);
       ctx.beginPath();
-      ctx.moveTo(zoomBarra.x0 * w, zoomBarra.y0 * h);
-      ctx.lineTo(zoomBarra.x1 * w, zoomBarra.y1 * h);
+      var za = daSchermo({ x: zoomBarra.x0, y: zoomBarra.y0 }), zb = daSchermo({ x: zoomBarra.x1, y: zoomBarra.y1 });
+      ctx.moveTo(za.x, za.y);
+      ctx.lineTo(zb.x, zb.y);
       ctx.stroke();
       ctx.restore();
-      var mx = ((zoomBarra.x0 + zoomBarra.x1) * 0.5) * w;
-      var my = ((zoomBarra.y0 + zoomBarra.y1) * 0.5) * h;
+      var mx = (za.x + zb.x) * 0.5;
+      var my = (za.y + zb.y) * 0.5;
       ctx.fillStyle = "#ffb341";
       ctx.font = "700 13px Segoe UI, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText((zoomBarra.modo === "finestra" ? "FINESTRA " : "ZOOM ") + Math.round(zoomBarra.dist * 100) + "%", mx, my - 12);
     }
+    // bersaglio della mira assistita
+    var bz = mvr.bersaglio;
+    if (bz && bz.rect) {
+      var r0 = daSchermo({ x: bz.rect[0], y: bz.rect[1] }), r1 = daSchermo({ x: bz.rect[2], y: bz.rect[3] });
+      ctx.save();
+      ctx.strokeStyle = "#b284ff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(r0.x - 3, r0.y - 3, r1.x - r0.x + 6, r1.y - r0.y + 6);
+      ctx.restore();
+    }
+    // puntatori veri delle mani (dove toccano): pieno ambra = dito appoggiato
+    (mvr.puntatori || []).forEach(function (q) {
+      var c = daSchermo(q);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, q.contatto ? 17 : 12, 0, Math.PI * 2);
+      ctx.fillStyle = q.contatto ? "rgba(255,179,65,0.40)" : "rgba(53,200,255,0.20)";
+      ctx.fill();
+      ctx.strokeStyle = q.contatto ? "#ffb341" : "#35c8ff";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+    });
+    // menu rapido (palmo girato): anello di voci, la voce puntata in evidenza
+    var mn = mvr.menu;
+    if (mn && mn.voci) {
+      var cm = daSchermo({ x: mn.x, y: mn.y });
+      ctx.save();
+      ctx.fillStyle = "rgba(8,10,18,0.62)";
+      ctx.beginPath(); ctx.arc(cm.x, cm.y, 230, 0, Math.PI * 2); ctx.fill();
+      var colori = ["#35c8ff", "#7896ff", "#ffc454", "#3ddc97", "#b284ff"];
+      mn.voci.forEach(function (v, i) {
+        var pv = daSchermo(v), scelto = i === mn.sel;
+        ctx.beginPath(); ctx.arc(pv.x, pv.y, scelto ? 54 : 45, 0, Math.PI * 2);
+        ctx.fillStyle = scelto ? "rgba(255,196,84,0.25)" : "rgba(16,19,28,0.9)";
+        ctx.fill();
+        ctx.lineWidth = scelto ? 3 : 2; ctx.strokeStyle = colori[i % colori.length]; ctx.stroke();
+        ctx.fillStyle = "#f4f4f5"; ctx.font = "600 13px Segoe UI, sans-serif"; ctx.textAlign = "center";
+        ctx.fillText(v.nome, pv.x, pv.y + 5);
+      });
+      ctx.fillStyle = "#e4e4e7"; ctx.font = "600 11px Segoe UI, sans-serif"; ctx.fillText("MENU", cm.x, cm.y + 4);
+      ctx.restore();
+    }
+    var conPuntatori = (mvr.puntatori || []).length > 0;
     mani.forEach(function (m) {
       var pts = m.punti || [];
       if (pts.length < 21) return;
@@ -203,6 +263,7 @@
         ctx.stroke();
       });
       var cur = m.cursore || [0.5, 0.5];
+      if (conPuntatori) return;
       ctx.beginPath();
       ctx.arc(cur[0] * w, cur[1] * h, m.pizzico ? 15 : 10, 0, Math.PI * 2);
       ctx.fillStyle = m.pizzico ? "rgba(255,179,65,0.35)" : (m.pinch_medio ? "rgba(61,220,151,0.32)" : "rgba(53,200,255,0.22)");
@@ -220,50 +281,6 @@
   }
 
   function gestisciInterazioneMani(mani) {
-    if (!mani.length) {
-      if (gestoDragAttivo) {
-        gestoDragAttivo = false;
-        if (gestoPanelId) {
-          var pEl = $("hp-" + gestoPanelId);
-          if (pEl) pEl.classList.remove("attivo");
-          post("/api/holodesk/azione", { azione: "in_mano", id: "" });
-        }
-        gestoPanelId = "";
-      }
-      return;
-    }
-    var m0 = mani[0];
-    var cx = m0.cursore[0], cy = m0.cursore[1];
-    if (m0.pizzico && !gestoDragAttivo && stato && stato.pannelli) {
-      var keys = Object.keys(stato.pannelli);
-      for (var i = 0; i < keys.length; i++) {
-        var p = stato.pannelli[keys[i]];
-        if (!p.aperto) continue;
-        if (cx >= p.x && cx <= p.x + p.w && cy >= p.y && cy <= p.y + p.h) {
-          gestoDragAttivo = true;
-          gestoPanelId = p.id;
-          gestoOffset = { x: cx - p.x, y: cy - p.y };
-          $("hp-" + p.id).classList.add("attivo");
-          post("/api/holodesk/azione", { azione: "in_mano", id: p.id });
-          segnaTutorial("sposta");
-          break;
-        }
-      }
-    } else if (m0.pizzico && gestoDragAttivo && gestoPanelId) {
-      var nx = Math.max(0, Math.min(0.85, cx - gestoOffset.x));
-      var ny = Math.max(0.08, Math.min(0.85, cy - gestoOffset.y));
-      var el = $("hp-" + gestoPanelId);
-      if (el) { el.style.left = (nx * 100) + "%"; el.style.top = (ny * 100) + "%"; }
-      post("/api/holodesk/azione", { azione: "pannello", id: gestoPanelId, x: nx, y: ny });
-    } else if (!m0.pizzico && gestoDragAttivo) {
-      gestoDragAttivo = false;
-      if (gestoPanelId) {
-        var el2 = $("hp-" + gestoPanelId);
-        if (el2) el2.classList.remove("attivo");
-      }
-      gestoPanelId = "";
-      post("/api/holodesk/azione", { azione: "in_mano", id: "" });
-    }
     // 2 mani in pizzico -> scala il nucleo 3D
     if (mani.length >= 2 && mani[0].pizzico && mani[1].pizzico && threeObj) {
       var dx = mani[0].cursore[0] - mani[1].cursore[0];
@@ -368,7 +385,8 @@
     });
   };
   $("btn-zoom-modo").onclick = function () {
-    var prox = (stato && stato.mouse_vr && stato.mouse_vr.modalita_zoom === "finestra") ? "zoom" : "finestra";
+    var ora = (stato && stato.mouse_vr && stato.mouse_vr.modalita_zoom) || "zoom";
+    var prox = { zoom: "dita", dita: "finestra", finestra: "zoom" }[ora] || "zoom";
     post("/api/holodesk/azione", { azione: "mouse_zoom_modo", modo: prox });
   };
   $("btn-calibra").onclick = function () {
@@ -605,6 +623,9 @@
       gr.querySelectorAll(".file-voce").forEach(function (el) {
         var p = el.getAttribute("data-path");
         var eDir = el.getAttribute("data-dir") === "1";
+        el.addEventListener("click", function (ev) {
+          if (eDir && ev.pointerType === "touch") caricaFile(p);
+        });
         el.ondblclick = function () {
           if (eDir) caricaFile(p);
           else post("/api/holodesk/file/azione", { azione: "apri", percorso: p }).then(function (r) {

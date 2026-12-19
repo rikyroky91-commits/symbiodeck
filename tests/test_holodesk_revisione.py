@@ -215,7 +215,8 @@ def test_calibrazione_zona_mano():
     for i in range(40):                                   # la mano va da (0.54, 0.41) a (0.71, 0.61)
         t[0] = i * 0.1
         f = i / 39
-        hd._applica_mani({"mani": [{"cursore": [0.54 + 0.17 * f, 0.41 + 0.20 * f], "gesto": "indice"}]})
+        hd._applica_mani({"mani": [{"cursore": [0.54 + 0.17 * f, 0.41 + 0.20 * f], "gesto": "indice",
+                                    "palmo_scala": 0.06}]})
     t[0] = 6.0
     hd._applica_mani({"mani": []})
     ult = hd.stato()["calibrazione"]["ultima"]
@@ -224,11 +225,29 @@ def test_calibrazione_zona_mano():
     assert 0.54 < x0 < 0.58 and 0.67 < x1 < 0.71 and 0.41 < y0 < 0.46 and 0.56 < y1 < 0.61, hd.mouse_vr.zona
     sw, sh = hd.mouse_vr.driver.schermo()
     assert hd.mouse_vr._mappa(x1, y1) == (sw - 1, sh - 1) and hd.mouse_vr._mappa(x0, y0) == (0, 0)
-    hd2 = GestoreHoloDesk(cartella, usa_webcam_reale=False)       # salvata e ricaricata
-    assert hd2.mouse_vr.zona == hd.mouse_vr.zona
+    # la zona diventa «quanti palmi» (vale a ogni distanza dalla camera), salvata e ricaricata
+    assert 3.0 < hd.mouse_vr.k_palmi < 6.0, hd.mouse_vr.k_palmi
+    hd2 = GestoreHoloDesk(cartella, usa_webcam_reale=False)
+    assert hd2.mouse_vr.k_palmi == round(hd.mouse_vr.k_palmi, 3)
     hd2.azzera_calibrazione()
     m = hd2.mouse_vr.margine
     assert hd2.mouse_vr.zona == (m, 1 - m, m, 1 - m) and not (cartella / "holodesk-zona.json").exists()
+    assert hd2.mouse_vr.k_palmi == 4.0
+    hd.ferma_holodesk()
+
+
+def test_maverick_al_lavoro_e_contesto_del_puntatore():
+    """Mentre Maverick lavora le mani si fermano; Maverick sa cosa indica la mano (mira assistita)."""
+    from jarvis.holodesk import GestoreHoloDesk
+    hd = GestoreHoloDesk(Path(tempfile.mkdtemp(prefix="holodesk-prova-")), usa_webcam_reale=False)
+    hd.avvia_holodesk(demo=False)
+    hd.pilota_occupato = True
+    hd._applica_mani({"mani": [{"slot": 0, "cursore": [0.5, 0.5], "gesto": "indice"}]})
+    assert hd.mouse_vr.pausa_pilota and hd.mouse_vr.assistito == hd.maverick_attivo
+    assert hd.mouse_vr.pagina                    # Holo Desk acceso: le mani toccano la sua pagina
+    hd.mouse_vr.bersaglio = {"rect": (1, 1, 9, 9), "nome": "Documenti", "tipo": "ListItem"}
+    hd.mouse_vr.puntatori = [{"x": 0.5, "y": 0.5, "contatto": False}]
+    assert "Documenti" in hd._riga_contesto()
     hd.ferma_holodesk()
 
 

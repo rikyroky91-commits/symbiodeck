@@ -2715,6 +2715,44 @@ lato restava irraggiungibile; i clic falsi erano l'indice che si piega abbassand
 Provato dal vivo: nuova calibrazione, poi Touch OS 30 s: raggiunti tutti e 4 gli angoli, pannello sempre pronto.
 Da sentire dall'utente: se i clic falsi sono spariti.
 
+### Mani ripensate: tocco vero, clic precisi, due mani, mira dal desktop e menu a V (2026-12-19, notte)
+L'utente: «riesco a spostare il mouse ma quando cerco di cliccare [...] non fa il click in modo preciso e si sposta o
+resta premuto. inoltre deve funzionare come un multi touch [...] pinch to zoom. stessa cosa su holo desk. sposta
+cartelle e niente piu [...] quando maverick è attivo ha consapevolezza del desktop e traduce gli gesture [...] ripensa
+massivamente». Motore riscritto (`server/jarvis/holodesk_mouse.py`, stessi nomi di classe), uguale per Holo Desk,
+Mouse Mani e Touch OS:
+- **Tocco vero di Windows** (`holodesk_tocco.py`, InjectTouchInput, fino a 2 contatti): misurato che da un processo non
+  DPI-aware le coordinate sono **logiche**, e che i flag PRIMARY/CONFIDENCE danno errore 87.
+- **Clic preciso**: il punto si blocca dov'era la mano ~0,1 s prima del pizzico (pizzicare sposta la mano); si decide al
+  rilascio: fermo = **clic**, oltre **mezzo palmo** = trascinamento (misurato: un pizzico «da clic» sposta la mano fino
+  a 0,34 palmi), tenuto 1 s = **tasto destro**, due clic entro 1 s e 60 px = **doppio clic** nello stesso punto. Niente
+  resta premuto: mano persa per 4 fotogrammi = rilascio.
+- **Trascinamento secondo cosa c'è sotto**: su icone, file, schede, barre del titolo e finestre di Esplora col mouse
+  (sposta), sul resto col dito vero (scorre pagine e liste).
+- **Due mani**: con entrambe che pizzicano, di serie **Ctrl+rotella** sul punto indicato (zoom che funziona ovunque,
+  Firefox senza touch screen ignora il pinch iniettato); in modalità «Dita» due tocchi veri (pinch e rotazione), in
+  «Finestra» ridimensiona. Pulsante «Due mani: Zoom/Dita/Finestra» in Holo Desk.
+- **Mira assistita dal desktop** con Maverick acceso (`holodesk_bersagli.py`, UI Automation in un thread DPI-aware):
+  il pizzico vicino a un pulsante, una voce o un link va al suo centro; la cornice viola del bersaglio si vede
+  nell'overlay e nella pagina, e Jarvis sa cosa stai indicando (contesto di Maverick).
+- **Maverick e mani insieme**: `pannello.py` legge `/jarvis/stato` ogni 0,4 s; mentre il pilota lavora le mani si
+  fermano (HUD «MAVERICK AL LAVORO»), così il cursore non lo disturba.
+- **Zona grande quanto la mano** (scalata sulla distanza polso-nocca, la calibrazione salva anche `k_palmi`), mano
+  principale stabile (il tracker teneva gli slot in ordine di punteggio, che cambiava).
+- **Holo Desk**: i pannelli si toccano davvero (un tocco apre cartelle ed elementi), niente più spostamento in JS.
+- **Menu rapido a V** (`holodesk_menu.py`, «vorrei si aprisse un menu contestuale come su meta quest»): V (indice e
+  medio alzati, palmo verso la camera) ferma 0,5 s, il puntatore resta fermo; anello di 5 voci disegnato con Pillow
+  nell'overlay (Desktop = Win+D, Start, Esplora file = Win+E, Browser predefinito dal registro, Impostazioni =
+  `ms-settings:`); si punta la voce e si pizzica, un pizzico fuori o 8 s lo chiudono. Scartati dal vivo: palmo girato
+  verso di sé (il segno del «dorso» era negativo anche puntando: il menu si apriva da solo), scelta ruotando il polso
+  (imprecisa, apriva voci non chieste), dita puntate verso la camera (viste di punta sembrano un pizzico). La V non
+  scorre più (tenendola ferma partiva lo scorrimento): per scorrere si pizzica e si trascina.
+**Provato dal vivo** (Touch OS 60 s con Maverick acceso): 12 clic, doppio clic, tasto destro, trascinamenti e zoom a due
+mani; poi il menu: aperto 5 volte, scelti Esplora file (2), Browser, Start, una chiusura senza scelta; pannello sempre
+pronto. Suite completa 75 ok. **Trovato**: Maverick risultava spento in `jarvis.json` (alle 18:52), riacceso durante le
+prove. **Non provato**: Impostazioni e Desktop dal menu, il menu nella pagina di Holo Desk (solo disegnato), due dita
+vere su un'app touch.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

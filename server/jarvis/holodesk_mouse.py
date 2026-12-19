@@ -1,22 +1,29 @@
-"""Mouse VR a mani libere per Holo Desk: puntatore, clic, doppio clic, drag&drop file/cartelle, tasto destro,
-scroll a due dita e pinch-in / pinch-out (Ctrl+Rotella o ridimensiona finestra).
+"""Le mani di Holo Desk come un touch screen multi-tocco su tutto Windows (o solo sulla pagina di Holo Desk).
 
-Progettato su richiesta dell'utente (2026-12-19):
-- **Una mano**:
-  - `indice` / `mano_aperta`: muove il mouse reale di Windows (con margine attivo comodo + smorzamento anti-tremolio).
-  - `pinch` rapido (pollice+indice, < 0,32 s): **clic sinistro** (seleziona file/cartella/pulsante).
-  - **Doppio `pinch`** (< 0,48 s): **doppio clic** (apre cartella/file/app).
-  - `pinch` tenuto e mosso: **drag & drop** (afferra e sposta cartelle, file e barre finestre vere di Windows!).
-  - `pinch_medio` (pollice+medio, tenuto >= 0,18 s): **clic destro** (menu contestuale).
-  - `vittoria` (indice+medio) su/giù: **scroll verticale fluido** (come un trackpad / visore VR).
-- **Due mani insieme in `pinch`**:
-  - Allontana (**pinch out**) → `Ctrl + Rotella SU` (ingrandisce icone/cartelle/zoom browser) oppure ingrandisce
-    la finestra attiva (`modalita_zoom="finestra"`).
-  - Avvicina (**pinch in**) → `Ctrl + Rotella GIÙ` (rimpicciolisce icone/cartelle/zoom) oppure rimpicciolisce
-    la finestra attiva (`modalita_zoom="finestra"`).
-- **Sicurezza**:
-  - Se muovi il mouse fisico, `MouseManiVR` si mette in pausa automatica per 3 s (non ti ruba il puntatore!).
-  - `ferma()` / `Esc` rilascia SEMPRE il pulsante sinistro se era premuto (mai trascinamento bloccato).
+Riprogettato il 2026-12-19 dopo le prove dal vivo («si riesce a spostare il mouse ma quando cerco di cliccare non fa il
+click in modo preciso e si sposta o resta premuto», «deve funzionare come un multi touch»):
+
+- **Mano aperta o indice**: il puntatore del mouse segue la mano (passaggio sopra, tooltip). La zona dell'inquadratura
+  che copre lo schermo segue la mano oltre i bordi e si regola con «Calibra».
+- **Pizzico (pollice + indice)**: il punto si blocca dov'era la mano ~0,1 s PRIMA del pizzico (chiudendo le dita la
+  mano si sposta) e non parte niente finché non si capisce cosa vuoi:
+  - riapri senza esserti spostato di mezzo palmo = **clic** in quel punto, comunque sia durato il pizzico;
+  - due clic vicini entro 1 s = **doppio clic** nello STESSO punto del primo (apre cartelle e file);
+  - ti sposti di più di mezzo palmo = **trascina**: col dito vero di Windows (scorre pagine e liste) o col mouse
+    su file, cartelle, schede e barre del titolo (li sposta), a seconda di cosa c'è sotto;
+  - tieni fermo 1 s = **tasto destro**.
+  Misurato dal vivo il 2026-12-19: un pizzico «da clic» sposta la mano fino a 0,34 palmi (200-500 px sullo
+  schermo): con la soglia in pixel ogni clic diventava un trascinamento.
+- **Due mani in pizzico = zoom** dove puntava la mano: Ctrl+rotella (va in browser, Esplora file, Office, foto).
+  «Dita» usa due dita vere di Windows (pinch e rotazione nelle app touch), «finestra» ridimensiona la finestra.
+- **Zona che segue la mano e la sua grandezza**: la parte d'inquadratura che copre lo schermo è grande
+  `k_palmi` palmi (più vicino alla camera = zona più grande, stessa precisione) e si sposta con la mano oltre i bordi.
+- `vittoria` (V: indice + medio) tenuta 0,5 s: menu rapido (holodesk_menu.py); pollice + medio: tasto destro.
+- **Mira assistita** (con Maverick acceso): UI Automation dice cosa c'è sotto il puntatore; il tocco va al centro del
+  pulsante o della voce più vicina (vedi holodesk_bersagli.py).
+- **Maverick al lavoro**: le mani si fermano (`pausa_pilota`), altrimenti il cursore mosso dalla mano gli rovinava
+  clic, trascinamenti e scorrimenti.
+- Sicurezza: il mouse fisico mette in pausa le mani; mano persa, Esc o spegnimento sollevano sempre ogni dito/tasto.
 """
 from __future__ import annotations
 
@@ -40,18 +47,28 @@ if sys.platform == "win32":
     _user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                      ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    _user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    _user32.WindowFromPoint.restype = wintypes.HWND
+    _user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    _user32.GetAncestor.restype = wintypes.HWND
+    _user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    _user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 else:
     _user32 = None
 
+_MOUSEEVENTF_MOVE = 0x0001
 _MOUSEEVENTF_LEFTDOWN = 0x0002
 _MOUSEEVENTF_LEFTUP = 0x0004
 _MOUSEEVENTF_RIGHTDOWN = 0x0008
 _MOUSEEVENTF_RIGHTUP = 0x0010
 _MOUSEEVENTF_WHEEL = 0x0800
+_MOUSEEVENTF_ABSOLUTE = 0x8000
 _VK_CONTROL = 0x11
 _KEYEVENTF_KEYUP = 0x0002
 _SWP_NOZORDER = 0x0004
 _SWP_NOACTIVATE = 0x0010
+
+EXPLORER = {"CabinetWClass", "ExploreWClass", "Progman", "WorkerW"}
 
 
 def _dimensione_schermo() -> tuple[int, int]:
@@ -69,7 +86,25 @@ def _posizione_cursore() -> tuple[int, int]:
 
 
 class _DriverReale:
-    """Invia input reali a Windows via Win32 user32."""
+    """Input veri a Windows: tocco iniettato (se disponibile), mouse e tastiera Win32."""
+
+    def __init__(self):
+        self._tocco = None
+        self._tocco_provato = False
+
+    @property
+    def tocco_pronto(self) -> bool:
+        if not self._tocco_provato:
+            self._tocco_provato = True
+            try:
+                from jarvis.holodesk_tocco import IniettoreTocco
+                self._tocco = IniettoreTocco()
+            except Exception:
+                self._tocco = None
+        return bool(self._tocco and self._tocco.pronto)
+
+    def tocco(self, contatti) -> bool:
+        return bool(self.tocco_pronto and self._tocco.invia(contatti))
 
     def schermo(self) -> tuple[int, int]:
         return _dimensione_schermo()
@@ -78,8 +113,14 @@ class _DriverReale:
         return _posizione_cursore()
 
     def sposta(self, x: int, y: int) -> None:
-        if _user32 is not None:
-            _user32.SetCursorPos(int(x), int(y))
+        if _user32 is None:
+            return
+        # movimento assoluto «da mouse» invece di SetCursorPos: dopo un tocco Windows nasconde la freccia e solo un
+        # movimento del mouse la fa ricomparire
+        sw, sh = _dimensione_schermo()
+        nx = int(round(int(x) * 65535 / max(1, sw - 1)))
+        ny = int(round(int(y) * 65535 / max(1, sh - 1)))
+        _user32.mouse_event(_MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE, nx, ny, 0, 0)
 
     def sinistra_giu(self) -> None:
         if _user32 is not None:
@@ -87,6 +128,25 @@ class _DriverReale:
 
     def sinistra_su(self) -> None:
         if _user32 is not None:
+            _user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+
+    def clic(self, x: int, y: int) -> None:
+        if _user32 is None:
+            return
+        _user32.SetCursorPos(int(x), int(y))
+        _user32.mouse_event(_MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+        _user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+
+    def esegui_menu(self, voce: str) -> bool:
+        from jarvis.holodesk_menu import esegui
+        return esegui(voce)
+
+    def doppio_clic(self, x: int, y: int) -> None:
+        if _user32 is None:
+            return
+        _user32.SetCursorPos(int(x), int(y))
+        for _ in range(2):
+            _user32.mouse_event(_MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
             _user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
 
     def clic_destro(self) -> None:
@@ -106,6 +166,28 @@ class _DriverReale:
             _user32.mouse_event(_MOUSEEVENTF_WHEEL, 0, 0, int(passi * 120) & 0xFFFFFFFF, 0)
         finally:
             _user32.keybd_event(_VK_CONTROL, 0, _KEYEVENTF_KEYUP, 0)
+
+    def classe_finestra(self, x: int, y: int) -> str:
+        if _user32 is None:
+            return ""
+        h = _user32.WindowFromPoint(wintypes.POINT(int(x), int(y)))
+        h = _user32.GetAncestor(h, 2) if h else None
+        if not h:
+            return ""
+        buf = ctypes.create_unicode_buffer(128)
+        _user32.GetClassNameW(h, buf, 128)
+        return buf.value
+
+    def pagina_davanti(self) -> bool:
+        """La finestra in primo piano è la pagina di Holo Desk (il titolo contiene «Holo Desk»)."""
+        if _user32 is None:
+            return False
+        h = _user32.GetForegroundWindow()
+        if not h:
+            return False
+        buf = ctypes.create_unicode_buffer(256)
+        _user32.GetWindowTextW(h, buf, 256)
+        return "Holo Desk" in buf.value
 
     def scala_finestra_attiva(self, fattore: float) -> bool:
         if _user32 is None:
@@ -128,62 +210,85 @@ class _DriverReale:
 
 
 class MouseManiVR:
-    """Trasforma le mani tracciate da Holo Desk in controllo completo stile visore VR sul desktop Windows."""
+    """Le mani tracciate da Holo Desk come puntatore + touch screen a due dita (vedi docstring del modulo)."""
 
-    PINCH_MIN_S = 0.08          # un pizzico conta come clic solo se dura almeno così (niente clic da un fotogramma)
-    VELOCITA_MAX_CLIC = 0.35    # sopra questa velocità della mano il pizzico non preme (frazioni d'inquadratura/s)
-    LIBERO_FRAME = 2            # fotogrammi senza pizzico prima di rilasciare il tasto
+    FRAME_CONFERMA = 2          # fotogrammi di pizzico prima di appoggiare il dito (un fotogramma ballerino non tocca)
+    RIAVVOLGI_S = 0.10          # il dito va dove era la mano così tanto prima dell'inizio del pizzico
+    SOGLIA_PALMI = 0.5          # spostamento della mano (in palmi) oltre il quale il pizzico diventa trascinamento
+    TIENI_DESTRO_S = 1.0        # pizzico tenuto fermo così a lungo = tasto destro
+    VELOCITA_MAX = 2.5          # schermi al secondo: più veloce = mano che si sposta, non un pizzico voluto
+    LIBERO_FRAME = 2            # fotogrammi senza pizzico prima di sollevare il dito
+    PERSA_FRAME = 4             # fotogrammi senza la mano prima di sollevare il dito
+    DOPPIO_S = 1.0
+    DOPPIO_PX = 60
+    RAGGIO_MIRA = 30            # pixel: fin dove la mira assistita attira il dito su un pulsante
+    BORDO = 4                   # pixel dal bordo: i tocchi sul bordo aprirebbero i gesti di Windows
+    DISTANZA_DUE_DITA = 260     # pixel tra le due dita virtuali all'inizio di un pinch a due mani («dita»)
+    PASSI_ZOOM = 6              # passi di Ctrl+rotella per raddoppio (logaritmico) della distanza tra le mani
+    ASPETTO_CAMERA = 16 / 9     # l'inquadratura analizzata è 640×360
+    TRASCINA_COL_MOUSE = {"ListItem", "TreeItem", "DataItem", "TitleBar", "TabItem", "HeaderItem"}
 
-    def __init__(self, driver=None, orologio=time.monotonic, margine: float = 0.30,
-                 deadzone_px: float = 3.0):
+    def __init__(self, driver=None, orologio=time.monotonic, margine: float = 0.30, deadzone_px: float = 3.0):
         self.driver = driver or _DriverReale()
         self._orologio = orologio
-        # di serie una zona al centro grande il 40% dell'inquadratura: con la zona che segue la mano (_mappa) basta
-        # anche con la camera lontana; «Calibra» la adatta al braccio dell'utente
+        # di serie una zona al centro grande il 40% dell'inquadratura; «Calibra» la adatta al braccio dell'utente
         self.margine = max(0.0, min(0.40, float(margine)))
         self.deadzone_px = max(0.0, float(deadzone_px))
-
-        self.attivo = False
-        # zona dell'inquadratura (x0, x1, y0, y1, 0..1) che copre tutto lo schermo: di serie i margini fissi, poi quella
-        # della calibrazione (con la camera lontana la mano si muove in un pezzo piccolo dell'immagine)
         self.zona = (self.margine, 1.0 - self.margine, self.margine, 1.0 - self.margine)
-        self.modalita_zoom = "zoom"     # "zoom" (Ctrl+Rotella) | "finestra" (ridimensiona finestra attiva)
+        self.modalita_zoom = "zoom"     # "zoom" (Ctrl+rotella) | "dita" (due dita vere) | "finestra" (ridimensiona)
+        self.k_palmi = 4.0              # larghezza della zona in palmi (la regola «Calibra»)
+        self._palmo: float | None = None
         self.sensibilita = 1.0
 
+        self.attivo = False             # Mouse Mani / Touch OS: tutto Windows
+        self.pagina = False             # Holo Desk aperto: solo quando la sua pagina è in primo piano
+        self.assistito = False          # Maverick acceso: mira assistita
+        self.pausa_pilota = False       # Maverick sta usando mouse e tastiera
+        self.bersagli = None            # LettoreBersagli (UI Automation) o None
+
+        self.fase = "libero"            # libero | due | aspetta (con _giu = dito 0 appoggiato)
+        self._prim = None               # slot della mano che punta
+        self._persa = 0
         self._sx: float | None = None
         self._sy: float | None = None
         self._ultimo_xy_inviato: tuple[int, int] | None = None
         self._pausa_fino = 0.0
+        self._storia: list[tuple[float, float, float]] = []    # (t, x, y) del puntatore, ultimi 0,5 s
+        self._onset_t: float | None = None
+        self._onset_n = 0
+        self._ultima_richiesta_b = (0.0, -999.0, -999.0)
 
-        # Stato clic / drag / doppio clic. Il pizzico preme il tasto solo se dura PINCH_MIN_S con la mano quasi
-        # ferma, e lo rilascia dopo LIBERO_FRAME fotogrammi senza pizzico (un fotogramma ballerino non lascia cadere
-        # un trascinamento): dal vivo i clic partivano da soli muovendo la mano
-        self._pinch_inizio: float | None = None
-        self._libero_frame = 0
-        self._storia: list[tuple[float, float, float]] = []
-        self._sinistro_giu = False
-        self._pinch_da = 0.0
-        self._pinch_xy_ini: tuple[int, int] = (0, 0)
-        self._ultimo_tap_t = 0.0
-        self._ultimo_tap_xy: tuple[int, int] = (0, 0)
+        self._giu = False
+        self._c0 = (0.0, 0.0)
+        self._c = (0.0, 0.0)
+        self._raw0 = (0.0, 0.0)
+        self._cam0 = (0.0, 0.0)
+        self._palmo0 = 0.1
+        self._drag_tipo = ""            # "" (non ancora) | "tocco" | "mouse"
+        self._t_giu = 0.0
+        self._libero = 0
+        self._bers_giu = None
+        self._tap_t = 0.0
+        self._tap_xy = (0.0, 0.0)
+        self._tap_rect = None
 
-        # Stato tasto destro
-        self._destro_inviato = False
+        self._due: dict | None = None
         self._destro_da = 0.0
-
-        # Stato scroll a 2 dita ("vittoria")
+        self._destro_inviato = False
         self._scroll_y_prec: float | None = None
 
-        # Stato pinch-to-zoom a 2 mani
-        self._zoom_dist_prec: float | None = None
-        self._zoom_accum = 0.0
-        self._zoom_ultimo_t = 0.0
-
-        # Feedback visuale per l'HUD di Holo Desk
         self.azione_hud = ""
         self.azione_hud_fino = 0.0
         self.zoom_barra: dict | None = None
+        self.puntatori: list[dict] = []
+        self.bersaglio: dict | None = None
+        # menu rapido con la V (holodesk_menu.py)
+        self.menu: dict | None = None
+        self._v_da: float | None = None
+        self._v_y0 = 0.0
+        self._menu_bloccato = False
 
+    # ── zona e coordinate ────────────────────────────────────────────────────
     def imposta_zona(self, x0: float, x1: float, y0: float, y1: float) -> tuple:
         """La zona dell'inquadratura che diventa tutto lo schermo (almeno 8% per lato, dentro 0..1)."""
         x0, x1 = sorted((max(0.0, min(1.0, float(x0))), max(0.0, min(1.0, float(x1)))))
@@ -198,47 +303,97 @@ class MouseManiVR:
         self._sx = self._sy = None
         return self.zona
 
-    def _mappa(self, nx: float, ny: float) -> tuple[int, int]:
-        """Mappa coordinate normalizzate webcam (0..1) sullo schermo reale secondo la zona attiva. La zona segue la
-        mano: oltre un bordo si sposta con lei (il cursore resta sul bordo e torna indietro subito). Così gli angoli si
-        raggiungono sempre, anche se l'utente si è spostato sulla sedia dopo la calibrazione."""
+    def _schermo_f(self, nx: float, ny: float, segui: bool = True) -> tuple[float, float]:
+        """Inquadratura (0..1) -> pixel dello schermo, senza limiti ai bordi. Con segui=True la zona si sposta con la
+        mano oltre i bordi (il puntatore resta sul bordo e torna indietro subito)."""
         x0, x1, y0, y1 = self.zona
         nx, ny = float(nx), float(ny)
-        if nx < x0:
-            x1, x0 = x1 - (x0 - nx), nx
-        elif nx > x1:
-            x0, x1 = x0 + (nx - x1), nx
-        if ny < y0:
-            y1, y0 = y1 - (y0 - ny), ny
-        elif ny > y1:
-            y0, y1 = y0 + (ny - y1), ny
-        self.zona = (x0, x1, y0, y1)
-        ux = max(0.0, min(1.0, (float(nx) - x0) / max(0.02, x1 - x0)))
-        uy = max(0.0, min(1.0, (float(ny) - y0) / max(0.02, y1 - y0)))
+        if segui:
+            if nx < x0:
+                x1, x0 = x1 - (x0 - nx), nx
+            elif nx > x1:
+                x0, x1 = x0 + (nx - x1), nx
+            if ny < y0:
+                y1, y0 = y1 - (y0 - ny), ny
+            elif ny > y1:
+                y0, y1 = y0 + (ny - y1), ny
+            self.zona = (x0, x1, y0, y1)
         sw, sh = self.driver.schermo()
-        return int(round(ux * (sw - 1))), int(round(uy * (sh - 1)))
+        return ((nx - x0) / max(0.02, x1 - x0) * (sw - 1), (ny - y0) / max(0.02, y1 - y0) * (sh - 1))
+
+    def _mappa(self, nx: float, ny: float) -> tuple[int, int]:
+        x, y = self._schermo_f(nx, ny)
+        return self._dentro(x, y, 0)
+
+    def _dentro(self, x: float, y: float, bordo: int | None = None) -> tuple[int, int]:
+        b = self.BORDO if bordo is None else bordo
+        sw, sh = self.driver.schermo()
+        return (int(round(min(max(x, b), sw - 1 - b))), int(round(min(max(y, b), sh - 1 - b))))
+
+    # ── dita ─────────────────────────────────────────────────────────────────
+    def _contatti(self, lista) -> None:
+        """[(id, x, y, fase)]: tocco vero se c'è, altrimenti il mouse (solo il dito 0)."""
+        lista = [(cid,) + self._dentro(x, y) + (fase,) for cid, x, y, fase in lista]
+        if getattr(self.driver, "tocco_pronto", False):
+            self.driver.tocco(lista)
+            return
+        for cid, x, y, fase in lista:
+            if cid != 0:
+                continue
+            self.driver.sposta(x, y)
+            if fase == "giu":
+                self.driver.sinistra_giu()
+            elif fase in ("su", "annulla"):
+                self.driver.sinistra_su()
+
+    def _drag(self, fase: str) -> None:
+        """Il trascinamento in corso: dito vero o tasto sinistro del mouse."""
+        x, y = self._dentro(*self._c)
+        if self._drag_tipo == "tocco":
+            self._contatti([(0, x, y, fase)])
+        elif self._drag_tipo == "mouse":
+            self.driver.sposta(x, y)
+            if fase == "giu":
+                self.driver.sinistra_giu()
+            elif fase in ("su", "annulla"):
+                self.driver.sinistra_su()
+            self._ultimo_xy_inviato = (x, y)
+
+    def _solleva_tutto(self, annulla: bool = False) -> None:
+        fase = "annulla" if annulla else "su"
+        if self.fase == "due" and self._due and self._due.get("tocco"):
+            a, b = self._due["pos"]
+            self._contatti([(0, a[0], a[1], fase), (1, b[0], b[1], fase)])
+        elif self._giu and self._drag_tipo:
+            self._drag(fase)
+        self._drag_tipo = ""
+        self._giu = False
+        self._due = None
+        self._ultimo_xy_inviato = None
 
     def _segna_hud(self, testo: str, durata_s: float = 0.7) -> None:
         self.azione_hud = testo
         self.azione_hud_fino = self._orologio() + durata_s
 
-    def _rilascia_sinistro(self) -> None:
-        if self._sinistro_giu:
-            try:
-                self.driver.sinistra_su()
-            finally:
-                self._sinistro_giu = False
-
     def ferma(self) -> None:
-        """Rilascia sempre eventuali pulsanti tenuti premuti e azzera lo stato."""
-        self._rilascia_sinistro()
-        self._sx = self._sy = None
-        self._scroll_y_prec = None
-        self._zoom_dist_prec = None
-        self._zoom_accum = 0.0
-        self._destro_inviato = False
-        self.zoom_barra = None
-        self.azione_hud = ""
+        """Solleva sempre ogni dito / tasto e azzera lo stato."""
+        try:
+            self._solleva_tutto()
+        finally:
+            self.fase = "libero"
+            self._prim = None
+            self._sx = self._sy = None
+            self._onset_t = None
+            self._storia = []
+            self._scroll_y_prec = None
+            self._destro_inviato = False
+            self.zoom_barra = None
+            self.puntatori = []
+            self.azione_hud = ""
+            self.menu = None
+            self._v_da = None
+
+    _rilascia_sinistro = ferma       # nome di prima, usato altrove
 
     def imposta_attivo(self, attivo: bool) -> None:
         val = bool(attivo)
@@ -247,110 +402,212 @@ class MouseManiVR:
         self.attivo = val
 
     def cursore_normalizzato(self) -> list[float] | None:
-        """Dove il mouse VR ha messo davvero il cursore (0..1 sullo schermo), dopo margine e smorzamento: l'overlay
-        di Touch OS disegna lì l'anello della mano, così coincide con la freccia di Windows."""
-        if not self.attivo or self._ultimo_xy_inviato is None:
+        """Dove le mani hanno messo davvero il puntatore (0..1 sullo schermo): l'overlay disegna lì l'anello."""
+        if not self.puntatori:
             return None
-        sw, sh = self.driver.schermo()
-        x, y = self._ultimo_xy_inviato
-        return [round(x / max(1, sw - 1), 4), round(y / max(1, sh - 1), 4)]
+        return [self.puntatori[0]["x"], self.puntatori[0]["y"]]
+
+    def modo(self) -> str:
+        return "sistema" if self.attivo else ("pagina" if self.pagina else "spento")
 
     def stato(self) -> dict:
         ora = self._orologio()
+        b = self.bersaglio
+        sw, sh = self.driver.schermo()
         return {
             "attivo": self.attivo,
+            "modo": self.modo(),
+            "fase": "giu" if self._giu else self.fase,
+            "tocco": bool(getattr(self.driver, "tocco_pronto", False)),
+            "assistito": self.assistito,
+            "pausa_pilota": self.pausa_pilota,
             "modalita_zoom": self.modalita_zoom,
-            "zona": list(self.zona),
-            "trascinando": self._sinistro_giu,
+            "zona": [round(v, 4) for v in self.zona],
+            "trascinando": bool(self._giu and self._drag_tipo),
+            "k_palmi": round(self.k_palmi, 2),
             "in_pausa_mouse_fisico": ora < self._pausa_fino,
             "azione": self.azione_hud if ora <= self.azione_hud_fino else "",
             "zoom_barra": self.zoom_barra,
+            "puntatori": list(self.puntatori),
+            "menu": self._stato_menu(ora),
+            "bersaglio": None if not b or not b.get("rect") else {
+                "nome": b.get("nome", ""), "tipo": b.get("tipo", ""),
+                "rect": [round(b["rect"][0] / sw, 4), round(b["rect"][1] / sh, 4),
+                         round(b["rect"][2] / sw, 4), round(b["rect"][3] / sh, 4)]},
         }
 
+    # ── menu rapido ──────────────────────────────────────────────────────────
+    def _stato_menu(self, ora: float) -> dict | None:
+        mn = self.menu
+        if not mn:
+            return None
+        sw, sh = self.driver.schermo()
+        from jarvis.holodesk_menu import VOCI, RAGGIO
+        return {"x": round(mn["centro"][0] / sw, 4), "y": round(mn["centro"][1] / sh, 4),
+                "r": round(RAGGIO / sw, 4), "sel": mn["sel"],
+                "aperto_da": round(max(0.0, ora - mn["t"]), 2),
+                "voci": [{"id": v["id"], "nome": v["nome"], "x": round(p[0] / sw, 4), "y": round(p[1] / sh, 4)}
+                         for v, p in zip(VOCI, mn["pts"])]}
+
+    def _apri_menu(self, t) -> None:
+        from jarvis.holodesk_menu import posizioni
+        sw, sh = self.driver.schermo()
+        px, py = (self._sx, self._sy) if self._sx is not None else (sw / 2, sh / 2)
+        centro, pts = posizioni(px, py, sw, sh)
+        self.menu = {"centro": centro, "pts": pts, "t": t, "sel": None}
+        self._onset_t = None
+        self._segna_hud("MENU", 0.6)
+
+    def _passo_v(self, m0, t) -> None:
+        """V: il puntatore resta fermo; dopo 0,5 s si apre il menu."""
+        from jarvis.holodesk_menu import TENUTA_S
+        cur = m0.get("cursore") or [0.5, 0.5]
+        y = float(cur[1])
+        if self._v_da is None:
+            # inizio della V: il puntatore torna dov'era prima che le dita si muovessero
+            self._v_da, self._v_y0 = t, y
+            self._scroll_y_prec = None
+            if self._storia:
+                self._sx, self._sy = self._punto_prima(t - 0.25)
+                x, yy = int(round(self._sx)), int(round(self._sy))
+                self.driver.sposta(x, yy)
+                self._ultimo_xy_inviato = (x, yy)
+        self._onset_t = None
+        if self.menu is not None or self._menu_bloccato:
+            return
+        # la V non scorre più (2026-12-19: «lo riconosce come scorrere le finestre e basta»: tenendola ferma la mano
+        # oscilla abbastanza da sembrare uno scorrimento). Per scorrere: pizzica e trascina (dito vero sulle pagine)
+        if t - self._v_da >= TENUTA_S:
+            self._apri_menu(t)
+            self._menu_bloccato = True          # la stessa V non lo riapre dopo averlo chiuso
+
+    def _scegli_menu(self, punto=None) -> None:
+        mn, self.menu = self.menu, None
+        from jarvis.holodesk_menu import VOCI, voce_puntata
+        if mn and punto is not None:
+            mn["sel"] = voce_puntata(punto[0], punto[1], mn["pts"])
+        if mn and mn["sel"] is not None:
+            voce = VOCI[mn["sel"]]
+            try:
+                self.driver.esegui_menu(voce["id"])
+            except Exception:
+                pass
+            self._segna_hud(voce["nome"].upper(), 0.9)
+        else:
+            self._segna_hud("MENU CHIUSO", 0.5)
+
+    # ── ciclo per fotogramma ─────────────────────────────────────────────────
     def aggiorna(self, mani: list[dict], ora: float | None = None) -> dict:
-        """Elabora il frame corrente delle mani (0, 1 o 2) e applica le azioni OS."""
+        """Elabora il fotogramma corrente delle mani (0, 1 o 2) e applica tocchi, puntatore e gesti."""
         t = self._orologio() if ora is None else float(ora)
         self.zoom_barra = None
-        if not self.attivo:
+        attivo = self.attivo or (self.pagina and self.driver.pagina_davanti())
+        if not attivo or self.pausa_pilota:
+            if self._giu or self._due or self.puntatori:
+                self.ferma()
+            if self.pausa_pilota and attivo:
+                self._segna_hud("MAVERICK AL LAVORO", 0.5)
             return self.stato()
 
-        if not mani:
-            self._rilascia_sinistro()
-            self._pinch_inizio, self._storia = None, []
-            self._scroll_y_prec = None
-            self._zoom_dist_prec = None
-            self._destro_inviato = False
-            return self.stato()
-
-        # Rispetta il mouse fisico: se l'utente l'ha spostato di colpo (> 90 px), pausa automatica 3 s
-        cur_reale = self.driver.cursore()
-        if self._ultimo_xy_inviato is not None and not self._sinistro_giu:
-            dist_ext = math.hypot(cur_reale[0] - self._ultimo_xy_inviato[0],
-                                  cur_reale[1] - self._ultimo_xy_inviato[1])
-            if dist_ext > 90:
-                self._pausa_fino = t + 3.0
-                self._ultimo_xy_inviato = cur_reale
-                self._segna_hud("PAUSA (mouse fisico)", 1.5)
+        per_slot = {}
+        for i, m in enumerate(mani or []):
+            per_slot.setdefault(m.get("slot", i), m)
+        if self._prim not in per_slot:
+            if self._prim is not None and (self._giu or self.fase == "due"):
+                self._persa += 1
+                if self._persa < self.PERSA_FRAME:       # un buco del tracker non solleva il dito
+                    self._tieni_vivi()
+                    return self.stato()
+                self._solleva_tutto()
+                self._segna_hud("RILASCIO", 0.4)
+                self.fase = "aspetta"
+            self._prim = None
+            self._onset_t = None
+            self._sx = self._sy = None
+            if not per_slot:
+                self.puntatori = []
+                self.fase = "libero"
+                self._scroll_y_prec = None
+                self._v_da = None
+                self._menu_bloccato = False
+                if self.menu is not None:
+                    self.menu = None
+                    self._segna_hud("MENU CHIUSO", 0.5)
                 return self.stato()
+            # la mano che punta: quella che pizzica, se no quella più a destra (di solito la mano buona)
+            pizz = [s for s, m in per_slot.items() if m.get("pizzico")]
+            self._prim = pizz[0] if pizz else max(per_slot, key=lambda s: (per_slot[s].get("cursore") or [0])[0])
+        self._persa = 0
+        m0 = per_slot[self._prim]
+        altra = next((m for s, m in per_slot.items() if s != self._prim), None)
+
+        # mouse fisico mosso dall'utente (> 90 px dall'ultimo punto messo dalle mani): pausa 2 s
+        if self.fase == "libero" and not self._giu and self._ultimo_xy_inviato is not None:
+            cr = self.driver.cursore()
+            if math.hypot(cr[0] - self._ultimo_xy_inviato[0], cr[1] - self._ultimo_xy_inviato[1]) > 90:
+                self._pausa_fino = t + 2.0
+                self._ultimo_xy_inviato = None
+                self._segna_hud("PAUSA (mouse fisico)", 1.5)
         if t < self._pausa_fino:
             return self.stato()
 
-        # ── Modalità 2 MANI: Pinch-in / Pinch-out (Zoom o ridimensiona finestra) ──
-        if len(mani) >= 2 and mani[0].get("pizzico") and mani[1].get("pizzico"):
-            self._rilascia_sinistro()
-            self._scroll_y_prec = None
-            c0 = mani[0].get("cursore") or [0.3, 0.5]
-            c1 = mani[1].get("cursore") or [0.7, 0.5]
-            dist = math.hypot(c1[0] - c0[0], c1[1] - c0[1])
-            self.zoom_barra = {
-                "x0": c0[0], "y0": c0[1], "x1": c1[0], "y1": c1[1],
-                "dist": round(dist, 3), "modo": self.modalita_zoom,
-            }
-            if self._zoom_dist_prec is not None:
-                delta = dist - self._zoom_dist_prec
-                if self.modalita_zoom == "finestra":
-                    if abs(delta) >= 0.035 and (t - self._zoom_ultimo_t) >= 0.09:
-                        fattore = max(0.84, min(1.18, 1.0 + delta * 1.45 * self.sensibilita))
-                        self.driver.scala_finestra_attiva(fattore)
-                        self._segna_hud("FINESTRA +" if delta > 0 else "FINESTRA −", 0.55)
-                        self._zoom_dist_prec = dist
-                        self._zoom_ultimo_t = t
-                else:
-                    self._zoom_accum += delta * 18.0 * self.sensibilita
-                    passi = int(self._zoom_accum)
-                    if passi != 0:
-                        self.driver.zoom_ctrl(passi)
-                        self._zoom_accum -= passi
-                        self._segna_hud(f"ZOOM {'+' if passi > 0 else '−'}", 0.55)
-                        self._zoom_ultimo_t = t
-                    self._zoom_dist_prec = dist
-            else:
-                self._zoom_dist_prec = dist
-            return self.stato()
+        if self.fase == "due":
+            self._passo_due(m0, altra, t)
+        elif self._giu:
+            self._passo_giu(m0, altra, t)
+        elif self.fase == "aspetta":
+            self._passo_puntatore(m0, t)
+            if not m0.get("pizzico") and not (altra and altra.get("pizzico")):
+                self.fase = "libero"
+        else:
+            self._passo_libero(m0, altra, t)
+        self._aggiorna_puntatori(altra)
+        return self.stato()
 
-        self._zoom_dist_prec = None
-        self._zoom_accum = 0.0
+    def _tieni_vivi(self) -> None:
+        if self.fase == "due" and self._due and self._due.get("tocco"):
+            a, b = self._due["pos"]
+            self._contatti([(0, a[0], a[1], "muovi"), (1, b[0], b[1], "muovi")])
+        elif self._giu and self._drag_tipo == "tocco":
+            self._contatti([(0, self._c[0], self._c[1], "muovi")])
 
-        # ── Modalità 1 MANO: Puntatore, clic, doppio clic, drag&drop, destro, scroll ──
-        m0 = mani[0]
-        gesto = str(m0.get("gesto") or "")
-        cur = m0.get("cursore") or [0.5, 0.5]
+    def _aggiorna_puntatori(self, altra) -> None:
+        sw, sh = self.driver.schermo()
+        if self.fase == "due" and self._due:
+            pts = [(self._due["pos"][0], True), (self._due["pos"][1], True)]
+        elif self._giu:
+            pts = [(self._c, True)]
+        elif self._sx is not None:
+            pts = [((self._sx, self._sy), False)]
+        else:
+            pts = []
+        if altra is not None and self.fase != "due":
+            pts.append((self._schermo_f(*(altra.get("cursore") or [0.5, 0.5]), segui=False), False))
+        self.puntatori = [{"x": round(min(max(p[0] / max(1, sw - 1), 0.0), 1.0), 4),
+                           "y": round(min(max(p[1] / max(1, sh - 1), 0.0), 1.0), 4), "contatto": c}
+                          for p, c in pts]
 
-        # Scroll verticale a due dita (gesto "vittoria")
-        if gesto == "vittoria" and not m0.get("pizzico"):
-            self._rilascia_sinistro()
-            if self._scroll_y_prec is not None:
-                dy = self._scroll_y_prec - float(cur[1])
-                if abs(dy) > 0.012:
-                    delta = int(round(dy * 900.0 * self.sensibilita))
-                    self.driver.rotella(delta)
-                    self._segna_hud("SCORRI SU" if dy > 0 else "SCORRI GIÙ", 0.4)
-            self._scroll_y_prec = float(cur[1])
-            return self.stato()
-        self._scroll_y_prec = None
+    def _zona_dal_palmo(self, m0) -> None:
+        """La zona è larga k_palmi palmi, centrata dov'è adesso: con la mano vicina alla camera la zona cresce e la
+        precisione resta la stessa (prima una zona fissa da 0,16 con la mano vicina = 1,3 palmi per tutto lo schermo,
+        e il tremolio della mano diventava decine di pixel)."""
+        p = m0.get("palmo_scala")
+        if not p:
+            return
+        p = float(p)
+        self._palmo = p if self._palmo is None else self._palmo + 0.1 * (p - self._palmo)
+        sw, sh = self.driver.schermo()
+        # il palmo si misura per lo più in verticale (polso -> nocca del medio): in larghezza vale 9/16
+        w = min(0.95, max(0.10, self.k_palmi * self._palmo / self.ASPETTO_CAMERA))
+        h = min(0.95, max(0.10, w * (sh / sw) * self.ASPETTO_CAMERA))
+        x0, x1, y0, y1 = self.zona
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        self.zona = (cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2)
 
-        # Mappa e smussa la posizione cursore (solo con indice, pinch, mano aperta o pinch_medio)
-        tx, ty = self._mappa(cur[0], cur[1])
+    def _passo_puntatore(self, m0, t) -> tuple[int, int]:
+        """Il puntatore segue la mano (smussato) e il mouse vero lo segue."""
+        self._zona_dal_palmo(m0)
+        tx, ty = self._mappa(*(m0.get("cursore") or [0.5, 0.5]))
         if self._sx is None or self._sy is None:
             self._sx, self._sy = float(tx), float(ty)
         else:
@@ -359,64 +616,266 @@ class MouseManiVR:
                 alpha = 0.25 + 0.55 * min(1.0, vel / 180.0)
                 self._sx += alpha * (tx - self._sx)
                 self._sy += alpha * (ty - self._sy)
+        self._storia = [s for s in self._storia if t - s[0] <= 0.5] + [(t, self._sx, self._sy)]
         ix, iy = int(round(self._sx)), int(round(self._sy))
         if self._ultimo_xy_inviato != (ix, iy):
             self.driver.sposta(ix, iy)
             self._ultimo_xy_inviato = (ix, iy)
+        if self.assistito and self.bersagli is not None:
+            tr, xr, yr = self._ultima_richiesta_b
+            if t - tr >= 0.12 or math.hypot(ix - xr, iy - yr) > 12:
+                self.bersagli.richiedi(ix, iy)
+                self._ultima_richiesta_b = (t, ix, iy)
+            self.bersaglio = self.bersagli.ultimo(ix, iy)
+        else:
+            self.bersaglio = None
+        return ix, iy
 
-        # Tasto destro (pollice + medio)
-        if m0.get("pinch_medio") and not m0.get("pizzico"):
+    def _punto_prima(self, t_rif: float) -> tuple[float, float]:
+        """Il puntatore com'era a t_rif (il campione più vicino non dopo), o il più vecchio che c'è."""
+        prima = [s for s in self._storia if s[0] <= t_rif]
+        s = prima[-1] if prima else self._storia[0]
+        return s[1], s[2]
+
+    def _velocita(self, t: float) -> float:
+        """Schermi al secondo negli ultimi 150 ms."""
+        recenti = [s for s in self._storia if t - s[0] <= 0.15]
+        if len(recenti) < 2:
+            return 0.0
+        sw, _ = self.driver.schermo()
+        (ta, xa, ya), (tb, xb, yb) = recenti[0], recenti[-1]
+        return math.hypot(xb - xa, yb - ya) / max(1, sw) / max(0.05, tb - ta)
+
+    def _passo_libero(self, m0, altra, t) -> None:
+        gesto = str(m0.get("gesto") or "")
+        cur = m0.get("cursore") or [0.5, 0.5]
+
+        from jarvis.holodesk_menu import e_v, DURATA_MAX_S, voce_puntata
+        if e_v(m0):
+            self._passo_v(m0, t)
+            return
+        self._v_da = None
+        self._scroll_y_prec = None
+        self._menu_bloccato = False
+
+        self._passo_puntatore(m0, t)
+        if self.menu is not None:
+            if t - self.menu["t"] > DURATA_MAX_S:
+                self.menu = None
+                self._segna_hud("MENU CHIUSO", 0.5)
+            else:
+                self.menu["sel"] = voce_puntata(self._sx or 0, self._sy or 0, self.menu["pts"])
+
+        if m0.get("pinch_medio") and not m0.get("pizzico") and self.menu is None:
             if self._destro_da == 0.0:
                 self._destro_da = t
             elif not self._destro_inviato and (t - self._destro_da) >= 0.16:
-                self._rilascia_sinistro()
                 self.driver.clic_destro()
                 self._destro_inviato = True
                 self._segna_hud("CLIC DESTRO", 0.7)
-            return self.stato()
+            return
         self._destro_da = 0.0
         self._destro_inviato = False
 
-        # velocità della mano negli ultimi ~150 ms (in frazioni d'inquadratura al secondo)
-        self._storia = [s for s in self._storia if t - s[0] <= 0.15] + [(t, float(cur[0]), float(cur[1]))]
-        t_a, x_a, y_a = self._storia[0]
-        velocita = math.hypot(cur[0] - x_a, cur[1] - y_a) / max(0.05, t - t_a)
+        if not m0.get("pizzico"):
+            self._onset_t, self._onset_n = None, 0
+            return
+        if self._onset_t is None:
+            self._onset_t, self._onset_n = t, 0
+        self._onset_n += 1
+        if self._onset_n < self.FRAME_CONFERMA:
+            return
+        onset, self._onset_t = self._onset_t, None
+        if self._velocita(t) > self.VELOCITA_MAX:
+            self.fase = "aspetta"           # mano in corsa: non è un pizzico voluto, si aspetta che riapra
+            return
+        px, py = self._punto_prima(onset - self.RIAVVOLGI_S)
+        bers = self.bersagli.ultimo(px, py) if (self.assistito and self.bersagli is not None) else None
+        if bers and self.menu is None:
+            from jarvis.holodesk_bersagli import punto_di_tocco
+            px, py = punto_di_tocco(px, py, bers, self.RAGGIO_MIRA)
 
-        # Pinch pollice + indice -> Clic / Doppio Clic / Drag & Drop reale!
-        if m0.get("pizzico"):
-            self._libero_frame = 0
-            if not self._sinistro_giu:
-                if self._pinch_inizio is None or velocita > self.VELOCITA_MAX_CLIC:
-                    self._pinch_inizio = t           # mano in movimento: il pizzico deve ricominciare a mano ferma
-                if t - self._pinch_inizio < self.PINCH_MIN_S:
-                    return self.stato()
-                self._sinistro_giu = True
-                self._pinch_da = t
-                self._pinch_xy_ini = (ix, iy)
-                # Rileva doppio clic su tap ravvicinati
-                if (t - self._ultimo_tap_t) <= 0.48 and math.hypot(ix - self._ultimo_tap_xy[0], iy - self._ultimo_tap_xy[1]) <= 45:
-                    self._segna_hud("DOPPIO CLIC", 0.75)
-                    self._ultimo_tap_t = 0.0
+        if altra is not None and altra.get("pizzico") and self.menu is None:
+            self._entra_due(m0, altra, (px, py), gia_giu=False)
+            return
+
+        # presa: il punto è deciso, ma non parte niente finché non si capisce se è clic, trascina o tasto destro
+        self._c0 = self._c = (px, py)
+        self._raw0 = self._schermo_f(*cur, segui=False)
+        self._cam0 = (float(cur[0]), float(cur[1]))
+        self._palmo0 = float(m0.get("palmo_scala") or self._palmo or 0.1)
+        self._t_giu = t
+        self._drag_tipo = ""
+        self._libero = 0
+        self._bers_giu = bers
+        self._giu = True
+        self._segna_hud("PRESA", 0.4)
+
+    def _tipo_trascinamento(self) -> str:
+        """Dito vero (scorre pagine e liste) o mouse (sposta file, cartelle, schede, finestre) secondo cosa c'è
+        sotto: è qui che la mira assistita «traduce» il gesto."""
+        if not getattr(self.driver, "tocco_pronto", False):
+            return "mouse"
+        b = self._bers_giu or {}
+        if b.get("tipo") in self.TRASCINA_COL_MOUSE:
+            return "mouse"
+        try:
+            if self.driver.classe_finestra(*self._dentro(*self._c0)) in EXPLORER:
+                return "mouse"          # desktop ed Esplora file: trascinare sposta le icone
+        except Exception:
+            pass
+        return "tocco"
+
+    def _passo_giu(self, m0, altra, t) -> None:
+        if self.menu is not None:
+            # menu aperto: il pizzico sceglie la voce puntata (o chiude il menu) quando si riapre
+            if m0.get("pizzico"):
+                self._libero = 0
+                return
+            self._libero += 1
+            if self._libero >= self.LIBERO_FRAME:
+                self._giu = False
+                self._scegli_menu(self._c0)
+                self.fase = "libero"
+            return
+        if altra is not None and altra.get("pizzico") and m0.get("pizzico"):
+            self._entra_due(m0, altra, self._c, gia_giu=True)
+            return
+        aperta = str(m0.get("gesto") or "") == "mano_aperta"
+        if m0.get("pizzico") and not aperta:
+            self._libero = 0
+            cur = m0.get("cursore") or [0.5, 0.5]
+            palmi = math.hypot(float(cur[0]) - self._cam0[0], float(cur[1]) - self._cam0[1]) / max(0.02, self._palmo0)
+            if not self._drag_tipo:
+                if palmi > self.SOGLIA_PALMI:
+                    self._drag_tipo = self._tipo_trascinamento()
+                    self._drag("giu")
+                    self._segna_hud("TRASCINA", 0.5)
+                elif t - self._t_giu >= self.TIENI_DESTRO_S:
+                    x, y = self._dentro(*self._c0)
+                    self.driver.sposta(x, y)
+                    self.driver.clic_destro()
+                    self._ultimo_xy_inviato = (x, y)
+                    self._giu = False
+                    self.fase = "aspetta"
+                    self._segna_hud("CLIC DESTRO", 0.8)
+                    return
                 else:
-                    self._segna_hud("PRESA", 0.4)
-                self.driver.sinistra_giu()
-            else:
-                if math.hypot(ix - self._pinch_xy_ini[0], iy - self._pinch_xy_ini[1]) > 18:
-                    self._segna_hud("TRASCINA", 0.4)
+                    return              # presa ferma: il punto resta bloccato
+            rx, ry = self._schermo_f(*cur, segui=False)
+            nx, ny = self._c0[0] + rx - self._raw0[0], self._c0[1] + ry - self._raw0[1]
+            self._c = (self._c[0] + 0.6 * (nx - self._c[0]), self._c[1] + 0.6 * (ny - self._c[1]))
+            self._drag("muovi")
+            return
+        self._libero += 1
+        if self._libero < self.LIBERO_FRAME and not aperta:
+            if self._drag_tipo == "tocco":
+                self._drag("muovi")
+            return
+        if self._drag_tipo:
+            self._drag("su")
+            self._drag_tipo = ""
+            self._giu = False
+            self._ultimo_xy_inviato = None
+            self._sx, self._sy = self._c
+            self._tap_t = 0.0
+            self._segna_hud("RILASCIO", 0.5)
+            return
+        self._giu = False
+        b = self._bers_giu or {}
+        rect = b.get("rect")
+        stesso = (math.hypot(self._c0[0] - self._tap_xy[0], self._c0[1] - self._tap_xy[1]) <= self.DOPPIO_PX
+                  or (rect is not None and self._tap_rect == rect))
+        if self._tap_t and t - self._tap_t <= self.DOPPIO_S and stesso:
+            # doppio clic nello stesso punto del primo clic: Windows vuole i due clic entro 4 px e 0,5 s
+            x, y = self._dentro(*self._tap_xy)
+            self.driver.doppio_clic(x, y)
+            self._tap_t = 0.0
+            self._segna_hud("DOPPIO CLIC", 0.8)
         else:
-            self._pinch_inizio = None
-            self._libero_frame += 1
-            if self._sinistro_giu and self._libero_frame < self.LIBERO_FRAME:
-                return self.stato()
-            if self._sinistro_giu:
-                durata = t - self._pinch_da
-                dist_mov = math.hypot(ix - self._pinch_xy_ini[0], iy - self._pinch_xy_ini[1])
-                self._rilascia_sinistro()
-                if durata <= 0.34 and dist_mov <= 35:
-                    self._ultimo_tap_t = t
-                    self._ultimo_tap_xy = (ix, iy)
-                    self._segna_hud("CLIC", 0.5)
-                else:
-                    self._segna_hud("RILASCIO", 0.5)
+            x, y = self._dentro(*self._c0)
+            self.driver.clic(x, y)
+            self._tap_t, self._tap_xy, self._tap_rect = t, self._c0, rect
+            self._segna_hud("CLIC", 0.5)
+        self._ultimo_xy_inviato = (x, y)
+        self._sx, self._sy = float(x), float(y)
 
-        return self.stato()
+    def _entra_due(self, m0, altra, punto, gia_giu: bool) -> None:
+        a0 = self._schermo_f(*(m0.get("cursore") or [0.4, 0.5]), segui=False)
+        b0 = self._schermo_f(*(altra.get("cursore") or [0.6, 0.5]), segui=False)
+        vx, vy = b0[0] - a0[0], b0[1] - a0[1]
+        d0 = max(1.0, math.hypot(vx, vy))
+        half0 = (vx / d0 * self.DISTANZA_DUE_DITA / 2, vy / d0 * self.DISTANZA_DUE_DITA / 2)
+        centro0 = (punto[0] + half0[0], punto[1] + half0[1])
+        try:
+            classe = self.driver.classe_finestra(*self._dentro(*centro0))
+        except Exception:
+            classe = ""
+        if self.modalita_zoom == "finestra":
+            tipo = "finestra"
+        elif self.modalita_zoom == "dita" and classe not in EXPLORER and getattr(self.driver, "tocco_pronto", False):
+            tipo = "tocco"
+        else:
+            # Ctrl+rotella: lo zoom che capiscono tutti (browser, Esplora file, Office, foto). Le due dita iniettate
+            # dal vivo non zoomavano (Firefox senza touch screen vero non le usa): restano con la modalità «dita»
+            tipo = "rotella"
+        self._due = {"a0": a0, "b0": b0, "d0": d0, "ang0": math.atan2(vy, vx), "half0": half0, "centro0": centro0,
+                     "s_prec": 1.0, "tipo": tipo, "tocco": tipo == "tocco", "libero": 0, "t_fin": 0.0,
+                     "pos": ((punto[0], punto[1]), (punto[0] + 2 * half0[0], punto[1] + 2 * half0[1]))}
+        a, b = self._due["pos"]
+        if gia_giu and self._drag_tipo:
+            self._drag("annulla")             # niente clic né rilascio a metà dal trascinamento che c'era
+        self._drag_tipo = ""
+        if tipo == "tocco":
+            self._contatti([(0, a[0], a[1], "giu"), (1, b[0], b[1], "giu")])
+        else:
+            self.driver.sposta(*self._dentro(*punto))
+        self._giu = False
+        self.fase = "due"
+        self._segna_hud({"tocco": "DUE DITA", "rotella": "ZOOM", "finestra": "FINESTRA"}[tipo], 0.6)
+
+    def _passo_due(self, m0, altra, t) -> None:
+        due = self._due
+        if not due:
+            self.fase = "aspetta"
+            return
+        if altra is None or not m0.get("pizzico") or not altra.get("pizzico"):
+            due["libero"] += 1
+            if due["libero"] < self.LIBERO_FRAME and altra is not None:
+                self._tieni_vivi()
+                return
+            self._solleva_tutto()
+            self.fase = "aspetta"
+            self._segna_hud("RILASCIO", 0.4)
+            return
+        due["libero"] = 0
+        a = self._schermo_f(*(m0.get("cursore") or [0.4, 0.5]), segui=False)
+        b = self._schermo_f(*(altra.get("cursore") or [0.6, 0.5]), segui=False)
+        vx, vy = b[0] - a[0], b[1] - a[1]
+        s = max(0.25, min(4.0, math.hypot(vx, vy) / due["d0"]))
+        ang = math.atan2(vy, vx) - due["ang0"]
+        mx = (a[0] + b[0]) / 2 - (due["a0"][0] + due["b0"][0]) / 2
+        my = (a[1] + b[1]) / 2 - (due["a0"][1] + due["b0"][1]) / 2
+        cx, cy = due["centro0"][0] + mx, due["centro0"][1] + my
+        hx, hy = due["half0"][0] * s, due["half0"][1] * s
+        ca, sa = math.cos(ang), math.sin(ang)
+        hx, hy = hx * ca - hy * sa, hx * sa + hy * ca
+        due["pos"] = ((cx - hx, cy - hy), (cx + hx, cy + hy))
+        sw, sh = self.driver.schermo()
+        self.zoom_barra = {"x0": round((cx - hx) / sw, 4), "y0": round((cy - hy) / sh, 4),
+                           "x1": round((cx + hx) / sw, 4), "y1": round((cy + hy) / sh, 4),
+                           "dist": round(s, 3), "modo": due["tipo"]}
+        if due["tipo"] == "tocco":
+            (ax, ay), (bx, by) = due["pos"]
+            self._contatti([(0, ax, ay, "muovi"), (1, bx, by, "muovi")])
+        elif due["tipo"] == "rotella":
+            k = self.PASSI_ZOOM / math.log(2) * self.sensibilita
+            passi = int((math.log(s) - math.log(due["s_prec"])) * k)
+            if passi:
+                self.driver.zoom_ctrl(passi)
+                due["s_prec"] *= math.exp(passi / k)
+                self._segna_hud(f"ZOOM {'+' if passi > 0 else '−'}", 0.5)
+        elif abs(s - due["s_prec"]) >= 0.06 and t - due["t_fin"] >= 0.09:
+            self.driver.scala_finestra_attiva(max(0.84, min(1.18, s / due["s_prec"])))
+            self._segna_hud("FINESTRA +" if s > due["s_prec"] else "FINESTRA −", 0.5)
+            due["s_prec"], due["t_fin"] = s, t

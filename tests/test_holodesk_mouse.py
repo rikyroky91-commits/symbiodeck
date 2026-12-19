@@ -15,9 +15,14 @@ from jarvis.holodesk_mouse import MouseManiVR  # noqa: E402
 
 
 class _DriverFinto:
-    def __init__(self):
+    """Schermo 1920x1080 finto: registra tocchi, mouse e tastiera."""
+
+    def __init__(self, tocco=True, classe="Chrome_WidgetWin_1", pagina=True):
         self.xy = (960, 540)
         self.eventi = []
+        self.tocco_pronto = tocco
+        self.classe = classe
+        self.davanti = pagina
 
     def schermo(self):
         return (1920, 1080)
@@ -29,11 +34,24 @@ class _DriverFinto:
         self.xy = (x, y)
         self.eventi.append(("sposta", x, y))
 
+    def tocco(self, contatti):
+        for c in contatti:
+            self.eventi.append(("tocco",) + tuple(c))
+        return True
+
     def sinistra_giu(self):
         self.eventi.append(("giu",))
 
     def sinistra_su(self):
         self.eventi.append(("su",))
+
+    def clic(self, x, y):
+        self.xy = (x, y)
+        self.eventi.append(("clic", x, y))
+
+    def doppio_clic(self, x, y):
+        self.xy = (x, y)
+        self.eventi.append(("doppio", x, y))
 
     def clic_destro(self):
         self.eventi.append(("destro",))
@@ -48,115 +66,366 @@ class _DriverFinto:
         self.eventi.append(("scala_win", round(f, 2)))
         return True
 
+    def esegui_menu(self, voce):
+        self.eventi.append(("menu", voce))
+        return True
 
-def _mano(x=0.5, y=0.5, pinch=False, medio=False, gesto="indice"):
-    return {"cursore": [x, y], "pizzico": pinch, "pinch_medio": medio, "gesto": gesto}
+    def classe_finestra(self, x, y):
+        return self.classe
+
+    def pagina_davanti(self):
+        return self.davanti
+
+    def di(self, tipo):
+        return [e for e in self.eventi if e[0] == tipo]
+
+    def tocchi(self, fase=None):
+        return [e for e in self.eventi if e[0] == "tocco" and (fase is None or e[4] == fase)]
 
 
-def test_puntatore_click_doppio_e_drag():
-    t = [10.0]
-    drv = _DriverFinto()
-    mv = MouseManiVR(driver=drv, orologio=lambda: t[0], margine=0.1)
+def _mano(x=0.5, y=0.5, pinch=False, medio=False, gesto="indice", slot=0, tenuta=0, palmo=None):
+    m = {"slot": slot, "cursore": [x, y], "pizzico": pinch, "pinch_medio": medio,
+         "gesto": "pinch" if pinch else gesto, "tenuta_ms": tenuta}
+    if palmo:
+        m["palmo_scala"] = palmo
+    return m
+
+
+def _motore(**kw):
+    drv = _DriverFinto(**kw)
+    mv = MouseManiVR(driver=drv, orologio=lambda: 0.0, margine=0.1)
     mv.imposta_attivo(True)
-
-    # Il pizzico preme solo dopo PINCH_MIN_S a mano ferma (niente clic da un fotogramma)
-    mv.aggiorna([_mano(0.5, 0.5)], ora=10.0)
-    mv.aggiorna([_mano(0.5, 0.5, pinch=True, gesto="pinch")], ora=10.03)
-    assert ("giu",) not in drv.eventi
-    mv.aggiorna([_mano(0.5, 0.5, pinch=True, gesto="pinch")], ora=10.12)
-    assert ("giu",) in drv.eventi
-    # rilascio dopo 2 fotogrammi senza pizzico -> CLIC
-    mv.aggiorna([_mano(0.5, 0.5, pinch=False)], ora=10.18)
-    assert ("su",) not in drv.eventi
-    mv.aggiorna([_mano(0.5, 0.5, pinch=False)], ora=10.21)
-    assert ("su",) in drv.eventi and mv.stato()["azione"] == "CLIC"
-
-    # Secondo pinch vicino -> DOPPIO CLIC
-    mv.aggiorna([_mano(0.5, 0.5, pinch=True, gesto="pinch")], ora=10.28)
-    mv.aggiorna([_mano(0.5, 0.5, pinch=True, gesto="pinch")], ora=10.37)
-    assert mv.stato()["azione"] == "DOPPIO CLIC"
-
-    # Drag: un fotogramma ballerino senza pizzico non lascia cadere il trascinamento
-    mv.aggiorna([_mano(0.65, 0.55, pinch=True, gesto="pinch")], ora=10.50)
-    assert mv.stato()["trascinando"] is True and mv.stato()["azione"] == "TRASCINA"
-    mv.aggiorna([_mano(0.66, 0.55, pinch=False)], ora=10.53)
-    assert mv.stato()["trascinando"] is True
-    mv.aggiorna([_mano(0.67, 0.55, pinch=True, gesto="pinch")], ora=10.56)
-    # Rilascio sicuro quando sparisce la mano
-    mv.aggiorna([], ora=10.70)
-    assert mv.stato()["trascinando"] is False
+    return drv, mv
 
 
-def test_pizzico_a_mano_in_movimento_non_clicca():
-    drv = _DriverFinto()
-    mv = MouseManiVR(driver=drv, orologio=lambda: 1.0)
-    mv.imposta_attivo(True)
-    for i in range(10):                      # la mano attraversa l'inquadratura pizzicando: nessun clic
-        mv.aggiorna([_mano(0.30 + i * 0.03, 0.5, pinch=True, gesto="pinch")], ora=1.0 + i * 0.033)
-    assert ("giu",) not in drv.eventi
-    for i in range(5):                       # si ferma: ora il pizzico preme
-        mv.aggiorna([_mano(0.57, 0.5, pinch=True, gesto="pinch")], ora=1.4 + i * 0.033)
-    assert ("giu",) in drv.eventi
+def _passi(mv, t0, n, **mano):
+    """n fotogrammi a 30 fps con la stessa mano; restituisce il tempo dopo l'ultimo."""
+    for k in range(n):
+        mv.aggiorna([_mano(**mano)], ora=t0 + k / 30)
+    return t0 + n / 30
 
 
-def test_zona_segue_la_mano_agli_angoli():
-    drv = _DriverFinto()
-    mv = MouseManiVR(driver=drv, orologio=lambda: 1.0)
-    mv.imposta_attivo(True)
-    mv.imposta_zona(0.47, 0.63, 0.42, 0.69)
-    sw, sh = drv.schermo()
-    # l'utente si è spostato: la mano sta più a destra della zona calibrata, eppure arriva in alto a sinistra
-    assert mv._mappa(0.80, 0.30) == (sw - 1, 0)          # oltre i bordi: la zona si sposta con la mano
-    assert mv._mappa(0.80 - 0.16, 0.30) == (0, 0)        # larga sempre 0,16: 0,16 più a sinistra = angolo sinistro
-    assert mv._mappa(0.80 - 0.16, 0.30 + 0.27) == (0, sh - 1)
+def test_clic_preciso_nel_punto_di_prima_del_pizzico():
+    """Chiudendo le dita la mano scende un po': il clic va dove si puntava PRIMA, e parte quando si riapre."""
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 10, x=0.5, y=0.5)
+    t = _passi(mv, t, 6, x=0.51, y=0.51, pinch=True)      # la mano si sposta di 0,1 palmi mentre si chiude
+    assert not drv.di("clic") and not drv.tocchi()       # niente finché non si capisce cosa vuoi
+    assert mv.stato()["puntatori"][0]["contatto"]
+    t = _passi(mv, t, 3, x=0.51, y=0.51)
+    clic = drv.di("clic")
+    assert len(clic) == 1 and abs(clic[0][1] - 960) <= 6 and abs(clic[0][2] - 540) <= 6, drv.eventi
+    assert mv.stato()["azione"] == "CLIC" and not drv.tocchi()
 
 
-def test_clic_destro_e_scroll():
-    drv = _DriverFinto()
-    mv = MouseManiVR(driver=drv, orologio=lambda: 1.0)
-    mv.imposta_attivo(True)
+def test_pizzico_lungo_ma_fermo_resta_un_clic():
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 5)
+    t = _passi(mv, t, 24, pinch=True)                      # 0,8 s: prima Windows lo leggeva quasi come «tieni premuto»
+    t = _passi(mv, t, 3)
+    assert len(drv.di("clic")) == 1 and not drv.di("destro")
 
-    mv.aggiorna([_mano(0.5, 0.5, medio=True, gesto="pinch_medio")], ora=1.0)
-    mv.aggiorna([_mano(0.5, 0.5, medio=True, gesto="pinch_medio")], ora=1.25)
+
+def test_tenere_fermo_un_secondo_e_tasto_destro():
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 5)
+    t = _passi(mv, t, 36, pinch=True)
+    assert drv.di("destro") and mv.stato()["azione"] == "CLIC DESTRO"
+    t = _passi(mv, t, 3)
+    assert not drv.di("clic")
+
+
+def test_un_fotogramma_di_pizzico_non_tocca():
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 5)
+    mv.aggiorna([_mano(pinch=True)], ora=t)
+    _passi(mv, t + 0.04, 4)
+    assert not drv.tocchi() and not drv.di("clic"), drv.eventi
+
+
+def test_trascina_solo_oltre_mezzo_palmo():
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 10, palmo=0.1)
+    t = _passi(mv, t, 3, pinch=True, palmo=0.1)
+    t = _passi(mv, t, 8, x=0.53, y=0.5, pinch=True, palmo=0.1)     # 0,3 palmi: ancora un clic
+    assert not drv.tocchi() and not mv.stato()["trascinando"]
+    t = _passi(mv, t, 12, x=0.62, y=0.5, pinch=True, palmo=0.1)    # 1,2 palmi: trascina col dito vero
+    assert mv.stato()["trascinando"] and drv.tocchi("giu") and drv.tocchi("muovi")[-1][2] > drv.tocchi("giu")[0][2]
+    t = _passi(mv, t, 3, x=0.62, y=0.5, palmo=0.1)
+    assert drv.tocchi("su") and mv.stato()["azione"] == "RILASCIO" and not drv.di("clic")
+
+
+def test_trascinare_su_esplora_file_usa_il_mouse():
+    drv, mv = _motore(classe="CabinetWClass")
+    t = _passi(mv, 1.0, 10)
+    t = _passi(mv, t, 3, pinch=True)
+    t = _passi(mv, t, 10, x=0.65, pinch=True)
+    assert drv.di("giu") and not drv.tocchi()                       # sposta il file, non scorre
+    t = _passi(mv, t, 3, x=0.65)
+    assert drv.di("su")
+
+
+def test_doppio_clic_nello_stesso_punto():
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 10)
+    t = _passi(mv, t, 3, pinch=True)
+    t = _passi(mv, t, 3)
+    primo = drv.di("clic")[0]
+    t = _passi(mv, t, 2, x=0.508)                                   # secondo pizzico spostato di 20 px
+    t = _passi(mv, t, 3, x=0.508, pinch=True)
+    t = _passi(mv, t, 3, x=0.508)
+    doppi = drv.di("doppio")
+    assert doppi and doppi[0][1:] == primo[1:], drv.eventi
+    assert len(drv.di("clic")) == 1 and mv.stato()["azione"] == "DOPPIO CLIC"
+
+
+def test_rilascio_sicuro_mano_persa():
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 10)
+    t = _passi(mv, t, 3, pinch=True)
+    t = _passi(mv, t, 10, x=0.65, pinch=True)
+    assert drv.tocchi("giu")
+    mv.aggiorna([], ora=t)
+    assert not drv.tocchi("su")                       # un buco del tracker non solleva il dito
+    for k in range(4):
+        mv.aggiorna([], ora=t + (k + 1) / 30)
+    assert drv.tocchi("su") and mv.stato()["fase"] != "giu"
+
+
+def test_due_mani_due_dita():
+    """Modalità «dita»: la mano che punta (la destra) pizzica, poi l'altra: due dita vere, pinch-out = si allontanano."""
+    drv, mv = _motore()
+    mv.modalita_zoom = "dita"
+    t = 1.0
+    for k in range(10):
+        mv.aggiorna([_mano(0.75, 0.5, slot=0), _mano(0.45, 0.5, slot=1, gesto="mano_aperta")], ora=t)
+        t += 1 / 30
+    for k in range(3):
+        mv.aggiorna([_mano(0.75, 0.5, pinch=True, slot=0), _mano(0.45, 0.5, slot=1)], ora=t)
+        t += 1 / 30
+    assert not drv.tocchi("giu")                      # un pizzico da solo non tocca ancora niente
+    for k in range(2):
+        mv.aggiorna([_mano(0.75, 0.5, pinch=True, slot=0), _mano(0.45, 0.5, pinch=True, slot=1)], ora=t)
+        t += 1 / 30
+    giu = drv.tocchi("giu")
+    assert {g[1] for g in giu} == {0, 1}, drv.eventi
+    for k in range(8):                                # le mani si allontanano
+        d = 0.02 * (k + 1)
+        mv.aggiorna([_mano(0.75 + d, 0.5, pinch=True, slot=0), _mano(0.45 - d, 0.5, pinch=True, slot=1)], ora=t)
+        t += 1 / 30
+    ultimi = [e for e in drv.tocchi("muovi")][-2:]
+    dist = abs(ultimi[0][2] - ultimi[1][2])
+    assert dist > MouseManiVR.DISTANZA_DUE_DITA * 1.3, ultimi
+    assert all(MouseManiVR.BORDO <= e[2] <= 1915 for e in ultimi)
+    for k in range(3):
+        mv.aggiorna([_mano(0.3, 0.5, slot=0), _mano(0.9, 0.5, slot=1)], ora=t)
+        t += 1 / 30
+    assert {e[1] for e in drv.tocchi("su")} == {0, 1} and mv.stato()["fase"] in ("aspetta", "libero")
+
+
+def test_due_mani_di_serie_ctrl_rotella():
+    drv, mv = _motore()
+    t = 1.0
+    for k in range(10):
+        mv.aggiorna([_mano(0.45, 0.5, slot=0), _mano(0.75, 0.5, slot=1)], ora=t)
+        t += 1 / 30
+    for k in range(10):
+        d = 0.015 * k
+        mv.aggiorna([_mano(0.45 - d, 0.5, pinch=True, slot=0), _mano(0.75 + d, 0.5, pinch=True, slot=1)], ora=t)
+        t += 1 / 30
+    zoom = [e for e in drv.eventi if e[0] == "zoom"]
+    assert zoom and all(e[1] > 0 for e in zoom) and not drv.tocchi("giu"), drv.eventi
+
+
+def test_pinch_finestra():
+    drv, mv = _motore()
+    mv.modalita_zoom = "finestra"
+    t = 1.0
+    for k in range(12):
+        d = 0.02 * k
+        mv.aggiorna([_mano(0.45 - d, 0.5, pinch=True, slot=0), _mano(0.75 + d, 0.5, pinch=True, slot=1)], ora=t)
+        t += 0.1
+    assert any(e[0] == "scala_win" and e[1] > 1 for e in drv.eventi)
+
+
+def test_clic_destro():
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 3)
+    t = _passi(mv, t, 8, medio=True, gesto="pinch_medio")
     assert ("destro",) in drv.eventi
 
-    mv.aggiorna([_mano(0.5, 0.6, gesto="vittoria")], ora=1.40)
-    mv.aggiorna([_mano(0.5, 0.4, gesto="vittoria")], ora=1.50)
-    assert any(e[0] == "rotella" and e[1] > 0 for e in drv.eventi)
-
-
-def test_pinch_in_out_zoom_e_finestra():
-    drv = _DriverFinto()
-    mv = MouseManiVR(driver=drv, orologio=lambda: 1.0)
-    mv.imposta_attivo(True)
-
-    # Pinch out (allarga) -> zoom +
-    mv.aggiorna([_mano(0.4, 0.5, pinch=True), _mano(0.6, 0.5, pinch=True)], ora=1.0)
-    mv.aggiorna([_mano(0.25, 0.5, pinch=True), _mano(0.75, 0.5, pinch=True)], ora=1.15)
-    assert any(e[0] == "zoom" and e[1] > 0 for e in drv.eventi)
-    assert mv.stato()["zoom_barra"] is not None
-
-    # Pinch in (avvicina) -> zoom -
-    mv.aggiorna([_mano(0.45, 0.5, pinch=True), _mano(0.55, 0.5, pinch=True)], ora=1.30)
-    assert any(e[0] == "zoom" and e[1] < 0 for e in drv.eventi)
-
-    # Modalità finestra -> scala finestra attiva
-    drv.eventi.clear()
-    mv.modalita_zoom = "finestra"
-    mv.aggiorna([_mano(0.4, 0.5, pinch=True), _mano(0.6, 0.5, pinch=True)], ora=2.0)
-    mv.aggiorna([_mano(0.2, 0.5, pinch=True), _mano(0.8, 0.5, pinch=True)], ora=2.2)
-    assert any(e[0] == "scala_win" and e[1] > 1.0 for e in drv.eventi)
 
 
 def test_pausa_mouse_fisico():
-    drv = _DriverFinto()
-    mv = MouseManiVR(driver=drv, orologio=lambda: 5.0)
-    mv.imposta_attivo(True)
-    mv.aggiorna([_mano(0.5, 0.5)], ora=5.0)
-    # Simula spostamento improvviso del mouse fisico
-    drv.xy = (100, 100)
-    st = mv.aggiorna([_mano(0.52, 0.52)], ora=5.1)
-    assert st["in_pausa_mouse_fisico"] is True
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 3)
+    drv.xy = (100, 100)                               # l'utente prende il mouse
+    t = _passi(mv, t, 3, x=0.6)
+    assert mv.stato()["in_pausa_mouse_fisico"] and drv.xy == (100, 100)
+
+
+def test_maverick_al_lavoro_ferma_le_mani():
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 5)
+    t = _passi(mv, t, 3, pinch=True)
+    t = _passi(mv, t, 10, x=0.65, pinch=True)
+    assert drv.tocchi("giu")
+    mv.pausa_pilota = True
+    n = len(drv.eventi)
+    t = _passi(mv, t, 5, x=0.7, pinch=True)
+    assert drv.tocchi("su")                            # il dito si solleva subito
+    assert not [e for e in drv.eventi[n:] if e[0] == "sposta"]     # e il cursore resta a Maverick
+    assert mv.stato()["azione"] == "MAVERICK AL LAVORO"
+
+
+def test_modo_pagina_solo_con_holodesk_davanti():
+    drv = _DriverFinto(pagina=False)
+    mv = MouseManiVR(driver=drv, orologio=lambda: 0.0)
+    mv.pagina = True
+    _passi(mv, 1.0, 5, pinch=True)
+    assert not drv.eventi                              # pagina dietro: le mani non toccano niente
+    drv.davanti = True
+    _passi(mv, 2.0, 8)
+    assert any(e[0] == "sposta" for e in drv.eventi) and mv.stato()["modo"] == "pagina"
+
+
+def test_mira_assistita_va_al_centro_del_pulsante():
+    from jarvis.holodesk_bersagli import punto_di_tocco
+
+    class _Bersagli:
+        def richiedi(self, x, y):
+            pass
+
+        def ultimo(self, x=None, y=None, **kw):
+            return {"q": (960, 540), "t": 0, "rect": (975, 520, 1005, 550), "nome": "Chiudi", "tipo": "Button"}
+
+    drv, mv = _motore()
+    mv.assistito, mv.bersagli = True, _Bersagli()
+    t = _passi(mv, 1.0, 10)
+    t = _passi(mv, t, 3, pinch=True)
+    t = _passi(mv, t, 3)
+    assert drv.di("clic")[0][1:] == (990, 535), drv.eventi
+    assert mv.stato()["bersaglio"]["nome"] == "Chiudi"
+    # bersaglio lontano: il punto non si sposta; bersaglio grande: si resta dove si punta
+    assert punto_di_tocco(100, 100, {"rect": (500, 500, 520, 520)}, 30) == (100, 100)
+    assert punto_di_tocco(300, 210, {"rect": (100, 200, 900, 230)}, 30) == (300, 215)
+
+
+def test_zona_grande_quanto_la_mano():
+    """Mano vicina alla camera (palmo grande) = zona grande: la stessa precisione a qualunque distanza."""
+    drv, mv = _motore()
+    _passi(mv, 1.0, 40, palmo=0.13)
+    w_vicino = mv.zona[1] - mv.zona[0]
+    drv2, mv2 = _motore()
+    _passi(mv2, 1.0, 40, palmo=0.06)
+    w_lontano = mv2.zona[1] - mv2.zona[0]
+    assert 0.25 < w_vicino < 0.33 and 0.11 < w_lontano < 0.16, (w_vicino, w_lontano)
+    assert abs((mv.zona[3] - mv.zona[2]) - w_vicino) < 0.01      # schermo e camera 16:9: stessa misura
+
+
+def test_zona_segue_la_mano_agli_angoli():
+    drv, mv = _motore()
+    mv.imposta_zona(0.47, 0.63, 0.42, 0.69)
+    sw, sh = drv.schermo()
+    assert mv._mappa(0.80, 0.30) == (sw - 1, 0)          # oltre i bordi: la zona si sposta con la mano
+    assert mv._mappa(0.80 - 0.16, 0.30) == (0, 0)
+    assert mv._mappa(0.80 - 0.16, 0.30 + 0.27) == (0, sh - 1)
+
+
+def test_tracker_tiene_lo_slot_delle_mani():
+    """Il rilevatore dà le mani in ordine di punteggio: lo slot deve seguire la mano, non l'ordine."""
+    tr = hdp.TrackerMani.__new__(hdp.TrackerMani)
+
+    def mano(x):
+        pts = [[x, 0.6, 0.0]] * 21
+        return {"punti": [list(p) for p in pts]}
+
+    assert tr._assegna_slot([mano(0.3), mano(0.7)], 1.0) == [0, 1]
+    assert tr._assegna_slot([mano(0.71), mano(0.31)], 1.03) == [1, 0]     # ordine scambiato
+    assert tr._assegna_slot([mano(0.72)], 1.06) == [1]                     # resta solo la destra
+    assert tr._assegna_slot([mano(0.33), mano(0.72)], 1.09) == [0, 1]
+
+
+def _v_ferma(mv, t, n=18, x=0.5, y=0.5):
+    for k in range(n):
+        mv.aggiorna([_mano(x, y + (0.002 if k % 2 else 0.0), gesto="vittoria")], ora=t)
+        t += 1 / 30
+    return t
+
+
+def test_menu_con_la_v_e_scelta_col_pizzico():
+    from jarvis.holodesk_menu import VOCI
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 15)
+    xy = drv.xy
+    t = _v_ferma(mv, t, 8, x=0.53)                           # la V sposta le nocche: il puntatore non le segue
+    assert drv.xy == xy and mv.stato()["menu"] is None
+    t = _v_ferma(mv, t, 10, x=0.53)
+    st = mv.stato()
+    assert st["menu"] and len(st["menu"]["voci"]) == len(VOCI) and st["azione"] == "MENU"
+    assert drv.xy == xy and not drv.di("clic") and not drv.tocchi() and not drv.di("rotella")
+    # la mano torna a puntare e va su «Esplora file»
+    v = st["menu"]["voci"][2]
+    tx = 0.5 + (v["x"] - st["menu"]["x"]) * (mv.zona[1] - mv.zona[0])
+    ty = 0.5 + (v["y"] - st["menu"]["y"]) * (mv.zona[3] - mv.zona[2])
+    for k in range(40):
+        f = min(1.0, k / 15)
+        mv.aggiorna([_mano(0.5 + (tx - 0.5) * f, 0.5 + (ty - 0.5) * f)], ora=t)
+        t += 1 / 30
+    assert mv.stato()["menu"]["sel"] == 2, mv.stato()["menu"]
+    t = _passi(mv, t, 3, x=tx, y=ty, pinch=True)
+    t = _passi(mv, t, 3, x=tx, y=ty)
+    assert ("menu", "esplora") in drv.eventi and mv.stato()["menu"] is None
+    assert not drv.di("clic") and not drv.tocchi() and not drv.di("destro")
+
+
+def test_v_che_oscilla_apre_il_menu_e_non_scorre():
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 5)
+    for k in range(18):
+        mv.aggiorna([_mano(0.5, 0.55 - (k % 6) * 0.012, gesto="vittoria")], ora=t)
+        t += 1 / 30
+    assert not drv.di("rotella") and mv.stato()["menu"]
+
+
+def test_menu_pizzico_fuori_chiude_senza_aprire_niente():
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 5)
+    t = _v_ferma(mv, t)
+    assert mv.stato()["menu"]
+    t = _passi(mv, t, 5)                                     # al centro del menu: nessuna voce
+    t = _passi(mv, t, 3, pinch=True)
+    t = _passi(mv, t, 3)
+    assert mv.stato()["menu"] is None and not drv.di("menu") and not drv.di("clic")
+
+
+def test_menu_si_chiude_da_solo_e_la_stessa_v_non_lo_riapre():
+    drv, mv = _motore()
+    t = _passi(mv, 1.0, 5)
+    t = _v_ferma(mv, t)
+    assert mv.stato()["menu"]
+    t = _passi(mv, t + 9.0, 3)                               # 8 s senza scegliere
+    assert mv.stato()["menu"] is None and not drv.di("menu")
+    t = _v_ferma(mv, t)
+    assert mv.stato()["menu"]
+    mv.aggiorna([], ora=t)                                   # mano fuori dall'inquadratura
+    assert mv.stato()["menu"] is None
+    t = _v_ferma(mv, t, 30)                                  # V nuova: si riapre
+    assert mv.stato()["menu"]
+    t = _passi(mv, t, 3, pinch=True)
+    t = _passi(mv, t, 3)
+    t = _v_ferma(mv, t, 5)
+    assert mv.stato()["menu"] is None
+
+
+def test_puntare_e_pizzicare_non_apre_il_menu():
+    drv, mv = _motore()
+    t = 1.0
+    for k in range(6):
+        t = _passi(mv, t, 10, x=0.4 + k * 0.03)
+        t = _passi(mv, t, 3, x=0.4 + k * 0.03, pinch=True)
+    t = _passi(mv, t, 3)
+    assert mv.stato()["menu"] is None and not drv.di("menu") and drv.di("clic")
 
 
 def test_pinch_medio_classificatore():

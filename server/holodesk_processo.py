@@ -338,6 +338,30 @@ class TrackerMani:
         return {"punti": pts_norm, "conf": round(float(conf_val), 3),
                 "lato": "destra" if hand_val >= 0.5 else "sinistra"}
 
+    def _assegna_slot(self, stimate: list, t_ora: float) -> list[int]:
+        """Ogni mano tiene il suo slot da un fotogramma all'altro (il rilevatore le dà in ordine di punteggio, che
+        cambia: prima le due mani si scambiavano filtri, pizzico e puntatore a ogni fotogramma)."""
+        centri = [((m["punti"][0][0] + m["punti"][9][0]) / 2, (m["punti"][0][1] + m["punti"][9][1]) / 2)
+                  for m in stimate]
+        prec = getattr(self, "_centri_slot", [None, None])
+        vivi = [c if c is not None and t_ora - c[2] <= 0.5 else None for c in prec]
+
+        def costo(c, s):
+            return 0.05 if vivi[s] is None else math.hypot(c[0] - vivi[s][0], c[1] - vivi[s][1])
+
+        if len(centri) == 1:
+            slot = [min((0, 1), key=lambda s: (vivi[s] is None, costo(centri[0], s)))]
+        elif len(centri) == 2:
+            dritto = costo(centri[0], 0) + costo(centri[1], 1)
+            storto = costo(centri[0], 1) + costo(centri[1], 0)
+            slot = [0, 1] if dritto <= storto else [1, 0]
+        else:
+            slot = []
+        for c, s in zip(centri, slot):
+            prec[s] = (c[0], c[1], t_ora)
+        self._centri_slot = prec
+        return slot
+
     def analizza(self, frame_bgr, specchia: bool = True, ora: float | None = None) -> dict:
         """Analizza un frame BGR e restituisce mani, gesti, cursore smussato ed eventuali swipe."""
         t0 = time.monotonic()
@@ -350,11 +374,8 @@ class TrackerMani:
         palmi = self._rileva_palmi(rgb)
         mani_out = []
         swipe = ""
-        for idx, p in enumerate(palmi):
-            m = self._stima_mano(rgb, p)
-            if m is None:
-                continue
-            slot = min(idx, 1)
+        stimate = [m for m in (self._stima_mano(rgb, p) for p in palmi) if m is not None][:2]
+        for m, slot in zip(stimate, self._assegna_slot(stimate, t_ora)):
             info = classifica_gesto(m["punti"], era_pizzico=self._era_pizzico[slot])
             self._era_pizzico[slot] = info["pizzico"]
             cursore = self._filtri[slot].aggiorna(info["cursore"])
@@ -404,6 +425,7 @@ class TrackerMani:
                 self._filtri[s].azzera()
                 self._storia_palmo[s].clear()
 
+        mani_out.sort(key=lambda m: m["slot"])
         return {
             "mani": mani_out,
             "swipe": swipe,

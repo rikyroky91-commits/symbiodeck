@@ -11,6 +11,12 @@
   --ko: #ff4d5e;
 }
 * { box-sizing: border-box; }
+html { touch-action: pan-x pan-y; }   /* due mani sulla pagina: niente zoom del browser */
+#hud-mani {
+  position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 40; pointer-events: none;
+  font: 600 11.5px "Segoe UI", sans-serif; color: #e4e4e7; background: rgba(10,12,18,.72);
+  border: 1px solid rgba(255,255,255,.10); border-radius: 999px; padding: 4px 12px;
+}
 html, body {
   margin: 0;
   height: 100%;
@@ -89,6 +95,7 @@ button { cursor: pointer; }
 }
 .hpannello.attivo { border-color: var(--acc); box-shadow: 0 0 0 1px rgba(53,200,255,.35), 0 14px 36px rgba(0,0,0,.55); }
 .hpannello.nascosto { display: none; }
+.hp-testa, .hp-resize { touch-action: none; }   /* trascinati col tocco delle mani (pointer events) */
 .hp-testa {
   display: flex; align-items: center; justify-content: space-between;
   padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,.07);

@@ -208,6 +208,13 @@ class GestoreHoloDesk:
         self.meteo = Meteo(self.cartella_dati)
         self.facelock = FaceLock(self.cartella_dati)
         self.mouse_vr = MouseManiVR(orologio=orologio)
+        try:        # mira assistita con Maverick acceso: cosa c'è sotto il puntatore (UI Automation, thread a parte)
+            from jarvis.holodesk_bersagli import LettoreBersagli
+            self.mouse_vr.bersagli = LettoreBersagli()
+        except Exception:
+            self.mouse_vr.bersagli = None
+        # Maverick sta usando mouse e tastiera (lo aggiorna il pannello leggendo /jarvis/stato): le mani si fermano
+        self.pilota_occupato = False
 
         self._blocco = threading.RLock()
         self.maverick_attivo = True
@@ -244,8 +251,8 @@ class GestoreHoloDesk:
         self.calibrazione: dict | None = None
         try:
             z = json.loads(self.file_zona.read_text(encoding="utf-8"))
-            if z.get("punto") == "nocche":      # una calibrazione fatta con la punta dell'indice non vale più
-                self.mouse_vr.imposta_zona(z["x0"], z["x1"], z["y0"], z["y1"])
+            if z.get("k_palmi"):        # le calibrazioni di prima (zona fissa) non valgono più: la zona segue il palmo
+                self.mouse_vr.k_palmi = max(2.0, min(9.0, float(z["k_palmi"])))
         except (OSError, ValueError, KeyError, TypeError):
             pass
 
@@ -258,9 +265,14 @@ class GestoreHoloDesk:
             mano = f"; in mano: {self.pannello_in_mano}" if self.pannello_in_mano else ""
             mav = "acceso" if self.maverick_attivo else "spento"
             trb = "acceso" if self.turbo else "spento"
+            b = self.mouse_vr.bersaglio
+            indica = ""
+            if b and b.get("nome") and self.mouse_vr.puntatori:
+                # Maverick sa cosa sta indicando l'utente con la mano («aprilo», «chiudi questo»)
+                indica = f"; con la mano l'utente sta indicando: «{b['nome']}» ({b.get('tipo', '')})"
             return (
-                f"Holo Desk attivo sul monitor principale (Maverick {mav}, Turbo {trb}); "
-                f"pannelli aperti: {', '.join(aperti) or 'nessuno'}{mano}."
+                f"Holo Desk attivo sul monitor principale (Maverick {mav}, Turbo {trb}; mani: "
+                f"{self.mouse_vr.modo()}); pannelli aperti: {', '.join(aperti) or 'nessuno'}{mano}{indica}."
             )
 
     def _ospita_pannello(self, tipo: str, **opzioni) -> bool:
@@ -423,6 +435,11 @@ class GestoreHoloDesk:
             ],
             "azione": st_m.get("azione", ""),
             "cursore_reale": self.mouse_vr.cursore_normalizzato(),
+            "puntatori": st_m.get("puntatori") or [],
+            "bersaglio": st_m.get("bersaglio"),
+            "menu": st_m.get("menu"),
+            "zoom_barra": st_m.get("zoom_barra"),
+            "maverick": bool(st_m.get("pausa_pilota")),
             "zona": list(self.mouse_vr.zona),
             "fps": self.fps_webcam,
             "modo": st_m.get("modalita_zoom", "zoom"),
@@ -571,12 +588,16 @@ class GestoreHoloDesk:
             # durante la calibrazione il mouse VR resta fermo: si registra solo fin dove arriva la mano
             if mani:
                 cx, cy = mani[0].get("cursore") or [0.5, 0.5]
-                cal["punti"].append((float(cx), float(cy)))
+                cal["punti"].append((float(cx), float(cy), float(mani[0].get("palmo_scala") or 0.0)))
             if self._orologio() >= cal["fino"]:
                 self._chiudi_calibrazione()
             self._invia_overlay_udp()
             return
-        # Aggiorna mouse VR a mani libere (se acceso dall'utente) + overlay Touch OS
+        # Le mani come touch screen: su tutto Windows (Mouse Mani / Touch OS) o solo sulla pagina di Holo Desk quando è
+        # in primo piano; mira assistita con Maverick acceso; ferme mentre Maverick usa mouse e tastiera
+        self.mouse_vr.pagina = self.holodesk_attivo and not self.demo_attiva
+        self.mouse_vr.assistito = self.maverick_attivo
+        self.mouse_vr.pausa_pilota = self.pilota_occupato
         self.mouse_vr.aggiorna(mani, ora=self._orologio())
         self._invia_overlay_udp()
 
@@ -685,7 +706,7 @@ class GestoreHoloDesk:
             return self.azzera_calibrazione()
         if az == "mouse_zoom_modo":
             modo = str(dati.get("modo") or "zoom").lower()
-            self.mouse_vr.modalita_zoom = "finestra" if modo == "finestra" else "zoom"
+            self.mouse_vr.modalita_zoom = modo if modo in ("finestra", "dita") else "zoom"
             return {"ok": True, "modalita_zoom": self.mouse_vr.modalita_zoom}
         return {"ok": False, "errore": esito.fallito("holodesk", f"azione sconosciuta: {az}")}
 
@@ -785,16 +806,24 @@ class GestoreHoloDesk:
         x0, x1, y0, y1 = q(xs, 0.05), q(xs, 0.95), q(ys, 0.05), q(ys, 0.95)
         bx, by = (x1 - x0) * 0.06, (y1 - y0) * 0.06
         zona = self.mouse_vr.imposta_zona(x0 + bx, x1 - bx, y0 + by, y1 - by)
+        # la zona diventa «quanti palmi»: così vale anche se poi ti avvicini o ti allontani dalla camera
+        palmi = sorted(p[2] for p in punti if len(p) > 2 and p[2] > 0)
+        if palmi:
+            palmo = palmi[len(palmi) // 2]
+            w = max(zona[1] - zona[0], (zona[3] - zona[2]) / self.mouse_vr.ASPETTO_CAMERA * 16 / 9)
+            self.mouse_vr.k_palmi = max(2.0, min(9.0, w * self.mouse_vr.ASPETTO_CAMERA / max(0.02, palmo)))
         try:
-            self.file_zona.write_text(json.dumps(dict(zip(("x0", "x1", "y0", "y1"), zona), punto="nocche")),
-                                      encoding="utf-8")
+            self.file_zona.write_text(json.dumps(dict(zip(("x0", "x1", "y0", "y1"), zona),
+                                                      k_palmi=round(self.mouse_vr.k_palmi, 3))), encoding="utf-8")
         except OSError:
             pass
-        self.ultima_calibrazione = {"ok": True, "zona": list(zona), "punti": len(punti)}
+        self.ultima_calibrazione = {"ok": True, "zona": list(zona), "punti": len(punti),
+                                    "k_palmi": round(self.mouse_vr.k_palmi, 2)}
 
     def azzera_calibrazione(self) -> dict:
         m = self.mouse_vr.margine
         zona = self.mouse_vr.imposta_zona(m, 1.0 - m, m, 1.0 - m)
+        self.mouse_vr.k_palmi = 4.0
         try:
             self.file_zona.unlink()
         except OSError:

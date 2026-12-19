@@ -1803,7 +1803,31 @@ class Gestore(BaseHTTPRequestHandler):
             hd.webcam_nome = str(self.server.cfg.get("webcam_nome") or "")
             hd.citta_meteo = str(self.server.cfg.get("citta_meteo") or "Roma")
             threading.Thread(target=self._allinea_holodesk_a_jarvis, args=(hd,), daemon=True).start()
+            threading.Thread(target=self._sorveglia_pilota, args=(hd,), daemon=True,
+                             name="holodesk-pilota").start()
         return hd
+
+    def _sorveglia_pilota(self, hd):
+        """Mentre Maverick lavora le mani di Holo Desk si fermano: il cursore mosso dalla mano gli spostava clic,
+        trascinamenti e scorrimenti («quando è attivo holo desk o touch os non funziona maverick», 2026-12-19)."""
+        import urllib.request
+        while True:
+            if not hd.holodesk_attivo or self.server.cfg.get("jarvis") is False:
+                hd.pilota_occupato = False
+                time.sleep(1.0)
+                continue
+            try:
+                r = urllib.request.Request(f"http://127.0.0.1:{PORTA_JARVIS}/jarvis/stato",
+                                           headers={"X-Token": self.server.cfg["token"]})
+                with urllib.request.urlopen(r, timeout=2) as risposta:
+                    d = json.loads(risposta.read() or b"{}")
+                hd.pilota_occupato = bool((d.get("pilota") or {}).get("occupato"))
+                imp = d.get("impostazioni") or {}
+                if "pilota_attivo" in imp:          # Maverick acceso/spento da Jarvis, dal tablet o dall'app
+                    hd.maverick_attivo = bool(imp["pilota_attivo"])
+            except (OSError, ValueError):
+                hd.pilota_occupato = False
+            time.sleep(0.4)
 
     def _allinea_holodesk_a_jarvis(self, hd):
         """Maverick e Turbo di Holo Desk partivano sempre «Maverick acceso, Turbo spento», anche con il pilota spento
