@@ -138,6 +138,23 @@ def rettangolo_pillola_attiva(larghezza_monitor: int, offset_x: int = 0, offset_
 # una finestrella arrotondata (jarvis/campo_scrivi.py, tkinter + DWM) messa nel primo posto del menu; le voci vanno sotto.
 CAMPO_LARGHEZZA, CAMPO_ALTEZZA = 560, 108
 
+# Zoom di Windows (2026-12-18, «la barra dove scrivere è fatta malissimo»): barra e menu erano in pixel fissi, al 200%
+# del PC di casa una barra di 560 px veri valeva 280 punti. All'avvio del processo SCALA_UI prende dpi/96 del monitor
+# principale e barra + menu crescono insieme (la sfera e la pillola restano com'erano). Nei test resta 1.
+SCALA_UI = 1.0
+
+
+def _su(v: int) -> int:
+    """Misura della barra o del menu moltiplicata per lo zoom di Windows."""
+    return int(round(v * SCALA_UI))
+
+
+def misure_menu(campo: bool = False):
+    """(larghezza della barra, altezza della barra, larghezza delle voci, altezza voce, spazio) in pixel veri.
+    Con la barra aperta le voci hanno la sua larghezza: sembrano un pannello solo."""
+    cl, ch = _su(CAMPO_LARGHEZZA), _su(CAMPO_ALTEZZA)
+    return cl, ch, (cl if campo else _su(MENU_LARGHEZZA)), _su(MENU_ALTEZZA_VOCE), _su(MENU_SPAZIO)
+
 # Scheda locale di conferma (idea da DeskDive): cliccabile solo con input fisico reale (mai clic sintetici/MCP).
 CONF_LARGHEZZA, CONF_ALTEZZA = 420, 114
 
@@ -168,8 +185,9 @@ def rettangoli_bottoni_conferma(larghezza_monitor: int, offset_x: int = 0, offse
 
 def _cima_menu(quante: int, offset_y: int, campo: bool, fondo):
     """y della prima riga del menu: sotto la sfera, o sopra se in fondo allo schermo non ci sta (sfera spostata giù)."""
-    passo = MENU_ALTEZZA_VOCE + MENU_SPAZIO
-    alto = (CAMPO_ALTEZZA + MENU_SPAZIO if campo else 0) + quante * passo
+    _cl, ch, _ml, mh, ms = misure_menu(campo)
+    passo = mh + ms
+    alto = (ch + ms if campo else 0) + quante * passo
     y = offset_y + MENU_Y
     if fondo is not None and y + alto > fondo:
         y = offset_y + 38 - 40 - alto
@@ -178,23 +196,59 @@ def _cima_menu(quante: int, offset_y: int, campo: bool, fondo):
 
 def rettangolo_campo(larghezza_monitor: int, quante: int, offset_x: int = 0, offset_y: int = 0, fondo=None,
                      schermo=None):
-    x0 = offset_x + (int(larghezza_monitor) - CAMPO_LARGHEZZA) // 2
+    cl, ch, _ml, _mh, _ms = misure_menu(True)
+    x0 = offset_x + (int(larghezza_monitor) - cl) // 2
     if schermo is not None:
         vx, _vy, vw, _vh = schermo
-        x0 = min(max(x0, vx + 8), vx + vw - CAMPO_LARGHEZZA - 8)
+        x0 = min(max(x0, vx + 8), vx + vw - cl - 8)
     y0 = _cima_menu(quante, offset_y, True, fondo)
-    return (x0, y0, x0 + CAMPO_LARGHEZZA, y0 + CAMPO_ALTEZZA)
+    return (x0, y0, x0 + cl, y0 + ch)
 
 
 def rettangoli_menu(larghezza_monitor: int, quante: int, offset_x: int = 0, offset_y: int = 0, campo=False,
                     fondo=None, schermo=None):
-    x0 = offset_x + (int(larghezza_monitor) - MENU_LARGHEZZA) // 2
+    _cl, ch, ml, mh, ms = misure_menu(campo)
+    x0 = offset_x + (int(larghezza_monitor) - ml) // 2
     if schermo is not None:
         vx, _vy, vw, _vh = schermo
-        x0 = min(max(x0, vx + 8), vx + vw - MENU_LARGHEZZA - 8)
-    passo = MENU_ALTEZZA_VOCE + MENU_SPAZIO
-    y = _cima_menu(quante, offset_y, campo, fondo) + (CAMPO_ALTEZZA + MENU_SPAZIO if campo else 0)
-    return [(x0, y + i * passo, x0 + MENU_LARGHEZZA, y + i * passo + MENU_ALTEZZA_VOCE) for i in range(quante)]
+        x0 = min(max(x0, vx + 8), vx + vw - ml - 8)
+    passo = mh + ms
+    y = _cima_menu(quante, offset_y, campo, fondo) + (ch + ms if campo else 0)
+    return [(x0, y + i * passo, x0 + ml, y + i * passo + mh) for i in range(quante)]
+
+
+# Scheda del menu: stessa palette della barra di scrittura (jarvis/campo_scrivi.py), una scheda sola con le righe
+MENU_SCHEDA = (0xFF18181B, 0xFF3A3A40)          # riempimento e bordo
+# icone di Segoe Fluent Icons (Windows 11) / Segoe MDL2 Assets: quelle Unicode dell'etichetta in Segoe UI venivano a
+# quadratini o storte (la pausa erano due blocchi) e il testo partiva ogni volta da un punto diverso
+ICONE_MENU = {"scrivi": "\ue765", "ferma": "\ue71a", "pausa": "\ue769", "riprendi": "\ue768", "apri": "\ue8a7",
+              "impostazioni": "\ue713", "centra": "\ue81d", "chiudi": "\ue711"}
+
+
+def testo_voce_menu(etichetta: str) -> str:
+    """L'etichetta senza il simbolo davanti («▶   Riprendi l'ascolto» → «Riprendi l'ascolto»): l'icona va a parte."""
+    pezzi = str(etichetta).split("   ", 1)
+    return pezzi[1].strip() if len(pezzi) == 2 else str(etichetta).strip()
+
+
+def colori_voce_menu(id_: str, sopra: bool):
+    """(riempimento della riga, testo, icona) ARGB di una voce: riga trasparente sulla scheda, grigia col mouse
+    sopra; «Chiudi Jarvis» in rosso."""
+    if id_ == "chiudi":
+        return (0xFF3A1F22, 0xFFFFC4C4, 0xFFF87171) if sopra else (0x00000000, 0xFFFF8A8A, 0xFFF87171)
+    return (0xFF2C2C31, 0xFFFFFFFF, 0xFFFFB341) if sopra else (0x00000000, 0xFFE4E4E7, 0xFF8E8E95)
+
+
+def voce_menu_sotto(stato, x: int, y: int, larghezza_monitor: int):
+    """Id della voce del menu sotto il mouse (x, y dello schermo), per evidenziarla; None se non ce n'è."""
+    if not stato.menu:
+        return None
+    ox, oy = stato.spostamento
+    for (id_, _), r in zip(stato.menu, rettangoli_menu(larghezza_monitor, len(stato.menu), ox, oy, stato.campo,
+                                                       stato.fondo, getattr(stato, "schermo", None))):
+        if punto_in_rettangolo(x, y, r):
+            return id_
+    return None
 
 
 def limita_spostamento(dx: int, dy: int, larghezza_monitor: int, schermo):
@@ -345,6 +399,7 @@ class StatoSovrimpressione:
         self.presenza = None
         self.menu = None             # [(id, etichetta)] mentre il menu della sfera è aperto
         self.menu_scadenza = 0.0
+        self.menu_sopra = None       # id della voce sotto il mouse (evidenziata)
         self.in_pausa = False        # Jarvis non ascolta (attivo=False nelle impostazioni)
         # Sfera piccola e ferma anche a riposo (2026-12-16, «non vedo il widget di jarvis»): se no non c'era niente
         # da cliccare per il menu. Impostazione sfera_sempre di Jarvis.
@@ -837,6 +892,7 @@ def dichiara_firme_gdiplus(gdiplus):
 
 # ---------------------------------------------------------------- Renderer Win32 + GDI+ (solo Windows)
 def _esegui_processo_windows():
+    global SCALA_UI
     if os.name != "nt":
         return
     user32 = ctypes.windll.user32
@@ -847,6 +903,10 @@ def _esegui_processo_windows():
         user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     except (AttributeError, OSError):
         pass
+    try:
+        SCALA_UI = max(1.0, min(3.0, user32.GetDpiForSystem() / 96.0))     # 2.0 al 200% (barra e menu)
+    except (AttributeError, OSError, ZeroDivisionError):
+        SCALA_UI = 1.0
 
     # Firme esplicite per evitare troncamenti di handle/puntatori a 64 bit su Windows
     kernel32.GetModuleHandleW.argtypes = [wt.LPCWSTR]
@@ -1209,18 +1269,31 @@ def _esegui_processo_windows():
     font = ctypes.c_void_p()
     font_small = ctypes.c_void_p()
     font_big = ctypes.c_void_p()
+    font_menu = ctypes.c_void_p()
+    font_icone = ctypes.c_void_p()
+    famiglia_icone = ctypes.c_void_p()
+    for nome_icone in ("Segoe Fluent Icons", "Segoe MDL2 Assets"):
+        if gdiplus.GdipCreateFontFamilyFromName(nome_icone, None, ctypes.byref(famiglia_icone)) == 0 and famiglia_icone:
+            gdiplus.GdipCreateFont(famiglia_icone, ctypes.c_float(15.0 * SCALA_UI), 0, 2, ctypes.byref(font_icone))
+            break
     str_fmt = ctypes.c_void_p()
     gdiplus.GdipCreateFontFamilyFromName("Segoe UI", None, ctypes.byref(font_family))
     if font_family:
         gdiplus.GdipCreateFont(font_family, ctypes.c_float(14.5), 1, 2, ctypes.byref(font))
         gdiplus.GdipCreateFont(font_family, ctypes.c_float(11.0), 0, 2, ctypes.byref(font_small))
         gdiplus.GdipCreateFont(font_family, ctypes.c_float(18.0), 1, 2, ctypes.byref(font_big))
+        # voci del menu: stessa misura delle pillole della barra di scrittura (13 px x zoom), non grassetto
+        gdiplus.GdipCreateFont(font_family, ctypes.c_float(13.5 * SCALA_UI), 0, 2, ctypes.byref(font_menu))
     gdiplus.GdipCreateStringFormat(0, 0, ctypes.byref(str_fmt))
     fmt_centro = ctypes.c_void_p()   # testo centrato nelle pillole
     gdiplus.GdipCreateStringFormat(0, 0, ctypes.byref(fmt_centro))
     if fmt_centro:
         gdiplus.GdipSetStringFormatAlign(fmt_centro, 1)       # StringAlignmentCenter
         gdiplus.GdipSetStringFormatLineAlign(fmt_centro, 1)
+    fmt_riga = ctypes.c_void_p()     # a sinistra, centrato in verticale (voci del menu)
+    gdiplus.GdipCreateStringFormat(0, 0, ctypes.byref(fmt_riga))
+    if fmt_riga:
+        gdiplus.GdipSetStringFormatLineAlign(fmt_riga, 1)
 
     # Riquadro della sfera con la pillola (in alto al centro del monitor principale), in coordinate del DIB
     hud_w, hud_h = min(HUD_LARGHEZZA, vw), min(HUD_ALTEZZA, vh)
@@ -1289,6 +1362,25 @@ def _esegui_processo_windows():
             rect = _RECTF(float(x), float(y), float(w), float(h))
             gdiplus.GdipDrawString(g, str(txt), -1, fnt, ctypes.byref(rect), fmt or str_fmt, b)
             gdiplus.GdipDeleteBrush(b)
+
+        def _riquadro(x, y, w, h, r, riempi, bordo, spessore=1.0):
+            """Rettangolo con gli angoli arrotondati (raggio r), come i pulsanti della barra di scrittura."""
+            path = ctypes.c_void_p()
+            if gdiplus.GdipCreatePath(0, ctypes.byref(path)) != 0 or not path:
+                return False
+            d = float(max(1, min(2 * r, w, h)))
+            for ax, ay, ang in ((x, y, 180), (x + w - d, y, 270), (x + w - d, y + h - d, 0), (x, y + h - d, 90)):
+                gdiplus.GdipAddPathArc(path, ctypes.c_float(ax), ctypes.c_float(ay), ctypes.c_float(d),
+                                       ctypes.c_float(d), ctypes.c_float(ang), ctypes.c_float(90))
+            gdiplus.GdipClosePathFigure(path)
+            b = _brush(riempi)
+            gdiplus.GdipFillPath(g, b, path)
+            gdiplus.GdipDeleteBrush(b)
+            p = _pen(bordo, spessore)
+            gdiplus.GdipDrawPath(g, p, path)
+            gdiplus.GdipDeletePen(p)
+            gdiplus.GdipDeletePath(path)
+            return True
 
         def _pillola(x, y, w, h, riempi, bordo):
             # Rettangolo con i lati corti a semicerchio: due archi chiusi in un percorso
@@ -1423,19 +1515,17 @@ def _esegui_processo_windows():
             pw, ph = 380, 38
             px = sfera_ox + (pw_prim - pw) // 2
             py = sfera_oy + 74
-            bg_p = _brush(0xE0030A14)
-            gdiplus.GdipFillRectangle(g, bg_p, ctypes.c_float(px), ctypes.c_float(py),
-                                      ctypes.c_float(pw), ctypes.c_float(ph))
-            gdiplus.GdipDeleteBrush(bg_p)
-            pb = _pen(_colore_argb(col_hex, 200), 1.8)
-            gdiplus.GdipDrawRectangle(g, pb, ctypes.c_float(px), ctypes.c_float(py),
-                                      ctypes.c_float(pw), ctypes.c_float(ph))
-            gdiplus.GdipDeletePen(pb)
+            # pillola scura arrotondata come quella a riposo (era un rettangolo blu notte col bordo azzurro, 2026-12-18)
+            _pillola(px, py, pw, ph, 0xF21C1C1F, _colore_argb(col_hex, 150))
+            b_dot = _brush(_colore_argb(col_hex, 235))
+            gdiplus.GdipFillEllipse(g, b_dot, ctypes.c_float(px + 15), ctypes.c_float(py + ph / 2 - 4.5),
+                                    ctypes.c_float(9), ctypes.c_float(9))
+            gdiplus.GdipDeleteBrush(b_dot)
 
             base_txt = stato.avviso["testo"] if stato.avviso else (
                 (stato.didascalia or stile["etichetta"]) if stato.attivo else stile["etichetta"])
             hud_txt = f"{base_txt} ▍" if (anim == "battito_scrive" and int(ora * 3) % 2 == 0) else base_txt
-            _testo(hud_txt, px + 14, py + 9, pw - 58, 22, 0xFFE6F7FF, font)
+            _testo(hud_txt, px + 32, py, pw - 76, ph, 0xFFF4F4F5, font, fmt_riga)
 
             # Pulsante circolare STOP a destra della pillola
             if stato.attivo:
@@ -1497,13 +1587,22 @@ def _esegui_processo_windows():
 
         # 2c. Menu della sfera: pulsanti di vetro sotto la pillola (vedi clic_hud)
         if stato.menu:
-            for (id_, etichetta), (mx0, my0, mx1, my1) in zip(
-                    stato.menu, rettangoli_menu(pw_prim, len(stato.menu), sfera_ox, sfera_oy, stato.campo,
-                                                stato.fondo - vy, (0, 0, vw, vh))):
-                bordo = 0xF0FF5468 if id_ == "chiudi" else _colore_argb(col_hex, 210)
-                if _pillola(mx0, my0, mx1 - mx0, my1 - my0, 0xE8061019, bordo):
-                    _testo(etichetta, mx0 + 22, my0 + 10, mx1 - mx0 - 34, 22,
-                           0xFFFFD6DC if id_ == "chiudi" else 0xFFE6F7FF, font)
+            righe_menu = rettangoli_menu(pw_prim, len(stato.menu), sfera_ox, sfera_oy, stato.campo,
+                                         stato.fondo - vy, (0, 0, vw, vh))
+            if righe_menu:
+                x0s, y0s = righe_menu[0][0], righe_menu[0][1]
+                _riquadro(x0s, y0s, righe_menu[0][2] - x0s, righe_menu[-1][3] - y0s, _su(12),
+                          MENU_SCHEDA[0], MENU_SCHEDA[1], max(1.0, SCALA_UI * 0.75))
+            for (id_, etichetta), (mx0, my0, mx1, my1) in zip(stato.menu, righe_menu):
+                riempi, col_t, col_i = colori_voce_menu(id_, stato.menu_sopra == id_)
+                pad = _su(6)
+                if riempi >> 24:
+                    _riquadro(mx0 + pad, my0 + pad, mx1 - mx0 - 2 * pad, my1 - my0 - 2 * pad, _su(8), riempi, riempi)
+                x_icona = mx0 + pad + _su(14)
+                if font_icone and id_ in ICONE_MENU:
+                    _testo(ICONE_MENU[id_], x_icona, my0, _su(20), my1 - my0, col_i, font_icone, fmt_centro)
+                _testo(testo_voce_menu(etichetta), x_icona + _su(34), my0, mx1 - x_icona - _su(40), my1 - my0,
+                       col_t, font_menu or font, fmt_riga)
 
         # 3. Cursore olografico Jarvis animato (scia + puntatore + ripple)
         if stato.cursore:
@@ -1712,6 +1811,7 @@ def _esegui_processo_windows():
     ultimo_padre = 0.0
 
     msg = wt.MSG()
+    pt_mouse = wt.POINT()
     ultimo_draw = 0.0
     sporco = True
     try:
@@ -1765,6 +1865,13 @@ def _esegui_processo_windows():
                 else:
                     stato.menu = None
                     _azione_menu(azione)
+                sporco = True
+            # voce del menu sotto il mouse: si evidenzia (feedback al passaggio, 2026-12-18)
+            sopra = None
+            if stato.menu and user32.GetCursorPos(ctypes.byref(pt_mouse)):
+                sopra = voce_menu_sotto(stato, pt_mouse.x, pt_mouse.y, pw_prim)
+            if sopra != stato.menu_sopra:
+                stato.menu_sopra = sopra
                 sporco = True
             # il campo per scrivere vive col menu: chiuso il menu si chiude, chiuso lui (Invio, Esc) si chiude il menu
             pc = campo["proc"]
@@ -1824,6 +1931,14 @@ def _esegui_processo_windows():
             gdiplus.GdipDeleteStringFormat(str_fmt)
         if fmt_centro:
             gdiplus.GdipDeleteStringFormat(fmt_centro)
+        if fmt_riga:
+            gdiplus.GdipDeleteStringFormat(fmt_riga)
+        if font_menu:
+            gdiplus.GdipDeleteFont(font_menu)
+        if font_icone:
+            gdiplus.GdipDeleteFont(font_icone)
+        if famiglia_icone:
+            gdiplus.GdipDeleteFontFamily(famiglia_icone)
         gdi32.SelectObject(mem_dc, old_bmp)
         gdi32.DeleteObject(dib)
         gdi32.DeleteDC(mem_dc)

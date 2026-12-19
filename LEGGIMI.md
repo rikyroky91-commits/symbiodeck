@@ -2488,6 +2488,32 @@ che si fermano a 4, «Inviato ✓» verde, chiusura dopo l'invio. Suite `tests/t
 fallito, non ripetuto nei due giri dopo). **Non provato**: lo stato rosso «Non inviato» a schermo (lo schermo si è
 spento durante la prova) e l'apertura dalla sfera vera con Jarvis acceso.
 
+### Seconda passata: barra e menu come un pannello solo, con lo zoom di Windows (2026-12-19)
+Richiesta: «ma non è cambiato niente fa sempre schifo e la barra dove scrivere è fatta malissimo».
+- «Non è cambiato niente» era vero: Jarvis gira dalla cartella `pc-panel`, rimasta 2 commit indietro, quindi apriva
+  ancora la barra vecchia. Fatto `git pull` lì (nessuna modifica locale sui file tracciati).
+- Al 200% del PC di casa barra e menu erano minuscoli (560 px veri = 280 punti). `sovrimpressione.py` legge lo zoom
+  all'avvio (`SCALA_UI = GetDpiForSystem() / 96`): barra e voci del menu crescono insieme (al 200% la barra è
+  1120 × 216 px e `campo_scrivi` scala font e margini da sola). Sfera e pillola restano com'erano. Nei test
+  `SCALA_UI` resta 1, quindi le misure di prima non cambiano.
+- Il menu sotto la barra era fatto di pillole blu notte con bordo azzurro, ciascuna staccata, con simboli Unicode
+  storti (la pausa erano due blocchi) e il testo che partiva da punti diversi. Ora è una scheda unica scura
+  `#18181B` larga come la barra, con le righe, icone di Segoe Fluent Icons in una colonna fissa e il testo allineato;
+  «Chiudi Jarvis» in rosso.
+- Feedback al passaggio del mouse anche sul menu: ogni giro del ciclo legge il cursore (`voce_menu_sotto()`, stessa
+  geometria dei clic) e la riga sotto diventa grigia con l'icona ambra.
+- La pillola che compare mentre Maverick lavora (e col menu aperto, «PILOTA LIVE») era un rettangolo blu notte
+  col bordo azzurro: ora è una pillola scura arrotondata col pallino colorato, come quella a riposo (stessa
+  posizione e misure, quindi i clic non cambiano).
+- Test in più in `tests/test_campo_scrivi_grafica.py`: misure a zoom 1 e 2, voci allineate alla barra, voce
+  evidenziata = voce che il clic prende, icone per tutte le voci.
+
+**Provato** dal vivo con una sovrimpressione di prova registrabile (script fuori dalla repo, chiusa dopo pochi
+secondi, Jarvis vero non toccato): menu, barra e pillola al 200% e hover su «Apri Symbiodeck». `tests/tutti.py`
+71 ok + `test_idee_pilota` instabile (dipende dalla finestra in primo piano, da solo passa). **Non provato** con la
+sfera vera: la sovrimpressione nuova parte solo quando si riavvia Jarvis (la barra invece si rilancia a ogni
+apertura). Finché non si riavvia, la sfera vecchia passa ancora il riquadro piccolo.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

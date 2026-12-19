@@ -101,6 +101,73 @@ def test_stati_hover_e_premuto_si_distinguono():
     assert len(contorni) == 4
 
 
+# ---- menu della sfera con la barra (sovrimpressione.py): zoom di Windows, scheda unica, hover
+def _stato_menu(s, campo=True):
+    st = s.StatoSovrimpressione()
+    st.sempre = True
+    st.apri_menu(completo=False)
+    st.campo = campo
+    st.fondo = 2160
+    st.schermo = (0, 0, 3840, 2160)
+    return st
+
+
+def test_menu_e_barra_crescono_con_lo_zoom_e_restano_allineati():
+    from jarvis import sovrimpressione as s
+    prima = s.SCALA_UI
+    try:
+        for scala, w in ((1.0, 1920), (2.0, 3840)):
+            s.SCALA_UI = scala
+            st = _stato_menu(s)
+            n = len(st.menu)
+            campo = s.rettangolo_campo(w, n, 0, 0, st.fondo, st.schermo)
+            righe = s.rettangoli_menu(w, n, 0, 0, True, st.fondo, st.schermo)
+            assert campo[2] - campo[0] == int(560 * scala) and campo[3] - campo[1] == int(108 * scala)
+            # la barra che la sfera passa a campo_scrivi ha la scala giusta
+            assert cs.scala(campo[2] - campo[0], campo[3] - campo[1]) == scala
+            for r in righe:   # voci larghe come la barra, sotto di lei, senza sovrapporsi
+                assert (r[0], r[2]) == (campo[0], campo[2]) and r[1] >= campo[3]
+                assert r[3] - r[1] == int(40 * scala)
+            for a, b in zip(righe, righe[1:]):
+                assert b[1] > a[3]
+            # senza barra (tasto destro) il menu resta stretto
+            stretto = s.rettangoli_menu(w, n, 0, 0, False, st.fondo, st.schermo)
+            assert stretto[0][2] - stretto[0][0] == int(280 * scala)
+    finally:
+        s.SCALA_UI = prima
+
+
+def test_voce_sotto_il_mouse_e_coerente_coi_clic():
+    from jarvis import sovrimpressione as s
+    prima = s.SCALA_UI
+    try:
+        s.SCALA_UI = 2.0
+        st = _stato_menu(s)
+        righe = s.rettangoli_menu(3840, len(st.menu), 0, 0, True, st.fondo, st.schermo)
+        for (id_, _), r in zip(st.menu, righe):
+            cx, cy = (r[0] + r[2]) // 2, (r[1] + r[3]) // 2
+            assert s.voce_menu_sotto(st, cx, cy, 3840) == id_
+            assert s.clic_hud(st, cx, cy, 3840) == (id_, True)     # evidenziata = quella che il clic prende
+        assert s.voce_menu_sotto(st, 10, 2000, 3840) is None
+        st.menu = None
+        assert s.voce_menu_sotto(st, cx, cy, 3840) is None
+    finally:
+        s.SCALA_UI = prima
+
+
+def test_voci_del_menu_icone_testo_e_colori():
+    from jarvis import sovrimpressione as s
+    tutte = s.voci_menu(True, False, completo=True) + s.voci_menu(False, True, completo=True)
+    for id_, etichetta in tutte:
+        assert id_ in s.ICONE_MENU, id_
+        testo = s.testo_voce_menu(etichetta)
+        assert testo and "   " not in testo and testo[0].isalpha(), etichetta
+        normale, sopra = s.colori_voce_menu(id_, False), s.colori_voce_menu(id_, True)
+        assert normale != sopra and normale[0] >> 24 == 0 and sopra[0] >> 24 == 0xFF   # riga piena solo col mouse
+    assert s.testo_voce_menu("▶   Riprendi l'ascolto") == "Riprendi l'ascolto"
+    assert s.colori_voce_menu("chiudi", False)[1] != s.colori_voce_menu("apri", False)[1]   # Chiudi in rosso
+
+
 if __name__ == "__main__":
     for nome, f in list(globals().items()):
         if nome.startswith("test_") and callable(f):
