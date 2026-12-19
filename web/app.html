@@ -60,15 +60,21 @@
     <div class="logo"><b>SYMBIODECK</b><small>Maverick · Jarvis</small></div>
     <nav>
       <button data-pagina="jarvis">🎙️ Jarvis</button>
+      <button data-pagina="holodesk">🖐️ Holo Desk</button>
+      <button data-pagina="moduli">🧩 Moduli e Tutorial</button>
       <button data-pagina="pannello">🖥️ Pannello e casa</button>
       <button data-pagina="configura">🧭 Configurazione</button>
     </nav>
     <div class="blocco-modi">
-      <div class="tit">Controllo PC</div>
-      <button id="maverick" class="modo" disabled title="Modalità Maverick: il pilota usa mouse, tastiera e annotazioni sullo schermo del PC. La stessa del tasto ✈ sul tablet.">
+      <div class="tit">Sistema unificato</div>
+      <button id="maverick" class="modo" disabled title="Modalità Maverick: il pilota usa mouse, tastiera e finestre per nome sullo schermo del PC.">
         <span>✈</span><b>MAVERICK</b><small id="maverick-stato">spenta</small></button>
-      <button id="turbo" class="modo" disabled title="Turbo, la marcia veloce di Maverick: apri, clicca, scrivi… vanno dritti al pilota senza passare dalla voce (circa 3 secondi in meno).">
+      <button id="turbo" class="modo" disabled title="Turbo, la marcia veloce di Maverick: apri, clicca, scrivi… vanno dritti al pilota.">
         <span>⚡</span><b>TURBO</b><small id="turbo-stato">spento</small></button>
+      <button id="holodesk-btn" class="modo" title="Holo Desk sul monitor principale: webcam PC + mani ONNX + tutte le capacità di Maverick.">
+        <span>🖐️</span><b>HOLO DESK</b><small id="holodesk-stato">spento</small></button>
+      <button id="facelock-btn" class="modo" title="Face Lock opzionale (YuNet+SFace + PIN PBKDF2): spento di default.">
+        <span>🔒</span><b>FACE LOCK</b><small id="facelock-stato">spento</small></button>
     </div>
     <span class="spazio"></span>
     <div class="piede-side">
@@ -78,6 +84,8 @@
   </aside>
   <main>
     <div class="pagina" id="p-jarvis"><div id="jarvis-posto"></div></div>
+    <div class="pagina" id="p-holodesk"></div>
+    <div class="pagina" id="p-moduli"></div>
     <div class="pagina" id="p-pannello"></div>
     <div class="pagina" id="p-configura"></div>
     <div id="senza-chiave"><p>Manca la chiave del PC.<br>Apri l'app dal collegamento <b>Symbiodeck</b> sul Desktop o nel menu Start.</p></div>
@@ -98,7 +106,12 @@
   window.JARVIS_TOKEN = chiave;
   window.JARVIS_DESKTOP = true;
 
-  var PAGINE = { pannello: "/impostazioni#", configura: "/configura#" };
+  var PAGINE = {
+    holodesk: "/holodesk?tutorial=0#",
+    moduli: "/moduli#",
+    pannello: "/impostazioni#",
+    configura: "/configura#"
+  };
   // Selettore lingua globale (tutte le 7 lingue): salva su config.json e ricarica l'intera app desktop
   (function () {
     var sel = $("app-lingua");
@@ -157,6 +170,41 @@
   });
   $("maverick").onclick = function () { $("j-maverick").click(); };
   $("turbo").onclick = function () { $("j-turbo").click(); };
+  // Sincronizzazione modulare Holo Desk + Face Lock (stesso sistema di Maverick)
+  function aggiornaHolo() {
+    fetch("/api/holodesk/stato?t=" + encodeURIComponent(chiave)).then(function (r) { return r.json(); }).then(function (d) {
+      var hdOn = !!d.holodesk_attivo;
+      var flOn = !!(d.facelock && d.facelock.abilitato);
+      $("holodesk-btn").classList.toggle("si", hdOn);
+      $("holodesk-stato").textContent = hdOn ? "acceso" : "spento";
+      $("facelock-btn").classList.toggle("si", flOn);
+      $("facelock-stato").textContent = flOn ? "acceso" : "spento";
+    }).catch(function () {});
+  }
+  $("holodesk-btn").onclick = function () {
+    var acceso = $("holodesk-btn").classList.contains("si");
+    fetch("/api/holodesk/azione", {
+      method: "POST",
+      headers: { "X-Token": chiave, "Content-Type": "application/json" },
+      body: JSON.stringify({ azione: acceso ? "ferma" : "avvia" })
+    }).then(function () { aggiornaHolo(); if (!acceso) mostra("holodesk"); });
+  };
+  $("facelock-btn").onclick = function () {
+    var acceso = $("facelock-btn").classList.contains("si");
+    fetch("/api/facelock/abilita", {
+      method: "POST",
+      headers: { "X-Token": chiave, "Content-Type": "application/json" },
+      body: JSON.stringify({ attivo: !acceso })
+    }).then(function (r) { return r.json(); }).then(function (r) {
+      if (!r.ok) {
+        window.dispatchEvent(new CustomEvent("errore-nativo", { detail: r.errore || "Configura prima un PIN in Moduli e Tutorial." }));
+        mostra("moduli");
+      }
+      aggiornaHolo();
+    });
+  };
+  aggiornaHolo();
+  setInterval(aggiornaHolo, 4000);
   var NOMI = { spento: "spento", riposo: "in attesa", ascolto: "ti ascolto", penso: "elaboro", lavoro: "al lavoro",
                parlo: "parlo", conferma: "aspetta una conferma", seguito: "ti ascolto" };
   var collegato = false, statoJ = "riposo";

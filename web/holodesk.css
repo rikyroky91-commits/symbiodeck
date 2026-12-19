@@ -1,0 +1,198 @@
+:root {
+  --sfondo: #141416;
+  --pannello: rgba(24, 24, 27, 0.82);
+  --pannello-solido: #1A1A1D;
+  --bordo: rgba(255, 255, 255, 0.12);
+  --testo: #F4F4F5;
+  --tenue: #9A9AA2;
+  --acc: #35c8ff;
+  --ambra: #ffb341;
+  --ok: #3ddc97;
+  --ko: #ff4d5e;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--sfondo);
+  color: var(--testo);
+  font: 13.5px/1.4 "Segoe UI", system-ui, sans-serif;
+  overflow: hidden;
+  user-select: none;
+}
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+.scena { position: relative; width: 100vw; height: 100vh; overflow: hidden; background: #0e0e11; }
+#video-cam {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; opacity: 0.72; filter: contrast(1.06) brightness(0.82);
+  transition: opacity .2s;
+}
+.griglia-hud {
+  position: absolute; inset: 0; pointer-events: none;
+  background-image:
+    radial-gradient(circle at 50% 50%, rgba(53,200,255,.06), transparent 55%),
+    linear-gradient(rgba(255,255,255,.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.028) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
+}
+#canvas-mani { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 25; }
+
+/* Barra unificata Maverick + Turbo + Holo Desk + Face Lock */
+.barra-top {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+  background: rgba(20, 20, 22, 0.90); border: 1px solid var(--bordo);
+  border-radius: 999px; backdrop-filter: blur(14px); z-index: 40;
+  max-width: calc(100vw - 24px); flex-wrap: nowrap; overflow-x: auto;
+}
+.marca { font-weight: 700; letter-spacing: 1.5px; font-size: 11.5px; padding: 0 8px; color: var(--acc); white-space: nowrap; }
+.pillola {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--bordo); background: #202024; color: var(--testo);
+  border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600;
+  white-space: nowrap; transition: background .14s, border-color .14s, color .14s;
+}
+.pillola:hover { border-color: rgba(255,255,255,.28); }
+.pillola.si { background: var(--ambra); color: #1A0E00; border-color: transparent; }
+.pillola.si-blu { background: var(--acc); color: #05202b; border-color: transparent; }
+.pillola.pericolo { border-color: rgba(255,77,94,.45); color: #ffd2d7; }
+.sep { width: 1px; height: 20px; background: var(--bordo); margin: 0 2px; flex: none; }
+.badge-cam {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap;
+  background: rgba(61,220,151,.14); color: var(--ok); border: 1px solid rgba(61,220,151,.35);
+}
+.badge-cam.demo { background: rgba(255,179,65,.14); color: var(--ambra); border-color: rgba(255,179,65,.35); }
+.badge-cam.err { background: rgba(255,77,94,.16); color: var(--ko); border-color: rgba(255,77,94,.4); }
+.pallino { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+/* Dock inferiore pannelli */
+.dock-pannelli {
+  position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  background: rgba(20, 20, 22, 0.88); border: 1px solid var(--bordo);
+  border-radius: 14px; backdrop-filter: blur(12px); z-index: 38;
+}
+
+/* Pannelli olografici fluttuanti */
+#livello-pannelli { position: absolute; inset: 0; z-index: 15; }
+.hpannello {
+  position: absolute; display: flex; flex-direction: column;
+  background: var(--pannello); border: 1px solid var(--bordo);
+  border-radius: 14px; backdrop-filter: blur(14px);
+  box-shadow: 0 12px 34px rgba(0,0,0,.45);
+  overflow: hidden; min-width: 190px; min-height: 120px;
+  transition: border-color .12s, box-shadow .12s;
+}
+.hpannello.attivo { border-color: var(--acc); box-shadow: 0 0 0 1px rgba(53,200,255,.35), 0 14px 36px rgba(0,0,0,.55); }
+.hpannello.nascosto { display: none; }
+.hp-testa {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,.07);
+  cursor: move; background: rgba(255,255,255,.025);
+}
+.hp-testa b { font-size: 12px; letter-spacing: .6px; text-transform: uppercase; color: #e4e4e7; }
+.hp-chiudi {
+  border: 0; background: transparent; color: var(--tenue); font-size: 15px;
+  padding: 0 4px; border-radius: 6px;
+}
+.hp-chiudi:hover { color: var(--testo); background: rgba(255,255,255,.08); }
+.hp-corpo { flex: 1; padding: 10px 12px; overflow: auto; user-select: text; }
+.hp-resize {
+  position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px;
+  cursor: nwse-resize; opacity: .55;
+  background: linear-gradient(135deg, transparent 50%, var(--acc) 50%, transparent 65%, var(--acc) 80%);
+}
+
+/* Maverick dentro Holo Desk */
+.riga-cmd { display: flex; gap: 6px; margin-bottom: 8px; }
+.riga-cmd input {
+  flex: 1; background: #141416; border: 1px solid var(--bordo);
+  border-radius: 9px; padding: 7px 10px; font-size: 12.5px;
+}
+.az-rapide { display: flex; flex-wrap: wrap; gap: 5px; }
+.az-rapide button {
+  border: 1px solid var(--bordo); background: #202024; border-radius: 8px;
+  padding: 5px 8px; font-size: 11.5px;
+}
+.az-rapide button:hover { border-color: var(--acc); }
+.esito-mav { margin-top: 8px; font-size: 11.5px; color: var(--tenue); min-height: 16px; }
+
+/* Telemetria */
+.griglia-tel { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.kpi { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.06); border-radius: 10px; padding: 8px 10px; }
+.kpi small { display: block; font-size: 10.5px; color: var(--tenue); text-transform: uppercase; }
+.kpi b { font-size: 18px; font-weight: 700; color: var(--testo); }
+
+/* Meteo */
+.meteo-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.meteo-icona { font-size: 32px; line-height: 1; }
+.meteo-temp { font-size: 24px; font-weight: 700; }
+.meteo-ore { display: flex; gap: 6px; overflow-x: auto; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.07); }
+.meteo-ora { text-align: center; min-width: 44px; font-size: 11px; color: var(--tenue); }
+.meteo-ora b { display: block; color: var(--testo); font-size: 12px; }
+
+/* Note */
+#note-area {
+  width: 100%; height: 100%; min-height: 110px; resize: none;
+  background: rgba(0,0,0,.22); border: 1px solid var(--bordo);
+  border-radius: 8px; padding: 8px; font-size: 12.5px;
+}
+
+/* Nucleo 3D */
+#holo3d-wrap { width: 100%; height: 100%; min-height: 180px; position: relative; }
+#holo3d-wrap canvas { width: 100% !important; height: 100% !important; display: block; }
+
+/* Conferma pendente */
+.banner-conferma {
+  position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
+  width: min(500px, calc(100vw - 32px)); background: #202024;
+  border: 1px solid var(--ambra); border-radius: 14px; padding: 12px 16px;
+  z-index: 48; display: none; box-shadow: 0 18px 44px rgba(0,0,0,.6);
+}
+.banner-conferma.mostra { display: block; }
+.banner-conferma.irrev { border-color: var(--ko); }
+.conf-regola { font-size: 11.5px; margin: 6px 0 10px; color: var(--ambra); }
+.banner-conferma.irrev .conf-regola { color: #ff9aa5; }
+.conf-btn { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* Tutorial interattivo */
+.tutorial {
+  position: fixed; right: 16px; bottom: 72px; width: min(340px, calc(100vw - 32px));
+  background: rgba(20, 20, 22, 0.96); border: 1px solid var(--acc);
+  border-radius: 14px; padding: 14px; z-index: 46; display: none;
+  box-shadow: 0 16px 42px rgba(0,0,0,.6);
+}
+.tutorial.mostra { display: block; }
+.tutorial h3 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+.tut-passi { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.tut-passi li {
+  display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px;
+  border-radius: 8px; background: rgba(255,255,255,.03); font-size: 12px; color: var(--tenue);
+}
+.tut-passi li.fatto { background: rgba(61,220,151,.12); color: var(--ok); }
+.tut-nota { margin-top: 8px; font-size: 11px; color: var(--tenue); }
+
+/* Blocco Face Lock opzionale */
+.overlay-lock {
+  position: fixed; inset: 0; background: rgba(10,10,12,.94); backdrop-filter: blur(18px);
+  display: none; align-items: center; justify-content: center; z-index: 80;
+}
+.overlay-lock.mostra { display: flex; }
+.lock-card {
+  width: min(360px, 92vw); background: var(--pannello-solido); border: 1px solid var(--bordo);
+  border-radius: 16px; padding: 24px; text-align: center;
+}
+.lock-card input {
+  width: 100%; background: #141416; border: 1px solid var(--bordo); border-radius: 10px;
+  padding: 10px; text-align: center; font-size: 18px; letter-spacing: 6px; margin: 12px 0;
+}
+
+.avviso-hd {
+  position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+  background: #202024; border: 1px solid var(--bordo); color: var(--testo);
+  padding: 7px 14px; border-radius: 10px; font-size: 12px; z-index: 50; display: none;
+}
+.avviso-hd.mostra { display: block; }

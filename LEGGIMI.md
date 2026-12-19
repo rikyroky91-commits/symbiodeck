@@ -2514,6 +2514,71 @@ secondi, Jarvis vero non toccato): menu, barra e pillola al 200% e hover su «Ap
 sfera vera: la sovrimpressione nuova parte solo quando si riavvia Jarvis (la barra invece si rilancia a ogni
 apertura). Finché non si riavvia, la sfera vecchia passa ancora il riquadro piccolo.
 
+## Maverick & Holo Desk unificati, modulari e idee da Mark-LVIII (2026-12-19)
+Richiesta: unire **Maverick**, **Turbo**, **Holo Desk (webcam PC)** e **Face Lock (opzionale)** in un solo sistema
+modulabile, portare le idee migliori da `Mark-LVIII` (CC BY-NC 4.0, https://github.com/FatihMakes/Mark-LVIII — tutto
+riscritto da zero in italiano, zero copia codice; modelli ONNX Apache-2.0/MIT scaricati da `opencv/opencv_zoo` in
+`server/holodesk-modelli/`, fuori da git), conferme gestuali **solo su comandi reversibili**, UI omogenea con
+configurazione e tutorial interattivi, e test direttamente sul PC di casa.
+
+### Moduli aggiunti e integrati
+- **`server/webcam.py`**: enumerazione webcam per **nome** (DirectShow vs Media Foundation: distingue automaticamente
+  la `Depstech webcam` fisica dalle 7 camere virtuali presenti sul PC), apertura veloce via **PyAV DirectShow MJPG**
+  (0,73 s, **30 fps reali** a 1280×720; funziona anche con `opencv-python-headless` 5.1.0), fallback MSMF/DSHOW,
+  `sta_filmando()` anti-freeze e `occupata_da()` via registro Windows.
+- **`server/holodesk_processo.py`**: tracking locale fino a **2 mani / 21 punti** con `cv2.dnn` e modelli ONNX
+  Apache-2.0 (`palm_detection_mediapipe_2023feb.onnx`, `handpose_estimation_mediapipe_2023feb.onnx`, download
+  automatico con verifica SHA-256; zero `mediapipe`). Filtro adattivo anti-tremolio, pizzico con isteresi, swipe e
+  timestamp `inizio_gesto`.
+- **`server/jarvis/holodesk.py`**: orchestratore unificato (`maverick_attivo`, `turbo`, `holodesk_attivo`,
+  `modalita_3d`, `facelock`). Accendere Holo Desk o Turbo abilita automaticamente le capacità di Maverick; si registra
+  in `contesto_attivo` / `ospite_pannello` così i comandi vocali agiscono dentro Holo Desk; alla chiusura rilascia
+  subito webcam e buffer JPEG.
+- **`server/jarvis/esito.py`**: contratto a 5 stati (`fatto`, `non_verificato`, `fallito`, `avviato`, `chiedi`) e
+  wrapper `non_fidato` / `srotola` con neutralizzazione delimitatori.
+- **`server/jarvis/contesto_attivo.py`**: contesto effimero di fine turno (iniettato in `principale._per_jarvis`) +
+  instradatore `ospite_pannello`.
+- **`server/jarvis/conferma.py`**: porta di conferma non bloccante con guardia temporale `conferma_da` e flag
+  `reversibile`: i **gesti (pollice su/giù)** confermano o annullano **solo comandi reversibili** iniziati *dopo* la
+  comparsa della richiesta; i comandi irreversibili esigono clic fisico.
+- **`server/jarvis/finestre.py` + tool MCP `controlla_finestra` / `annulla_azione`**: gestione finestre per nome app
+  (`elenca`, `porta_davanti`, `riduci`, `massimizza`, `ripristina`, `affianca_sx/dx`, `sposta_monitor`, `chiudi`,
+  `chiudi_altre` con conferma), esclusione dell'intero albero PID di Jarvis, compensazione bordi invisibili DWM
+  (`attr 9`), rilettura di verifica (`esito.*`) e undo in `AnnullaAzioni` (`server/jarvis/annulla.py`, max 10 azioni).
+- **`server/jarvis/meteo.py`**: meteo reale **MET Norway** (CC BY 4.0) + Nominatim con cache, `If-Modified-Since` e
+  supporto certificati `certifi` (zero chiavi API).
+- **`server/jarvis/dispositivi_audio.py`**: selezione microfoni/casse per **nome** (unica host API WASAPI deduplicata)
+  + misuratore RMS live.
+- **`server/segreti.py`**: cifratura segreti a riposo su Windows con **DPAPI** (`dpapi1:<b64>`, entropia legata al nome
+  chiave, lettura trasparente dei valori legacy in chiaro).
+- **`server/jarvis/routine.py`**: `ore_silenzio` (blocca iniziative spontanee, lascia suonare promemoria ad ora esatta)
+  e finestre di grazia (`grazia`).
+- **`server/jarvis/compiti.py`, `ricerca.py`, `agenti/{generale,ricercatore}.md`**: compiti in background con
+  checkpoint su disco e ricerca con verifica letterale delle citazioni; gli agenti web non ricevono mai la memoria.
+- **`server/jarvis/facelock.py`**: **Face Lock opzionale** (spento di default; richiede obbligatoriamente PIN salato
+  PBKDF2 prima di potersi attivare, rallentamento progressivo anti-forza bruta, `YuNet` + `SFace`).
+- **UI unificata, modulabile e con tutorial** (`web/holodesk.{html,css,js}`, `web/moduli.html`, `web/app.html`,
+  `server/pannello.py`, 7 lingue in `web/lingue/*.json`): barra unificata Maverick/Turbo/Holo Desk/Face Lock, 6
+  pannelli trascinabili/ridimensionabili (Maverick Live, Telemetria, Meteo, Nucleo 3D `three.min.js`, Compiti, Note),
+  modalità `?demo=1` col mouse, tutorial interattivo passo-passo e hub **Moduli e Tutorial** per configurare e provare
+  ogni singola funzione. `web/vetro.css` del tablet lasciato sicuro per WebView 88.
+
+### Provato e non provato
+- **Provato dal vivo sul PC di casa (Windows 11, Python 3.11.9, 4K al 200% DPI)**:
+  - `Depstech webcam` reale: apertura `0,73 s`, **29,5–30,0 fps**, `62 frame / 2 s`, rilascio pulito (`jpeg_after=0`).
+  - Tracker ONNX `cv2.dnn` reale su 15 frame: media **5,2–16 ms/frame**, modelli `YuNet`+`SFace` caricati correttamente.
+  - Meteo reale `MET Norway` (Roma): `16,3 °C Nuvoloso` (`certifi`).
+  - DPAPI round-trip su Windows, `finestre.elenca_finestre()` (4 finestre reali), `dispositivi_audio.elenca()`.
+  - Smoke test HTTP su porta locale temporanea: 13/13 endpoint `200 OK` (`/holodesk`, `/moduli`, `/app`, `/api/*`) +
+    POST `avvia(demo)`/`ferma`.
+  - Test: `tests/test_holodesk_suite.py` **14/14 OK**, `tests/banco_strumenti.py` **8/8 OK**, `tests/test_lingue.py`
+    **5/5 OK**, `tests/test_idee_pilota.py` **8/8 OK**, `tests/tutti.py` **71/73** al primo giro (poi sistemati
+    `test_lingue` e verificato `test_idee_pilota` da solo), `py_compile` 18/18 OK.
+- **Non provato**:
+  - Interazione fisica con la mano davanti alla webcam in diretta dentro Edge `--app=` (verificato tracking su frame
+    reali della webcam e rendering HTTP, ma non ancora una sessione visiva manuale completa con pizzico/doppio pizzico).
+  - Riavvio dei processi elevati già attivi (`pannello.py` e Jarvis) per caricare i nuovi file in produzione.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

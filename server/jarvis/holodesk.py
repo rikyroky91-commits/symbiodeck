@@ -1,0 +1,489 @@
+"""Orchestratore unificato modulare: Maverick + Turbo + Holo Desk + Face Lock (opzionale).
+
+Visione richiesta dall'utente (2026-12-19):
+- **Maverick e Holo Desk sono un unico sistema modulabile**:
+  - `maverick`: controllo schermo GUI, HUD sfera/pillola, finestre per nome, undo, esito verificato.
+  - `turbo`: corsia rapida diretta senza modello voce per azioni immediate.
+  - `holodesk`: postazione AR sul **monitor principale** con **webcam PC**, 2 mani ONNX (Apache-2.0),
+    pannelli interattivi (Stato Maverick, Meteo MET Norway, Telemetria, Promemoria, Note, 3D Three.js),
+    con **tutte le capacità di Maverick integrate**.
+  - `facelock`: opzionale, spento di default (richiede PIN PBKDF2 prima dell'attivazione).
+- **Regola di sicurezza sulle conferme gestuali**: pollice su/giù funzionano **SOLO sui comandi reversibili**
+  (`reversibile=True`) e solo se iniziati dopo la comparsa della richiesta (`conferma_da`).
+- **Contesto attivo**: mentre Holo Desk è aperto si registra in `contesto_attivo` come `ospite_pannello`
+  così i comandi vocali ("apri il meteo", "ingrandiscilo") agiscono dentro Holo Desk.
+"""
+from __future__ import annotations
+
+import copy
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import contesto_attivo, esito
+from .annulla import AZIONI_GLOBALI
+from .conferma import GestoreConferme
+from .facelock import FaceLock
+from .meteo import Meteo
+
+SERVER_DIR = Path(__file__).resolve().parent.parent
+if str(SERVER_DIR) not in sys.path:
+    sys.path.insert(0, str(SERVER_DIR))
+
+PANNELLI_PREDEFINITI = {
+    "maverick": {
+        "id": "maverick", "titolo": "Maverick Live", "aperto": True,
+        "x": 0.03, "y": 0.14, "w": 0.25, "h": 0.28,
+    },
+    "telemetria": {
+        "id": "telemetria", "titolo": "Telemetria PC", "aperto": True,
+        "x": 0.72, "y": 0.14, "w": 0.25, "h": 0.28,
+    },
+    "meteo": {
+        "id": "meteo", "titolo": "Meteo", "aperto": True,
+        "x": 0.03, "y": 0.48, "w": 0.23, "h": 0.27,
+    },
+    "promemoria": {
+        "id": "promemoria", "titolo": "Promemoria", "aperto": False,
+        "x": 0.72, "y": 0.48, "w": 0.25, "h": 0.28,
+    },
+    "note": {
+        "id": "note", "titolo": "Note rapide", "aperto": False,
+        "x": 0.36, "y": 0.56, "w": 0.28, "h": 0.25,
+    },
+    "holo3d": {
+        "id": "holo3d", "titolo": "Nucleo 3D", "aperto": True,
+        "x": 0.34, "y": 0.16, "w": 0.32, "h": 0.38,
+    },
+}
+
+SINONIMI_PANNELLI = {
+    "maverick": "maverick", "stato": "maverick", "jarvis": "maverick", "pilota": "maverick",
+    "telemetria": "telemetria", "pc": "telemetria", "fps": "telemetria", "sistema": "telemetria",
+    "meteo": "meteo", "tempo": "meteo", "weather": "meteo",
+    "promemoria": "promemoria", "timer": "promemoria", "reminder": "promemoria",
+    "note": "note", "appunti": "note", "lavagna": "note",
+    "3d": "holo3d", "holo3d": "holo3d", "nucleo": "holo3d", "modello": "holo3d",
+}
+
+CATALOGO_MODULI = [
+    {
+        "id": "maverick",
+        "nome": "Maverick (Pilota schermo)",
+        "categoria": "controllo",
+        "descrizione": "Guida mouse, tastiera e finestre per nome con verifica esito, Lavagna HUD e annulla.",
+        "chiave_config": "pilota_attivo",
+        "tutorial": "holodesk.html?tutorial=1&modulo=maverick",
+    },
+    {
+        "id": "turbo",
+        "nome": "Turbo",
+        "categoria": "controllo",
+        "descrizione": "Instradamento rapido diretto al pilota per comandi brevi senza latenza vocale.",
+        "chiave_config": "turbo",
+        "tutorial": "holodesk.html?tutorial=1&modulo=turbo",
+    },
+    {
+        "id": "holodesk",
+        "nome": "Holo Desk (Webcam AR)",
+        "categoria": "spaziale",
+        "descrizione": "Postazione interattiva sul monitor principale con 2 mani ONNX, pannelli e Maverick integrato.",
+        "chiave_config": "holodesk_attivo",
+        "tutorial": "holodesk.html?tutorial=1&modulo=holodesk",
+    },
+    {
+        "id": "facelock",
+        "nome": "Face Lock (Opzionale)",
+        "categoria": "sicurezza",
+        "descrizione": "Blocco input locale opzionale con YuNet+SFace e PIN PBKDF2 di riserva (spento di default).",
+        "chiave_config": "facelock_attivo",
+        "tutorial": "moduli.html#tutorial-facelock",
+    },
+    {
+        "id": "finestre",
+        "nome": "Finestre per nome",
+        "categoria": "controllo",
+        "descrizione": "Riduci, massimizza, affianca, sposta monitor e chiudi per nome app senza toccare Jarvis.",
+        "chiave_config": "finestre_attive",
+        "tutorial": "moduli.html#tutorial-finestre",
+    },
+    {
+        "id": "meteo",
+        "nome": "Meteo MET Norway",
+        "categoria": "dati",
+        "descrizione": "Previsioni reali con cache (CC BY 4.0) e zero chiavi API per briefing e Holo Desk.",
+        "chiave_config": "meteo_attivo",
+        "tutorial": "moduli.html#tutorial-meteo",
+    },
+    {
+        "id": "compiti",
+        "nome": "Compiti & Ricerca profonda",
+        "categoria": "automazione",
+        "descrizione": "Lavori in background con checkpoint su disco e verifica letterale delle citazioni.",
+        "chiave_config": "compiti_attivi",
+        "tutorial": "moduli.html#tutorial-compiti",
+    },
+    {
+        "id": "ore_silenzio",
+        "nome": "Ore di silenzio",
+        "categoria": "ergonomia",
+        "descrizione": "Silenzia gli avvisi spontanei nelle ore scelte lasciando attivi i promemoria ad ora esatta.",
+        "chiave_config": "ore_silenzio",
+        "tutorial": "moduli.html#tutorial-silenzio",
+    },
+]
+
+
+class GestoreHoloDesk:
+    """Gestisce lo stato unificato Maverick + Turbo + Holo Desk + Face Lock e il loop webcam."""
+
+    def __init__(self, cartella_dati: Path, callback_modulo=None, callback_comando=None,
+                 usa_webcam_reale: bool = True, orologio=time.monotonic):
+        self.cartella_dati = Path(cartella_dati)
+        self.cartella_dati.mkdir(parents=True, exist_ok=True)
+        self._cb_modulo = callback_modulo
+        self._cb_comando = callback_comando
+        self._usa_webcam_reale = bool(usa_webcam_reale)
+        self._orologio = orologio
+
+        self.conferme = GestoreConferme(orologio=orologio)
+        self.meteo = Meteo(self.cartella_dati)
+        self.facelock = FaceLock(self.cartella_dati)
+
+        self._blocco = threading.RLock()
+        self.maverick_attivo = True
+        self.turbo = False
+        self.holodesk_attivo = False
+        self.modalita_3d = True
+        self.webcam_nome = ""
+        self.citta_meteo = "Roma"
+        self.pannelli = copy.deepcopy(PANNELLI_PREDEFINITI)
+        self.note_testo = ""
+        self.pannello_in_mano = ""
+        self.ultimo_gesto = ""
+        self.ultimo_gesto_da = 0.0
+        self.ultime_mani: list[dict] = []
+        self.tracker_ms = 0.0
+        self.demo_attiva = False
+        self.ultimo_snapshot_jpeg: bytes = b""
+        self.ultimo_frame_jpeg: bytes = b""
+        self.ultimo_frame_ts = 0.0
+        self.fps_webcam = 0.0
+        self.webcam_attiva_nome = ""
+        self.webcam_errore = ""
+        self.webcam_occupata_da = ""
+        self.rotazione_3d = {"rx": 0.25, "ry": 0.0, "scala": 1.0}
+        self._stop_evt = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._webcam = None
+        self._tracker = None
+
+    # ── Integrazione contesto_attivo ─────────────────────────────────────────
+    def _riga_contesto(self) -> str:
+        with self._blocco:
+            if not self.holodesk_attivo:
+                return ""
+            aperti = [p["titolo"] for p in self.pannelli.values() if p.get("aperto")]
+            mano = f"; in mano: {self.pannello_in_mano}" if self.pannello_in_mano else ""
+            mav = "acceso" if self.maverick_attivo else "spento"
+            trb = "acceso" if self.turbo else "spento"
+            return (
+                f"Holo Desk attivo sul monitor principale (Maverick {mav}, Turbo {trb}); "
+                f"pannelli aperti: {', '.join(aperti) or 'nessuno'}{mano}."
+            )
+
+    def _ospita_pannello(self, tipo: str, **opzioni) -> bool:
+        with self._blocco:
+            if not self.holodesk_attivo:
+                return False
+        chiave = SINONIMI_PANNELLI.get(str(tipo or "").strip().lower())
+        if not chiave:
+            return False
+        aperto = bool(opzioni.get("aperto", True))
+        self.imposta_pannello(chiave, aperto=aperto)
+        return True
+
+    def _registra_contesto(self) -> None:
+        contesto_attivo.registra("holodesk", self._riga_contesto)
+        contesto_attivo.ospita("holodesk", "Holo Desk", self._ospita_pannello)
+
+    def _deregistra_contesto(self) -> None:
+        contesto_attivo.togli("holodesk")
+        contesto_attivo.lascia("holodesk")
+
+    # ── Stato & Moduli ───────────────────────────────────────────────────────
+    def stato(self) -> dict:
+        with self._blocco:
+            return {
+                "maverick_attivo": self.maverick_attivo,
+                "turbo": self.turbo,
+                "holodesk_attivo": self.holodesk_attivo,
+                "modalita_3d": self.modalita_3d,
+                "facelock": self.facelock.stato(),
+                "monitor": "principale",
+                "webcam": {
+                    "nome_scelto": self.webcam_nome,
+                    "attiva": self.webcam_attiva_nome,
+                    "fps": self.fps_webcam,
+                    "errore": self.webcam_errore,
+                    "occupata_da": self.webcam_occupata_da,
+                    "demo": self.demo_attiva,
+                },
+                "tracker_ms": self.tracker_ms,
+                "mani": copy.deepcopy(self.ultime_mani),
+                "ultimo_gesto": self.ultimo_gesto,
+                "pannello_in_mano": self.pannello_in_mano,
+                "pannelli": copy.deepcopy(self.pannelli),
+                "note_testo": self.note_testo,
+                "citta_meteo": self.citta_meteo,
+                "rotazione_3d": dict(self.rotazione_3d),
+                "conferma": self.conferme.pendente(),
+                "annulla_prossima": AZIONI_GLOBALI.prossima(),
+                "moduli": CATALOGO_MODULI,
+            }
+
+    def imposta_modulo(self, modulo: str, attivo: bool) -> dict:
+        m = str(modulo or "").strip().lower()
+        val = bool(attivo)
+        if m == "maverick":
+            with self._blocco:
+                self.maverick_attivo = val
+                if not val:
+                    self.turbo = False
+            if self._cb_modulo:
+                self._cb_modulo("pilota_attivo", val)
+            return {"ok": True, "modulo": m, "attivo": val}
+        if m == "turbo":
+            with self._blocco:
+                if val and not self.maverick_attivo:
+                    self.maverick_attivo = True
+                self.turbo = val
+            if self._cb_modulo:
+                self._cb_modulo("turbo", val)
+            return {"ok": True, "modulo": m, "attivo": val}
+        if m == "holodesk":
+            return self.avvia_holodesk() if val else self.ferma_holodesk()
+        if m == "modalita_3d":
+            with self._blocco:
+                self.modalita_3d = val
+                self.pannelli["holo3d"]["aperto"] = val
+            return {"ok": True, "modulo": m, "attivo": val}
+        if m == "facelock":
+            return self.facelock.imposta_abilitato(val)
+        return {"ok": False, "errore": f"Modulo sconosciuto: {m}"}
+
+    # ── Ciclo vita Holo Desk + Webcam ────────────────────────────────────────
+    def avvia_holodesk(self, demo: bool = False) -> dict:
+        with self._blocco:
+            self.holodesk_attivo = True
+            self.demo_attiva = bool(demo)
+            self.webcam_errore = ""
+            # Attivare Holo Desk porta con sé le capacità di Maverick
+            self.maverick_attivo = True
+        self._registra_contesto()
+        if self._usa_webcam_reale and not demo and (self._thread is None or not self._thread.is_alive()):
+            self._stop_evt.clear()
+            self._thread = threading.Thread(target=self._loop_webcam, daemon=True, name="holodesk-cam")
+            self._thread.start()
+        return {"ok": True, "holodesk_attivo": True, "maverick_attivo": True, "demo": self.demo_attiva}
+
+    def ferma_holodesk(self) -> dict:
+        self._stop_evt.set()
+        with self._blocco:
+            self.holodesk_attivo = False
+            self.demo_attiva = False
+        self._deregistra_contesto()
+        t = self._thread
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=2.0)
+        if self._webcam is not None:
+            try:
+                self._webcam.chiudi()
+            except Exception:
+                pass
+            self._webcam = None
+        with self._blocco:
+            self.ultime_mani = []
+            self.pannello_in_mano = ""
+            self.ultimo_frame_jpeg = b""
+            self.fps_webcam = 0.0
+        return {"ok": True, "holodesk_attivo": False}
+
+    def _loop_webcam(self) -> None:
+        try:
+            import cv2
+            import webcam as wc_mod
+            from holodesk_processo import TrackerMani
+        except Exception as e:
+            with self._blocco:
+                self.webcam_errore = f"Moduli video non disponibili: {e}"
+            return
+        self._webcam = wc_mod.Webcam(nome_preferito=self.webcam_nome, veloce=True, richiesta=(1280, 720, 30))
+        self._tracker = TrackerMani()
+        if not self._webcam.apri():
+            with self._blocco:
+                self.webcam_occupata_da = wc_mod.occupata_da()
+                self.webcam_errore = (
+                    f"Webcam occupata da {self.webcam_occupata_da}"
+                    if self.webcam_occupata_da
+                    else "Nessuna webcam rilevata sul PC."
+                )
+            self._webcam = None
+            return
+
+        with self._blocco:
+            self.webcam_attiva_nome = self._webcam.nome
+            self.webcam_errore = ""
+
+        n_trk = 0
+        try:
+            while not self._stop_evt.is_set():
+                frame = self._webcam.leggi()
+                if frame is None:
+                    time.sleep(0.05)
+                    continue
+                n_trk += 1
+                # Tracking ONNX su frame ridotto per ~20–30 fps fluidi su CPU
+                if n_trk % 1 == 0:
+                    small = cv2.resize(frame, (640, 360), interpolation=cv2.INTER_LINEAR)
+                    ris = self._tracker.analizza(small, specchia=True, ora=self._orologio())
+                    self._applica_mani(ris)
+                # Specchia e comprime per anteprima MJPEG locale
+                vis = cv2.flip(frame, 1)
+                vis = cv2.resize(vis, (960, 540), interpolation=cv2.INTER_LINEAR)
+                ok_jpg, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 72])
+                if ok_jpg:
+                    with self._blocco:
+                        self.ultimo_frame_jpeg = buf.tobytes()
+                        self.ultimo_frame_ts = time.time()
+                        self.fps_webcam = self._webcam.stato()["fps"]
+        finally:
+            if self._webcam is not None:
+                self._webcam.chiudi()
+                self._webcam = None
+
+    def _applica_mani(self, ris: dict) -> None:
+        mani = ris.get("mani") or []
+        swipe = str(ris.get("swipe") or "")
+        with self._blocco:
+            self.ultime_mani = mani
+            self.tracker_ms = float(ris.get("ms") or 0.0)
+            if swipe:
+                self.ultimo_gesto = swipe
+                self.ultimo_gesto_da = self._orologio()
+            elif mani:
+                g = mani[0].get("gesto") or ""
+                if g and g != "neutro":
+                    self.ultimo_gesto = g
+                    self.ultimo_gesto_da = float(mani[0].get("inizio_gesto") or self._orologio())
+
+        # Conferme gestuali: SOLO se c'è una richiesta REVERSIBILE pendente e il gesto è iniziato DOPO
+        pend = self.conferme.pendente()
+        if pend and pend.get("reversibile") and mani:
+            m0 = mani[0]
+            if m0.get("gesto") == "pollice_su" and m0.get("tenuta_ms", 0) >= 650:
+                self.conferme.risolvi(True, fonte="gesto", inizio_gesto=m0.get("inizio_gesto"))
+            elif m0.get("gesto") == "pollice_giu" and m0.get("tenuta_ms", 0) >= 650:
+                self.conferme.risolvi(False, fonte="gesto", inizio_gesto=m0.get("inizio_gesto"))
+
+    # ── Pannelli & Azioni ────────────────────────────────────────────────────
+    def imposta_pannello(self, id_pannello: str, aperto: bool | None = None,
+                         x: float | None = None, y: float | None = None,
+                         w: float | None = None, h: float | None = None) -> dict:
+        key = SINONIMI_PANNELLI.get(str(id_pannello or "").lower(), str(id_pannello or "").lower())
+        with self._blocco:
+            if key not in self.pannelli:
+                return {"ok": False, "errore": f"Pannello sconosciuto: {id_pannello}"}
+            prima = copy.deepcopy(self.pannelli[key])
+            p = self.pannelli[key]
+            if aperto is not None:
+                p["aperto"] = bool(aperto)
+            if x is not None:
+                p["x"] = round(max(0.0, min(0.92, float(x))), 4)
+            if y is not None:
+                p["y"] = round(max(0.0, min(0.90, float(y))), 4)
+            if w is not None:
+                p["w"] = round(max(0.14, min(0.75, float(w))), 4)
+            if h is not None:
+                p["h"] = round(max(0.14, min(0.75, float(h))), 4)
+            dopo = copy.deepcopy(p)
+
+        def _annulla():
+            with self._blocco:
+                self.pannelli[key] = prima
+            return f"ripristinato pannello {prima['titolo']}"
+
+        if prima != dopo:
+            AZIONI_GLOBALI.registra(f"pannello {p['titolo']}", _annulla)
+        return {"ok": True, "pannello": dopo}
+
+    def esegui_azione(self, dati: dict) -> dict:
+        az = str((dati or {}).get("azione") or "").strip().lower()
+        if az == "modulo":
+            return self.imposta_modulo(dati.get("modulo", ""), bool(dati.get("attivo", False)))
+        if az == "pannello":
+            return self.imposta_pannello(
+                dati.get("id", ""),
+                aperto=dati.get("aperto"),
+                x=dati.get("x"), y=dati.get("y"), w=dati.get("w"), h=dati.get("h"),
+            )
+        if az == "in_mano":
+            with self._blocco:
+                self.pannello_in_mano = str(dati.get("id") or "")
+            return {"ok": True, "pannello_in_mano": self.pannello_in_mano}
+        if az == "note":
+            with self._blocco:
+                self.note_testo = str(dati.get("testo") or "")[:4000]
+            return {"ok": True, "note_testo": self.note_testo}
+        if az == "ruota_3d":
+            with self._blocco:
+                for k in ("rx", "ry", "scala"):
+                    if k in dati:
+                        self.rotazione_3d[k] = round(float(dati[k]), 3)
+                self.rotazione_3d["scala"] = max(0.4, min(2.5, self.rotazione_3d["scala"]))
+            return {"ok": True, "rotazione_3d": dict(self.rotazione_3d)}
+        if az == "reset_layout":
+            with self._blocco:
+                vecchio = copy.deepcopy(self.pannelli)
+                self.pannelli = copy.deepcopy(PANNELLI_PREDEFINITI)
+            AZIONI_GLOBALI.registra(
+                "reset layout Holo Desk",
+                lambda: self._ripristina_layout(vecchio),
+            )
+            return {"ok": True, "pannelli": self.pannelli}
+        if az == "annulla":
+            return AZIONI_GLOBALI.annulla_ultima()
+        if az == "conferma":
+            return self.conferme.risolvi(
+                bool(dati.get("accettata", False)),
+                fonte=str(dati.get("fonte") or "ui"),
+                inizio_gesto=dati.get("inizio_gesto"),
+            )
+        if az == "comando_maverick":
+            testo = str(dati.get("testo") or "").strip()
+            if not testo:
+                return {"ok": False, "errore": "Comando vuoto"}
+            if self._cb_comando:
+                return self._cb_comando(testo)
+            return {"ok": True, "accodato": True, "testo": testo}
+        if az == "snapshot":
+            with self._blocco:
+                self.ultimo_snapshot_jpeg = self.ultimo_frame_jpeg
+                ok = bool(self.ultimo_snapshot_jpeg)
+            return {"ok": ok, "dimensione": len(self.ultimo_snapshot_jpeg)}
+        if az == "meteo":
+            citta = str(dati.get("citta") or self.citta_meteo).strip()
+            with self._blocco:
+                self.citta_meteo = citta
+            return self.meteo.previsione(citta, forza=bool(dati.get("forza", False)))
+        return {"ok": False, "errore": esito.fallito("holodesk", f"azione sconosciuta: {az}")}
+
+    def _ripristina_layout(self, vecchio: dict) -> str:
+        with self._blocco:
+            self.pannelli = vecchio
+        return "layout precedente ripristinato"
+
+    def frame_jpeg(self) -> bytes:
+        with self._blocco:
+            return self.ultimo_frame_jpeg

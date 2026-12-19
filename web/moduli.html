@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SymbioDeck · Moduli, Configurazione &amp; Tutorial</title>
+<link rel="icon" href="/icone/jarvis-xr-192.png">
+<style>
+  :root { --sfondo:#141416; --card:#1D1D21; --bordo:rgba(255,255,255,.09); --testo:#F4F4F5; --tenue:#94949D;
+          --acc:#35c8ff; --ambra:#ffb341; --ok:#3ddc97; --ko:#ff4d5e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--sfondo); color: var(--testo); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; padding: 24px; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  .sub { color: var(--tenue); margin: 0 0 22px; }
+  .griglia { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-bottom: 24px; }
+  .card { background: var(--card); border: 1px solid var(--bordo); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .tag { font-size: 10.5px; text-transform: uppercase; letter-spacing: .8px; color: var(--acc); background: rgba(53,200,255,.12); padding: 2px 8px; border-radius: 999px; }
+  .desc { color: var(--tenue); font-size: 13px; flex: 1; }
+  .azioni { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button, select, input { font: inherit; color: inherit; }
+  .btn { border: 1px solid var(--bordo); background: #26262B; border-radius: 9px; padding: 7px 12px; cursor: pointer; font-size: 12.5px; font-weight: 600; }
+  .btn:hover { border-color: rgba(255,255,255,.28); }
+  .btn.on { background: var(--ambra); color: #1A0E00; border-color: transparent; }
+  .btn.blu { background: var(--acc); color: #05202b; border-color: transparent; }
+  .btn.ko { border-color: rgba(255,77,94,.45); color: #ffb4bc; }
+  .sez { background: var(--card); border: 1px solid var(--bordo); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .sez h2 { margin: 0 0 10px; font-size: 16px; }
+  .riga { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  input[type=text], input[type=password], input[type=time], select {
+    background: #141416; border: 1px solid var(--bordo); border-radius: 9px; padding: 7px 10px; font-size: 13px;
+  }
+  .meter { width: 140px; height: 10px; background: #141416; border-radius: 999px; overflow: hidden; border: 1px solid var(--bordo); }
+  .meter > div { height: 100%; width: 0%; background: var(--ok); transition: width .15s; }
+  .tut-box { border-left: 3px solid var(--acc); padding: 8px 12px; background: rgba(53,200,255,.06); border-radius: 0 8px 8px 0; font-size: 13px; color: #d4d4d8; margin-top: 8px; }
+  .msg { font-size: 12.5px; color: var(--ok); min-height: 18px; margin-top: 6px; }
+</style>
+<script src="/lingue.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <h1>Moduli unificati, Configurazione &amp; Tutorial</h1>
+  <p class="sub">Maverick, Turbo, Holo Desk e Face Lock fanno parte di un unico motore modulare. Attiva solo ciò che ti serve e prova ogni funzione dal vivo.</p>
+
+  <section class="griglia" id="griglia-moduli"></section>
+
+  <section class="sez" id="tutorial-webcam">
+    <h2>Webcam PC (Holo Desk &amp; Face Lock)</h2>
+    <div class="riga">
+      <select id="sel-webcam" style="min-width:260px"></select>
+      <button id="btn-salva-webcam" class="btn blu">Salva webcam</button>
+      <button id="btn-apri-hd" class="btn on">Apri Holo Desk</button>
+      <button id="btn-apri-hd-demo" class="btn">Prova Demo Mouse</button>
+    </div>
+    <div id="info-webcam" class="msg" style="color:var(--tenue)"></div>
+    <div class="tut-box"><b>Tutorial rapido:</b> le webcam <b>fisiche</b> vengono elencate prima di quelle virtuali (OBS, Quest, NVIDIA Broadcast). La cattura usa PyAV DirectShow MJPG a ~30 fps e si spegne appena chiudi Holo Desk.</div>
+  </section>
+
+  <section class="sez" id="tutorial-audio">
+    <h2>Dispositivi audio per nome (WASAPI)</h2>
+    <div class="riga">
+      <select id="sel-mic" style="min-width:260px"></select>
+      <button id="btn-prova-mic" class="btn">Test microfono</button>
+      <div class="meter"><div id="mic-bar"></div></div>
+      <span id="mic-val" style="font-size:12px;color:var(--tenue)">—</span>
+    </div>
+    <div class="tut-box"><b>Tutorial rapido:</b> i dispositivi sono salvati per <b>nome</b> e deduplicati (niente alias finti né indici che cambiano staccando le cuffie PlayStation Link).</div>
+  </section>
+
+  <section class="sez" id="tutorial-meteo">
+    <h2>Meteo reale (MET Norway · zero chiavi API)</h2>
+    <div class="riga">
+      <input id="inp-citta" type="text" placeholder="Es. Roma, Milano, Napoli">
+      <button id="btn-salva-citta" class="btn blu">Salva e verifica</button>
+      <span id="out-meteo" style="font-size:13px"></span>
+    </div>
+  </section>
+
+  <section class="sez" id="tutorial-silenzio">
+    <h2>Ore di silenzio</h2>
+    <div class="riga">
+      <label><input id="chk-silenzio" type="checkbox"> Attive</label>
+      <span>Da <input id="sil-da" type="time" value="23:00"></span>
+      <span>A <input id="sil-a" type="time" value="07:00"></span>
+      <button id="btn-salva-sil" class="btn blu">Salva</button>
+    </div>
+    <div class="tut-box"><b>Come funziona:</b> silenzia gli avvisi spontanei e i check-in di Jarvis, ma lascia suonare i promemoria ad ora esatta che hai impostato tu.</div>
+  </section>
+
+  <section class="sez" id="tutorial-facelock">
+    <h2>Face Lock opzionale (YuNet + SFace + PIN PBKDF2)</h2>
+    <div class="riga">
+      <input id="fl-pin" type="password" inputmode="numeric" placeholder="PIN (4-12 cifre)">
+      <button id="btn-fl-pin" class="btn blu">Imposta PIN</button>
+      <button id="btn-fl-volto" class="btn">Registra volto</button>
+      <button id="btn-fl-toggle" class="btn">Attiva/Disattiva</button>
+      <button id="btn-fl-cancella" class="btn ko">Cancella dati</button>
+    </div>
+    <div id="fl-stato" class="msg"></div>
+    <div class="tut-box"><b>Sicurezza:</b> spento di default. È obbligatorio salvare prima un PIN (salvato solo come hash PBKDF2 salato, mai in chiaro) così non resti mai chiuso fuori se cambia luce o stacchi la webcam.</div>
+  </section>
+
+  <section class="sez" id="tutorial-finestre">
+    <h2>Finestre per nome &amp; Annulla</h2>
+    <div class="riga">
+      <button id="btn-fin-elenca" class="btn">Elenca finestre</button>
+      <button id="btn-fin-annulla" class="btn">↶ Annulla ultima azione</button>
+    </div>
+    <div id="out-fin" class="msg" style="color:var(--tenue)"></div>
+    <div class="tut-box"><b>Come funziona:</b> non tocca mai le finestre di Jarvis né il terminale padre, compensa i bordi invisibili DWM di Windows 11 e rilegge la posizione per verificare davvero che la finestra si sia mossa.</div>
+  </section>
+
+  <section class="sez" id="tutorial-compiti">
+    <h2>Compiti in background &amp; Ricerca profonda</h2>
+    <div class="riga">
+      <input id="inp-compito" type="text" placeholder="Es. Confronta le migliori cuffie gaming wireless" style="flex:1;min-width:260px">
+      <button id="btn-comp-crea" class="btn blu">Avvia ricerca</button>
+    </div>
+    <div id="out-compiti" style="font-size:12.5px;color:var(--tenue);margin-top:8px"></div>
+    <div class="tut-box"><b>Sicurezza:</b> gli agenti web non ricevono mai accesso alla memoria personale e verificano letteralmente ogni citazione nel testo della pagina letta.</div>
+  </section>
+</div>
+<script>
+(function () {
+  "use strict";
+  var chiave = location.hash.slice(1) || new URLSearchParams(location.search).get("t") || "";
+  var $ = function (id) { return document.getElementById(id); };
+  var H = function () { return chiave ? { "X-Token": chiave, "Content-Type": "application/json" } : { "Content-Type": "application/json" }; };
+  var getJ = function (u) { return fetch(u + (u.indexOf("?") >= 0 ? "&" : "?") + "t=" + encodeURIComponent(chiave)).then(function (r) { return r.json(); }); };
+  var postJ = function (u, b) { return fetch(u, { method: "POST", headers: H(), body: JSON.stringify(b || {}) }).then(function (r) { return r.json(); }); };
+
+  function renderModuli(d) {
+    var st = d.stato || {};
+    var g = $("griglia-moduli");
+    g.innerHTML = (d.moduli || []).map(function (m) {
+      var attivo = m.id === "maverick" ? st.maverick_attivo
+        : m.id === "turbo" ? (st.maverick_attivo && st.turbo)
+        : m.id === "holodesk" ? st.holodesk_attivo
+        : m.id === "facelock" ? (st.facelock && st.facelock.abilitato)
+        : m.id === "ore_silenzio" ? (d.ore_silenzio && d.ore_silenzio.attive)
+        : true;
+      var btnToggle = (["maverick","turbo","holodesk","facelock"].indexOf(m.id) >= 0)
+        ? '<button class="btn ' + (attivo ? 'on' : '') + '" data-mod="' + m.id + '" data-on="' + (attivo ? '0' : '1') + '">' + (attivo ? 'Acceso' : 'Spento') + '</button>'
+        : '';
+      return '<article class="card"><div class="card-top"><b>' + m.nome + '</b><span class="tag">' + m.categoria + '</span></div>' +
+        '<div class="desc">' + m.descrizione + '</div>' +
+        '<div class="azioni">' + btnToggle +
+        '<a class="btn" style="text-decoration:none" href="/' + m.tutorial.replace(/\.html/, '').split('#')[0] +
+        (m.tutorial.indexOf("?") >= 0 ? "&" : "?") + 't=' + encodeURIComponent(chiave) +
+        (m.tutorial.indexOf("#") >= 0 ? "#" + m.tutorial.split("#")[1] : "#" + encodeURIComponent(chiave)) +
+        '">Tutorial</a></div></article>';
+    }).join("");
+    g.querySelectorAll("[data-mod]").forEach(function (b) {
+      b.onclick = function () {
+        postJ("/api/holodesk/azione", { azione: "modulo", modulo: b.getAttribute("data-mod"), attivo: b.getAttribute("data-on") === "1" })
+          .then(function (r) { if (!r.ok && r.errore) alert(r.errore); carica(); });
+      };
+    });
+    if (d.ore_silenzio) {
+      $("chk-silenzio").checked = !!d.ore_silenzio.attive;
+      $("sil-da").value = d.ore_silenzio.da || "23:00";
+      $("sil-a").value = d.ore_silenzio.a || "07:00";
+    }
+    $("inp-citta").value = d.citta_meteo || "Roma";
+    var fl = st.facelock || {};
+    $("fl-stato").textContent = "Stato: " + (fl.abilitato ? "ATTIVO" : "spento") +
+      " · PIN: " + (fl.ha_pin ? "impostato" : "mancante") +
+      " · Volto: " + (fl.ha_volto ? "registrato" : "non registrato") +
+      " · Modelli ONNX: " + (fl.modelli_pronti ? "pronti" : "mancanti");
+  }
+
+  function carica() {
+    getJ("/api/moduli").then(renderModuli).catch(function () {});
+    getJ("/api/webcam").then(function (d) {
+      var sel = $("sel-webcam");
+      sel.innerHTML = (d.webcam || []).map(function (c) {
+        return '<option value="' + c.nome + '"' + (c.nome === d.scelta ? ' selected' : '') + '>' +
+          (c.fisica ? '● ' : '○ ') + c.nome + (c.fisica ? ' (fisica)' : ' (virtuale)') + '</option>';
+      }).join("");
+      $("info-webcam").textContent = d.occupata_da ? "Occupata ora da: " + d.occupata_da : "Webcam pronta e libera.";
+    }).catch(function () {});
+    getJ("/api/audio-dispositivi").then(function (d) {
+      $("sel-mic").innerHTML = '<option value="">Predefinito di sistema</option>' +
+        ((d.microfoni || []).map(function (m) { return '<option value="' + m.nome + '">' + m.nome + '</option>'; }).join(""));
+    }).catch(function () {});
+    getJ("/api/compiti").then(function (d) {
+      var l = (d && d.compiti) || [];
+      $("out-compiti").innerHTML = l.length
+        ? l.slice(0, 6).map(function (c) { return "<div>• <b>" + c.titolo + "</b> — " + c.stato + " (" + c.agente + ")</div>"; }).join("")
+        : "Nessun compito in coda.";
+    }).catch(function () {});
+  }
+
+  $("btn-salva-webcam").onclick = function () { postJ("/api/holodesk/azione", { azione: "webcam", nome: $("sel-webcam").value }).then(carica); };
+  $("btn-apri-hd").onclick = function () { window.open("/holodesk?tutorial=1#" + chiave, "_blank"); };
+  $("btn-apri-hd-demo").onclick = function () { window.open("/holodesk?demo=1&tutorial=1#" + chiave, "_blank"); };
+  $("btn-prova-mic").onclick = function () {
+    $("mic-val").textContent = "ascolto…";
+    postJ("/api/audio-dispositivi/prova", { nome: $("sel-mic").value }).then(function (r) {
+      if (r.ok) {
+        $("mic-bar").style.width = Math.min(100, Math.round(r.rms * 400)) + "%";
+        $("mic-val").textContent = "RMS " + r.rms;
+      } else $("mic-val").textContent = r.errore || "errore";
+    });
+  };
+  $("btn-salva-citta").onclick = function () {
+    postJ("/api/holodesk/azione", { azione: "citta_meteo", citta: $("inp-citta").value }).then(function () {
+      getJ("/api/meteo?citta=" + encodeURIComponent($("inp-citta").value) + "&forza=1").then(function (m) {
+        $("out-meteo").textContent = m.ok ? (m.icona + " " + m.citta + ": " + m.temperatura + "°C, " + m.descrizione) : m.errore;
+      });
+    });
+  };
+  $("btn-salva-sil").onclick = function () {
+    postJ("/api/silenzio", { attive: $("chk-silenzio").checked, da: $("sil-da").value, a: $("sil-a").value }).then(carica);
+  };
+  $("btn-fl-pin").onclick = function () {
+    postJ("/api/facelock/pin", { pin: $("fl-pin").value }).then(function (r) {
+      $("fl-stato").textContent = r.ok ? "PIN salvato (PBKDF2 salato)." : r.errore;
+      $("fl-pin").value = "";
+      carica();
+    });
+  };
+  $("btn-fl-volto").onclick = function () {
+    postJ("/api/facelock/registra", {}).then(function (r) {
+      $("fl-stato").textContent = r.ok ? "Volto registrato in locale." : r.errore;
+      carica();
+    });
+  };
+  $("btn-fl-toggle").onclick = function () {
+    getJ("/api/facelock/stato").then(function (st) {
+      postJ("/api/facelock/abilita", { attivo: !st.abilitato }).then(function (r) {
+        if (!r.ok) $("fl-stato").textContent = r.errore;
+        carica();
+      });
+    });
+  };
+  $("btn-fl-cancella").onclick = function () { postJ("/api/facelock/cancella", {}).then(carica); };
+  $("btn-fin-elenca").onclick = function () {
+    getJ("/api/finestre").then(function (d) {
+      $("out-fin").textContent = (d.finestre || []).map(function (f) { return f.processo + ": " + f.titolo.slice(0, 35); }).join(" | ") || "Nessuna finestra";
+    });
+  };
+  $("btn-fin-annulla").onclick = function () {
+    postJ("/api/holodesk/azione", { azione: "annulla" }).then(function (r) {
+      $("out-fin").textContent = r.ok ? "Annullato: " + r.etichetta : (r.messaggio || "Nulla da annullare");
+    });
+  };
+  $("btn-comp-crea").onclick = function () {
+    postJ("/api/compiti", { richiesta: $("inp-compito").value, agente: "ricercatore" }).then(function () {
+      $("inp-compito").value = "";
+      carica();
+    });
+  };
+  carica();
+})();
+</script>
+</body>
+</html>

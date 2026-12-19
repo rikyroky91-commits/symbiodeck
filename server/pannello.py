@@ -1768,6 +1768,108 @@ class Gestore(BaseHTTPRequestHandler):
             c = self.server.casa = casa_alexa.Casa(QUI, log)
         return c
 
+    def holodesk(self):
+        """Orchestratore unificato Maverick + Turbo + Holo Desk + Face Lock (creato al primo uso)."""
+        hd = getattr(self.server, "holodesk_mgr", None)
+        if hd is None:
+            from jarvis.holodesk import GestoreHoloDesk
+
+            def _sync_modulo(chiave, valore):
+                cfg = self.server.cfg
+                if cfg.get("jarvis") is not False:
+                    threading.Thread(
+                        target=a_jarvis,
+                        args=(cfg, "/jarvis/impostazioni", {chiave: valore}, "holodesk"),
+                        daemon=True,
+                    ).start()
+
+            def _invia_comando(testo):
+                cfg = self.server.cfg
+                if cfg.get("jarvis") is False:
+                    return {"ok": False, "errore": "Jarvis spento"}
+                threading.Thread(
+                    target=a_jarvis,
+                    args=(cfg, "/jarvis/scrivi", {"testo": testo, "destinazione": "maverick"}, "holodesk"),
+                    daemon=True,
+                ).start()
+                return {"ok": True, "inviato": True, "testo": testo}
+
+            hd = self.server.holodesk_mgr = GestoreHoloDesk(
+                QUI / "jarvis-dati",
+                callback_modulo=_sync_modulo,
+                callback_comando=_invia_comando,
+                usa_webcam_reale=True,
+            )
+            hd.webcam_nome = str(self.server.cfg.get("webcam_nome") or "")
+            hd.citta_meteo = str(self.server.cfg.get("citta_meteo") or "Roma")
+        return hd
+
+    def compiti_mgr(self):
+        """Gestore compiti in background e ricerca profonda (creato al primo uso)."""
+        cm = getattr(self.server, "compiti_obj", None)
+        if cm is None:
+            from jarvis.compiti import GestoreCompiti
+
+            def _esegui(compito, bandiere, gestore):
+                from jarvis.ricerca import componi_report
+                testo = compito.get("richiesta", "")
+                gestore.aggiorna_checkpoint(compito["id"], {"fase": "avvio"}, passo=1, riassunto="Compito registrato")
+                if bandiere.get("ferma"):
+                    return "Compito fermato dall'utente."
+                return componi_report(
+                    testo,
+                    [f"Analisi richiesta: {testo}"],
+                    [],
+                    {},
+                )
+
+            cm = self.server.compiti_obj = GestoreCompiti(QUI / "jarvis-dati", esegui_fn=_esegui)
+        return cm
+
+    def manda_mjpeg_holodesk(self):
+        """Stream MJPEG locale della webcam di Holo Desk (solo dal PC)."""
+        hd = self.holodesk()
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        ultimo_ts = 0.0
+        try:
+            while hd.holodesk_attivo:
+                jpg = hd.frame_jpeg()
+                if jpg and hd.ultimo_frame_ts != ultimo_ts:
+                    ultimo_ts = hd.ultimo_frame_ts
+                    self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                                     + str(len(jpg)).encode("ascii") + b"\r\n\r\n" + jpg + b"\r\n")
+                    self.wfile.flush()
+                else:
+                    time.sleep(0.03)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
+
+    def manda_sse_holodesk(self):
+        """Stream SSE a ~20 Hz con mani, gesti, telemetria e stato unificato Maverick+Holo Desk."""
+        hd = self.holodesk()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+        try:
+            for _ in range(18000):  # ~15 minuti max, il client riconnette da solo
+                camp = getattr(self.server, "campionatore", None)
+                tel = dict(getattr(camp, "ultima", None) or {})
+                pacchetto = hd.stato()
+                pacchetto["telemetria"] = tel
+                self.wfile.write(b"data: " + json.dumps(pacchetto, ensure_ascii=False).encode("utf-8") + b"\n\n")
+                self.wfile.flush()
+                if not hd.holodesk_attivo:
+                    time.sleep(0.5)
+                else:
+                    time.sleep(0.05)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
+
     def do_OPTIONS(self):
         if self.path.startswith("/jarvis/"):
             return self.inoltra_jarvis("OPTIONS")
@@ -1893,6 +1995,42 @@ class Gestore(BaseHTTPRequestHandler):
                                     "richieste_tablet": Abbinamento.in_attesa(), "porta_jarvis": PORTA_JARVIS})
         if livello == "pc" and u.path == "/api/pc/configura/lavori":
             return self.manda(200, {"lavori": configura.lavori()})
+        # ── Nuove API unificate: Holo Desk, Webcam, Audio, Meteo, Finestre, Compiti, Face Lock, Moduli ──
+        if u.path == "/api/holodesk/stato":
+            return self.manda(200, self.holodesk().stato())
+        if livello == "pc" and u.path == "/api/holodesk/video":
+            return self.manda_mjpeg_holodesk()
+        if livello == "pc" and u.path == "/api/holodesk/eventi":
+            return self.manda_sse_holodesk()
+        if u.path == "/api/webcam":
+            import webcam as wc_mod
+            return self.manda(200, {"webcam": wc_mod.elenca_webcam(), "occupata_da": wc_mod.occupata_da(),
+                                    "scelta": str(cfg.get("webcam_nome") or "")})
+        if u.path == "/api/audio-dispositivi":
+            from jarvis import dispositivi_audio
+            return self.manda(200, dispositivi_audio.elenca(aggiorna=bool((q.get("aggiorna") or [""])[0])))
+        if u.path == "/api/meteo":
+            citta = (q.get("citta") or [self.holodesk().citta_meteo])[0]
+            forza = bool((q.get("forza") or [""])[0])
+            return self.manda(200, self.holodesk().meteo.previsione(citta, forza=forza))
+        if livello == "pc" and u.path == "/api/finestre":
+            from jarvis import finestre as fin_mod
+            return self.manda(200, {"finestre": fin_mod.elenca_finestre(escludi_proprie=True),
+                                    "monitor": len(fin_mod.monitor_aree())})
+        if u.path == "/api/compiti":
+            cm = self.compiti_mgr()
+            return self.manda(200, {"compiti": cm.elenca(),
+                                    "agenti": [{"nome": a.nome, "titolo": a.titolo, "descrizione": a.descrizione,
+                                                "modalita": a.modalita} for a in cm.agenti.values()]})
+        if u.path == "/api/facelock/stato":
+            return self.manda(200, self.holodesk().facelock.stato())
+        if u.path == "/api/moduli":
+            hd = self.holodesk()
+            st = hd.stato()
+            return self.manda(200, {"moduli": st["moduli"], "stato": st,
+                                    "webcam_scelta": str(cfg.get("webcam_nome") or ""),
+                                    "ore_silenzio": cfg.get("ore_silenzio") or {"attive": False, "da": "23:00", "a": "07:00"},
+                                    "citta_meteo": hd.citta_meteo})
         if livello == "pc" and u.path == "/api/pc/stato":
             ora = time.time()
             return self.manda(200, {"tablet": [{"ip": ip, "secondi_fa": round(ora - t)}
@@ -1933,7 +2071,8 @@ class Gestore(BaseHTTPRequestHandler):
 
     def statico(self, percorso, q=None):
         pagine = {"/": "index.html", "": "index.html", "/impostazioni": "impostazioni.html", "/xr": "xr.html",
-                  "/configura": "configura.html", "/app": "app.html"}
+                  "/configura": "configura.html", "/app": "app.html",
+                  "/holodesk": "holodesk.html", "/moduli": "moduli.html"}
         # server HTTPS: l'indirizzo nudo apre Jarvis XR (il visore), "/?t=…&tablet=1" il pannello del tablet in Wi-Fi
         if getattr(self.server, "xr", False) and not (q or {}).get("tablet"):
             pagine.update({"/": "xr.html", "": "xr.html"})
@@ -2112,6 +2251,89 @@ class Gestore(BaseHTTPRequestHandler):
                 self.server.campionatore.config_cambiata()
                 log("backup ripristinato:", ", ".join(esito["ripristinati"]))
                 return self.manda(200, esito)
+            # ── POST unificate: Holo Desk, Webcam, Audio, Finestre, Compiti, Face Lock, Ore di silenzio ──
+            if u.path == "/api/holodesk/azione":
+                hd = self.holodesk()
+                az = str(dati.get("azione") or "").lower()
+                if az == "avvia":
+                    return self.manda(200, hd.avvia_holodesk(demo=bool(dati.get("demo", False))))
+                if az == "ferma":
+                    return self.manda(200, hd.ferma_holodesk())
+                if az == "webcam":
+                    nome = str(dati.get("nome") or "").strip()
+                    hd.webcam_nome = nome
+                    self.server.cfg["webcam_nome"] = nome
+                    salva_config(self.server.cfg)
+                    return self.manda(200, {"ok": True, "webcam_nome": nome})
+                if az == "citta_meteo":
+                    citta = str(dati.get("citta") or "Roma").strip()
+                    hd.citta_meteo = citta
+                    self.server.cfg["citta_meteo"] = citta
+                    salva_config(self.server.cfg)
+                    return self.manda(200, {"ok": True, "citta_meteo": citta})
+                return self.manda(200, hd.esegui_azione(dati))
+            if livello == "pc" and u.path == "/api/audio-dispositivi/prova":
+                from jarvis import dispositivi_audio
+                return self.manda(200, dispositivi_audio.misura_microfono(str(dati.get("nome") or "")))
+            if livello == "pc" and u.path == "/api/finestre/azione":
+                from jarvis import finestre as fin_mod
+                from jarvis.annulla import AZIONI_GLOBALI as _ann
+                ris = fin_mod.esegui(str(dati.get("azione") or ""), app=str(dati.get("app") or ""),
+                                     monitor=int(dati.get("monitor") or 1), registra_annulla=_ann.registra)
+                return self.manda(200, {"esito": ris, "annulla_prossima": _ann.prossima()})
+            if u.path == "/api/compiti":
+                cm = self.compiti_mgr()
+                return self.manda(200, cm.crea(str(dati.get("richiesta") or ""),
+                                               agente=str(dati.get("agente") or "generale")))
+            if u.path == "/api/compiti/ferma":
+                cm = self.compiti_mgr()
+                ok = cm.ferma(str(dati.get("id") or ""), concludi=bool(dati.get("concludi", False)))
+                return self.manda(200, {"ok": ok})
+            if livello == "pc" and u.path == "/api/silenzio":
+                self.server.cfg["ore_silenzio"] = {
+                    "attive": bool(dati.get("attive", False)),
+                    "da": str(dati.get("da") or "23:00")[:5],
+                    "a": str(dati.get("a") or "07:00")[:5],
+                }
+                salva_config(self.server.cfg)
+                return self.manda(200, {"ok": True, "ore_silenzio": self.server.cfg["ore_silenzio"]})
+            if livello == "pc" and u.path.startswith("/api/facelock/"):
+                fl = self.holodesk().facelock
+                sub = u.path.rsplit("/", 1)[1]
+                if sub == "pin":
+                    return self.manda(200, fl.imposta_pin(dati.get("pin", ""), dati.get("pin_attuale", "")))
+                if sub == "abilita":
+                    return self.manda(200, fl.imposta_abilitato(bool(dati.get("attivo", False))))
+                if sub == "blocca":
+                    return self.manda(200, fl.blocca())
+                if sub == "sblocca":
+                    return self.manda(200, fl.sblocca_pin(dati.get("pin", "")))
+                if sub == "cancella":
+                    return self.manda(200, fl.cancella_dati())
+                if sub == "registra":
+                    import webcam as wc_mod
+                    w = wc_mod.Webcam(nome_preferito=self.holodesk().webcam_nome, veloce=True)
+                    try:
+                        if not w.apri():
+                            return self.manda(400, {"ok": False, "errore": "Webcam non disponibile"})
+                        f = None
+                        for _ in range(5):
+                            f = w.leggi()
+                            if f is not None:
+                                break
+                        return self.manda(200, fl.registra_volto(f))
+                    finally:
+                        w.chiudi()
+                if sub == "verifica":
+                    import webcam as wc_mod
+                    w = wc_mod.Webcam(nome_preferito=self.holodesk().webcam_nome, veloce=True)
+                    try:
+                        if not w.apri():
+                            return self.manda(400, {"ok": False, "errore": "Webcam non disponibile"})
+                        f = w.leggi()
+                        return self.manda(200, fl.verifica_frame(f))
+                    finally:
+                        w.chiudi()
         except ValueError as e:
             return self.manda(400, {"errore": str(e)})
         except Exception as e:

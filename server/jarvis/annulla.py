@@ -117,3 +117,60 @@ def ripristina(cartella, gruppo):
     _registro(cartella).write_text("".join(json.dumps(v, ensure_ascii=False) + "\n" for v in voci), encoding="utf-8")
     nomi = lambda tipo: [Path(k).name for k, e in esito.items() if e == tipo]  # noqa: E731
     return nomi("rimesso"), nomi("tolto"), nomi("fallito")
+
+
+# ── Stack in memoria per azioni reversibili di sistema / Maverick / Holo Desk ──────────────────
+# Idea da Mark-LVIII (core/undo.py, CC BY-NC 4.0, https://github.com/FatihMakes/Mark-LVIII),
+# riscritta in italiano per SymbioDeck (GPLv3).
+import threading as _threading  # noqa: E402
+
+MAX_AZIONI_ANNULLA = 10
+
+
+class AnnullaAzioni:
+    """Pila thread-safe delle ultime N azioni reversibili (volume, finestre, layout Holo Desk, ecc.)."""
+
+    def __init__(self, massimo: int = MAX_AZIONI_ANNULLA):
+        self._massimo = max(1, int(massimo))
+        self._pila: list[tuple[float, str, object]] = []
+        self._blocco = _threading.Lock()
+
+    def registra(self, etichetta: str, fn_annulla) -> None:
+        if not callable(fn_annulla):
+            return
+        with self._blocco:
+            self._pila.append((time.time(), str(etichetta)[:120], fn_annulla))
+            while len(self._pila) > self._massimo:
+                self._pila.pop(0)
+
+    def disponibile(self) -> bool:
+        with self._blocco:
+            return bool(self._pila)
+
+    def prossima(self) -> str:
+        with self._blocco:
+            return self._pila[-1][1] if self._pila else ""
+
+    def cronologia(self) -> list[str]:
+        with self._blocco:
+            return [e for _t, e, _f in reversed(self._pila)]
+
+    def annulla_ultima(self) -> dict:
+        with self._blocco:
+            voce = self._pila.pop() if self._pila else None
+        if voce is None:
+            return {"ok": False, "messaggio": "Nessuna azione recente da annullare."}
+        _t, etichetta, fn = voce
+        try:
+            dettaglio = str(fn() or "")
+            return {"ok": True, "etichetta": etichetta, "dettaglio": dettaglio}
+        except Exception as e:
+            return {"ok": False, "etichetta": etichetta, "errore": str(e)}
+
+    def svuota(self) -> None:
+        with self._blocco:
+            self._pila.clear()
+
+
+AZIONI_GLOBALI = AnnullaAzioni()
+

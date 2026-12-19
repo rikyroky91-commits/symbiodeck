@@ -45,6 +45,9 @@ server/casa-librerie/
 # gesti: MediaPipe e il modello (installati qui da requirements-gesti.txt)
 server/gesti-librerie/
 
+# holodesk e face lock (opzionale): modelli ONNX Apache-2.0 / MIT (scaricati da opencv_zoo)
+server/holodesk-modelli/
+
 # cervello locale gestito dal pannello: llama.cpp, modelli GGUF e impostazioni (configurazione guidata)
 server/llm/
 server/modello-locale.json

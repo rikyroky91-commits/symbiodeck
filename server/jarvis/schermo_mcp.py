@@ -1964,5 +1964,30 @@ def usa_controllo(numero: int, azione: str = "clic", testo: str = "", guarda: bo
     return _risposta_con_guarda(esito, True)
 
 
+@server.tool()
+def controlla_finestra(azione: str, app: str = "", monitor: int = 1) -> str:
+    """Controlla una finestra per nome app (mai le finestre di Jarvis/SymbioDeck).
+    azione: elenca | porta_davanti | riduci | massimizza | ripristina | affianca_sx | affianca_dx | sposta_monitor | chiudi | chiudi_altre.
+    Restituisce un esito verificato (stato=fatto | non_verificato | fallito) e registra le azioni reversibili in Annulla."""
+    from . import finestre as _fin
+    from .annulla import AZIONI_GLOBALI as _ann
+    az = str(azione or "").strip().lower()
+    if az in ("chiudi", "chiudi_altre"):
+        if not _chiedi_conferma_http(f"chiudere {'le altre finestre tranne ' if az == 'chiudi_altre' else ''}{app or 'la finestra attiva'}"):
+            return "annullato dall'utente"
+    _notifica_overlay({"tipo": "stato", "testo": f"Finestra: {az} {app[:24]}".strip(), "attivita": "clicca"})
+    return _fin.esegui(az, app=app, monitor=monitor, registra_annulla=_ann.registra)
+
+
+@server.tool()
+def annulla_azione() -> str:
+    """Annulla l'ultima azione reversibile di Maverick/Holo Desk/Finestre (es. spostamento finestra o pannello)."""
+    from .annulla import AZIONI_GLOBALI as _ann
+    r = _ann.annulla_ultima()
+    if r.get("ok"):
+        return f"stato=fatto azione=annulla etichetta=\"{r.get('etichetta', '')}\""
+    return f"stato=fallito azione=annulla motivo=\"{r.get('errore') or r.get('messaggio', 'niente da annullare')}\""
+
+
 if __name__ == "__main__":
     server.run("stdio")

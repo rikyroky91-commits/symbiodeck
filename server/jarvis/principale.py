@@ -114,6 +114,10 @@ PREDEFINITE = {
     "soglia_fine_turno": 0.8,      # al primo controllo (0,3 s) serve questa certezza; al secondo (1 s) basta 0,5
     "esito_diretto": True,         # esito breve dell'esecutore detto subito, senza un altro turno della voce
     "turbo": False,                # Maverick turbo: «apri, clicca, scrivi…» dritti al pilota, senza il modello voce
+    "holodesk_attivo": False,      # Holo Desk (webcam PC + mani ONNX + pannelli + Maverick integrato)
+    "facelock_attivo": False,      # Face Lock opzionale (YuNet+SFace + PIN PBKDF2): spento di default
+    "webcam_nome": "",             # Nome webcam PC scelta per Holo Desk / Face Lock
+    "ore_silenzio": {"attive": False, "da": "23:00", "a": "07:00"},   # silenciano gli avvisi spontanei
     "istantanei": True,            # «scorri giù», «ancora», «premi invio», «scheda successiva»: senza nessun modello
     # dal 2026-12-16: vedi LEGGIMI «Pilota più preciso e più veloce»
     "profilo_modelli": "personalizzato",   # personalizzato | gemini_claude | solo_claude | gemini | locale (profili.py)
@@ -2542,6 +2546,13 @@ class Jarvis:
                         if self.imp.get("pilota_attivo", True) else "spento",
             "ultimi_scambi": scambi,
         }
+        try:
+            from . import contesto_attivo as _ctx_att
+            righe_ctx = _ctx_att.righe()
+            if righe_ctx:
+                ctx["contesto_attivo"] = " | ".join(righe_ctx)
+        except Exception:
+            pass
         esito = chi_parla.per_jarvis(testo, getattr(self, "ultimo_detto", ""), chiedi, contesto=ctx)
         if time.time() - t0 > 0.05:
             log(f"contesto: {'per Jarvis' if esito else 'non per Jarvis'} ({time.time() - t0:.1f}s)")
