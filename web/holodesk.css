@@ -44,8 +44,9 @@ button { cursor: pointer; }
   position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px; padding: 6px 10px;
   background: rgba(20, 20, 22, 0.90); border: 1px solid var(--bordo);
-  border-radius: 999px; backdrop-filter: blur(14px); z-index: 40;
-  max-width: calc(100vw - 24px); flex-wrap: nowrap; overflow-x: auto;
+  border-radius: 22px; backdrop-filter: blur(14px); z-index: 40;
+  /* finestra stretta: le pillole vanno a capo invece di scorrere con una barra grigia sotto */
+  max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: center; row-gap: 6px;
 }
 .marca { font-weight: 700; letter-spacing: 1.5px; font-size: 11.5px; padding: 0 8px; color: var(--acc); white-space: nowrap; }
 .pillola {
@@ -230,3 +231,4 @@ button { cursor: pointer; }
 }
 .badge-azione-vr.mostra { display: inline-flex; align-items: center; gap: 6px; }
 #video-cam.oscura { opacity: 0.16; }
+#video-cam:not(.vivo) { visibility: hidden; }

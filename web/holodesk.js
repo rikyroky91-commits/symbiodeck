@@ -61,9 +61,25 @@
     });
   }
 
+  // il video MJPEG si ferma quando Holo Desk si spegne: si riaggancia quando si riaccende (anche da fuori pagina,
+  // per esempio dal pulsante HOLO DESK dell'app), e senza video l'<img> resta nascosta (niente icona rotta)
+  var videoAttivo = false;
+  function aggiornaVideo(on) {
+    var img = $("video-cam");
+    if (on && !demo && chiave && !videoAttivo) {
+      img.src = "/api/holodesk/video?t=" + encodeURIComponent(chiave) + "&_=" + Date.now();
+      img.classList.add("vivo");
+    } else if (!on && videoAttivo) {
+      img.removeAttribute("src");
+      img.classList.remove("vivo");
+    }
+    videoAttivo = !!(on && !demo && chiave);
+  }
+
   function applicaStato(d) {
     if (!d) return;
     stato = d;
+    aggiornaVideo(!!d.holodesk_attivo && !(d.webcam || {}).demo);
     $("btn-maverick").classList.toggle("si", !!d.maverick_attivo);
     $("btn-turbo").classList.toggle("si", !!(d.maverick_attivo && d.turbo));
     $("btn-holodesk").classList.toggle("si-blu", !!d.holodesk_attivo);
@@ -103,11 +119,16 @@
 
     applicaPannelli(d.pannelli);
 
+    // la telemetria del campionatore ha i gruppi cpu/gpu/ram/fps (carico, usata/totale, ora), non numeri nudi
     var tel = d.telemetria || {};
-    if (tel.cpu !== undefined) $("tel-cpu").textContent = Math.round(tel.cpu) + "%";
-    if (tel.gpu !== undefined) $("tel-gpu").textContent = Math.round(tel.gpu) + "%";
-    if (tel.ram !== undefined) $("tel-ram").textContent = Math.round(tel.ram) + "%";
-    if (tel.fps !== undefined && tel.fps > 0) $("tel-fps").textContent = Math.round(tel.fps);
+    var num = function (v) { return typeof v === "number" && isFinite(v) ? v : null; };
+    var cpu = num((tel.cpu || {}).carico), gpu = num((tel.gpu || {}).carico);
+    var ram = tel.ram || {}, ramPct = num(ram.usata) !== null && num(ram.totale) ? ram.usata / ram.totale * 100 : null;
+    var fps = num((tel.fps || {}).ora);
+    $("tel-cpu").textContent = cpu === null ? "—" : Math.round(cpu) + "%";
+    $("tel-gpu").textContent = gpu === null ? "—" : Math.round(gpu) + "%";
+    $("tel-ram").textContent = ramPct === null ? "—" : Math.round(ramPct) + "%";
+    $("tel-fps").textContent = fps && fps > 0 ? Math.round(fps) : "—";
     $("tel-extra").textContent = "Tracker: " + (d.tracker_ms || 0) + " ms · Gesto: " + (d.ultimo_gesto || "—");
 
     // Conferma pendente
@@ -326,7 +347,7 @@
   $("btn-holodesk").onclick = function () {
     var on = !(stato && stato.holodesk_attivo);
     post("/api/holodesk/azione", { azione: on ? "avvia" : "ferma", demo: demo }).then(function () {
-      if (on && !demo) $("video-cam").src = "/api/holodesk/video?t=" + encodeURIComponent(chiave) + "&_=" + Date.now();
+      getJson("/api/holodesk/stato").then(applicaStato);
     });
   };
   $("btn-3d").onclick = function () {
@@ -482,9 +503,10 @@
     });
   };
 
-  // ── Nucleo 3D olografico (Three.js già presente in /lib/three.min.js) ─────
+  // ── Nucleo 3D olografico (three.js da /lib/three.min.js, che è un modulo ES: lo carica holodesk.html) ─────
   function avvia3D() {
-    if (!window.THREE) return;
+    if (threeObj) return;
+    if (!window.THREE) { window.addEventListener("three-pronto", avvia3D, { once: true }); return; }
     var wrap = $("holo3d-wrap");
     var w = wrap.clientWidth || 320, h = wrap.clientHeight || 240;
     var renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
@@ -616,10 +638,13 @@
 
   // ── Avvio ──────────────────────────────────────────────────────────────────
   if (params.get("tutorial") === "1") $("tutorial").classList.add("mostra");
-  post("/api/holodesk/azione", { azione: "avvia", demo: demo }).then(function () {
-    if (!demo && chiave) {
-      $("video-cam").src = "/api/holodesk/video?t=" + encodeURIComponent(chiave) + "&_=" + Date.now();
-    }
+  // Aprire la pagina NON accende la webcam (l'app riapre l'ultima scheda vista: prima la webcam partiva da sola a
+  // ogni avvio di Symbiodeck). Si accende col pulsante Holo Desk, con ?avvia=1 o in demo.
+  var avvio = (demo || params.get("avvia") === "1")
+    ? post("/api/holodesk/azione", { azione: "avvia", demo: demo })
+    : Promise.resolve();
+  avvio.then(function () { return getJson("/api/holodesk/stato"); }).then(function (d) {
+    applicaStato(d);
     caricaMeteo("Roma", false);
     caricaCompiti();
     caricaFile("desktop");
@@ -630,5 +655,12 @@
         try { applicaStato(JSON.parse(ev.data)); } catch (_e) {}
       };
     }
+  });
+
+  // Chiudere la pagina (o l'app) spegne la webcam, se non resta acceso Touch OS (che lavora su tutto Windows)
+  window.addEventListener("pagehide", function () {
+    if (!stato || !stato.holodesk_attivo || stato.touch_os_attivo || !chiave || !navigator.sendBeacon) return;
+    navigator.sendBeacon("/api/holodesk/azione?t=" + encodeURIComponent(chiave),
+                         new Blob([JSON.stringify({ azione: "ferma" })], { type: "application/json" }));
   });
 })();

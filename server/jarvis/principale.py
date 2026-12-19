@@ -3662,6 +3662,11 @@ class Gestore(BaseHTTPRequestHandler):
                 testo = str(d.get("testo", "")).strip()[:2000]
                 if not testo:
                     raise ValueError("testo vuoto")
+                dest = str(d.get("destinazione") or "").strip().lower()
+                if dest in ("maverick", "esecutore", "auto"):
+                    # Holo Desk, i compiti in background…: come il campo della sfera, diretti al pilota o all'esecutore
+                    return self.manda(200, {"ok": bool(j.azione_menu("scrivi", testo, destinazione=dest)),
+                                            "destinazione": dest})
                 j.scrivi(testo)
                 return self.manda(200, {"ok": True})
             if u.path == "/jarvis/chiedi":

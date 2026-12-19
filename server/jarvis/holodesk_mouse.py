@@ -206,6 +206,15 @@ class MouseManiVR:
             self.ferma()
         self.attivo = val
 
+    def cursore_normalizzato(self) -> list[float] | None:
+        """Dove il mouse VR ha messo davvero il cursore (0..1 sullo schermo), dopo margine e smorzamento: l'overlay
+        di Touch OS disegna lì l'anello della mano, così coincide con la freccia di Windows."""
+        if not self.attivo or self._ultimo_xy_inviato is None:
+            return None
+        sw, sh = self.driver.schermo()
+        x, y = self._ultimo_xy_inviato
+        return [round(x / max(1, sw - 1), 4), round(y / max(1, sh - 1), 4)]
+
     def stato(self) -> dict:
         ora = self._orologio()
         return {

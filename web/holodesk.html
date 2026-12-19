@@ -7,7 +7,12 @@
 <link rel="icon" href="/icone/jarvis-xr-192.png">
 <link rel="stylesheet" href="/holodesk.css">
 <script src="/lingue.js"></script>
-<script src="/lib/three.min.js"></script>
+<!-- three.min.js è un modulo ES (lo stesso di xr.js): caricato come script normale dava «Unexpected token 'export'» -->
+<script type="module">
+  import * as THREE from "/lib/three.min.js";
+  window.THREE = THREE;
+  window.dispatchEvent(new Event("three-pronto"));
+</script>
 </head>
 <body>
 <div class="scena">

@@ -2617,6 +2617,57 @@ operativo**, come un monitor touch comandato con la telecamera.
 - **Provato**: test dal vivo su monitor 4K al 200% DPI con pacchetti UDP finti (2 mani, pinch, `ZOOM +`, uscita pulita
   codice `0`), `test_lingue.py` **5/5 OK**, `test_holodesk_mouse.py` **6/6 OK**, `test_holodesk_suite.py` **14/14 OK**.
 
+## Revisione di Holo Desk, Touch OS e Compiti (2026-12-19, Claude Code sul PC di casa)
+Richiesta: «symbiodeck è stato aggiornato su questo pc con nuove funzioni. verifica tutto e correggi cose che non vanno.
+implementa altre cose che ti vengono in mente». Riletto il lavoro di Antigravity (`d375026`, `5978612`, `c214946`),
+provato le pagine nel browser e il pannello vero. Difetti trovati e corretti:
+- **I comandi «a Maverick» di Holo Desk andavano alla voce.** Il pannello mandava `{"destinazione": "maverick"}` a
+  `/jarvis/scrivi`, che la ignorava. Ora `/jarvis/scrivi` con `destinazione` `maverick`/`esecutore`/`auto` fa come il
+  campo della sfera (`azione_menu("scrivi", …)`); senza destinazione (tablet, telefono) resta tutto come prima.
+- **Le azioni di Holo Desk erano aperte alla chiave del tablet**: accendere webcam, mouse con le mani, Touch OS e
+  mandare comandi a Maverick. Sul PC di casa la chiave del tablet è ancora quella dei test (pubblica nella repo), quindi
+  era un telecomando per chiunque in rete. Ora `POST /api/holodesk/azione`, `/api/compiti` e `/api/compiti/ferma`
+  vogliono la chiave del PC (solo dal PC stesso). Nessuna pagina del tablet le usa.
+- **«Compiti & Ricerca profonda» era un segnaposto** (scriveva solo «Analisi richiesta: …» e segnava «fatto»). Ora il
+  compito va all'esecutore di Jarvis (`/jarvis/scrivi`, destinazione `esecutore`, con le istruzioni dell'agente): in
+  coda o in parallelo se è già al lavoro, risultato nella chat di Jarvis. Con Jarvis spento il compito risulta
+  «fallito», non «fatto».
+- **Nucleo 3D vuoto**: `three.min.js` è un modulo ES (lo stesso di `xr.js`) e `holodesk.html` lo caricava come script
+  normale («Unexpected token 'export'»). Ora `<script type="module">` mette `window.THREE` e avvisa la pagina.
+- **Telemetria «NaN%»**: la pagina leggeva `tel.cpu` come numero; il campionatore manda gruppi (`cpu.carico`,
+  `ram.usata/totale`, `fps.ora`).
+- **La webcam si accendeva da sola** a ogni apertura della pagina Holo Desk, quindi anche a ogni avvio di Symbiodeck se
+  l'ultima scheda vista era Holo Desk, e restava accesa dopo aver chiuso l'app. Ora si accende col pulsante (o con
+  `?avvia=1`, che usa «Apri Holo Desk» in Moduli, o in demo) e chiudere la pagina la spegne (`sendBeacon`), tranne
+  con Touch OS acceso. Il video si riaggancia quando Holo Desk si riaccende da fuori pagina; senza video niente icona
+  di immagine rotta.
+- **Webcam chiusa sotto i piedi del decoder**: `ferma_holodesk` chiudeva il contenitore PyAV mentre il thread della
+  webcam poteva essere ancora dentro `leggi()`. Ora la chiude solo il suo thread; spento e riacceso di fila aspetta che
+  il giro vecchio sia finito (prima restava «acceso» senza webcam).
+- **Overlay Touch OS orfano**: esce dal job del pannello, quindi se il pannello cadeva restava sullo schermo coi
+  cursori fermi e la porta UDP occupata. Ora riceve `--genitore <pid>` e si chiude entro un secondo se il pannello
+  muore; blocca anche i ganci globali come il pannello (RivaTuner, vedi `ganci.py`).
+- Barra in alto di Holo Desk: con la finestra stretta Annulla/Tutorial/Esc finivano fuori, con una barra di scorrimento
+  grigia; ora le pillole vanno a capo. Link «Tutorial» in Moduli leggibili (erano blu scuro su fondo scuro).
+- `test_idee_pilota` falliva quando Windows non ha nessuna finestra in primo piano (succede, anche a metà suite): ora
+  controlla la modalità «una sola app» solo se c'è un'app davanti.
+
+Aggiunto:
+- L'anello della mano di Touch OS sta dove il mouse VR ha messo davvero la freccia di Windows (dopo margine e
+  smorzamento, `MouseManiVR.cursore_normalizzato()`), non sul punto grezzo della webcam: prima si vedevano due puntatori.
+- Holo Desk parte con Maverick e Turbo letti da Jarvis (`/jarvis/stato`), non sempre «Maverick acceso»; e accendere
+  Holo Desk accende il pilota anche in Jarvis, non solo nel pulsante.
+
+Test: `tests/test_holodesk_revisione.py` (8). `tests/tutti.py`: 75/75 dopo la correzione di `test_idee_pilota`.
+**Provato**: pagine Holo Desk e Moduli nel browser col pannello vero (3D, telemetria, meteo, file, barra), overlay
+che si chiude quando muore il processo genitore, pannello e Jarvis riavviati (Jarvis ripartito in ~50 s, tablet
+ricollegato). **Non provato**: comando a Maverick da Holo Desk eseguito dal pilota vero, compito vero affidato
+all'esecutore, Touch OS con le mani davanti alla webcam.
+**Da fare (dell'utente)**: le chiavi del pannello sul PC di casa sono ancora `tablet-prova`/`pc-prova` dei test →
+«Nuova chiave» nelle impostazioni, poi riabbinare tablet, iPhone e visore. Il tablet si è riavviato alle 14:43 dal
+menu di spegnimento (non un crash): batteria al 18% caricata a 500 mA dalla porta USB del PC, serve un alimentatore
+da muro.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

@@ -193,9 +193,28 @@ class _FinestraOverlay:
             self.hwnd = None
 
 
-def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0) -> int:
+def _vivo(kernel32, pid: int) -> bool:
+    """True se il processo pid è ancora vivo (SYNCHRONIZE + attesa 0)."""
+    h = kernel32.OpenProcess(0x00100000, False, int(pid))
+    if not h:
+        return False
+    try:
+        return kernel32.WaitForSingleObject(h, 0) == 0x102     # WAIT_TIMEOUT: ancora in vita
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: int = 0) -> int:
     if sys.platform != "win32":
         return 0
+    # Come il pannello (ganci.py): il gancio CBT di RivaTuner entra in ogni Python con una finestra e lo fa cadere
+    # con l'heap corrotto. Bloccato prima di creare le finestre, quindi prima che il gancio arrivi.
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import ganci
+        ganci.blocca_ganci_globali()
+    except Exception:
+        pass
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except Exception:
@@ -252,6 +271,11 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0) -> int:
     gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
     kernel32.GetModuleHandleW.restype = wintypes.HMODULE
     kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 
     def _wndproc(hwnd, msg, wp, lp):
         return user32.DefWindowProcW(hwnd, msg, wp, lp)
@@ -292,11 +316,16 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0) -> int:
     t_inizio = time.monotonic()
     esc_prec = False
     esc_ultimo = 0.0
+    controllo_genitore = 0.0
 
     try:
         while True:
             if durata_max_s > 0 and (time.monotonic() - t_inizio) >= durata_max_s:
                 break
+            if genitore and time.monotonic() - controllo_genitore >= 1.0:
+                controllo_genitore = time.monotonic()
+                if not _vivo(kernel32, genitore):
+                    break
             # Doppia pressione Esc -> uscita immediata di sicurezza
             esc_ora = bool(user32.GetAsyncKeyState(VK_ESCAPE) & 0x8000)
             if esc_ora and not esc_prec:
@@ -345,12 +374,19 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0) -> int:
 
             # Cursori mani (posizionati sul monitor reale 4K con margine attivo 0.12..0.88)
             mani = stato.get("mani") or []
+            reale = stato.get("cursore_reale")
             for idx, win in ((0, w_c1), (1, w_c2)):
                 if idx < len(mani):
                     m = mani[idx]
-                    cur = m.get("cursore") or [0.5, 0.5]
-                    ux = max(0.0, min(1.0, (float(cur[0]) - 0.12) / 0.76))
-                    uy = max(0.0, min(1.0, (float(cur[1]) - 0.12) / 0.76))
+                    if idx == 0 and isinstance(reale, list) and len(reale) == 2:
+                        # la mano che guida il mouse: l'anello sta dove il mouse VR ha messo la freccia di Windows
+                        # (con smorzamento), non sul punto grezzo della webcam che ballava qualche pixel più in là
+                        ux = max(0.0, min(1.0, float(reale[0])))
+                        uy = max(0.0, min(1.0, float(reale[1])))
+                    else:
+                        cur = m.get("cursore") or [0.5, 0.5]
+                        ux = max(0.0, min(1.0, (float(cur[0]) - 0.12) / 0.76))
+                        uy = max(0.0, min(1.0, (float(cur[1]) - 0.12) / 0.76))
                     px = int(ux * (sw - 1)) - diam // 2
                     py = int(uy * (sh - 1)) - diam // 2
                     sp = sp_ambra if m.get("pizzico") else (sp_verde if m.get("pinch_medio") else sp_cyan)
@@ -373,5 +409,11 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0) -> int:
 
 
 if __name__ == "__main__":
-    dur = float(sys.argv[1]) if len(sys.argv) > 1 else 0.0
-    raise SystemExit(avvia_overlay(durata_max_s=dur))
+    argomenti = sys.argv[1:]
+    gen = 0
+    if "--genitore" in argomenti:
+        i = argomenti.index("--genitore")
+        gen = int(argomenti[i + 1]) if i + 1 < len(argomenti) else 0
+        del argomenti[i:i + 2]
+    dur = float(argomenti[0]) if argomenti else 0.0
+    raise SystemExit(avvia_overlay(durata_max_s=dur, genitore=gen))

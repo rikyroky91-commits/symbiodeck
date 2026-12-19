@@ -395,7 +395,9 @@ def test_pilota_avvisa_una_sola_app_e_sottofondo():
             chieste = []
             p.claude.chiedi = lambda testo: chieste.append(testo)
             p.chiedi("apri il menu")
-            if os.name == "nt":
+            # senza nessuna finestra in primo piano (schermo bloccato, focus perso) non c'è un'app da condividere:
+            # succedeva anche in mezzo alla suite e il test falliva senza un difetto vero
+            if os.name == "nt" and solo_app.pid_davanti():
                 assert "una sola app" in chieste[0] and solo_app.pid_attivo() is not None
             assert "In sottofondo" in chieste[0]
             p._on_fine_claude("Fatto.", None)

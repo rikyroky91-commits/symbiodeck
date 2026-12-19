@@ -1802,7 +1802,28 @@ class Gestore(BaseHTTPRequestHandler):
             )
             hd.webcam_nome = str(self.server.cfg.get("webcam_nome") or "")
             hd.citta_meteo = str(self.server.cfg.get("citta_meteo") or "Roma")
+            threading.Thread(target=self._allinea_holodesk_a_jarvis, args=(hd,), daemon=True).start()
         return hd
+
+    def _allinea_holodesk_a_jarvis(self, hd):
+        """Maverick e Turbo di Holo Desk partivano sempre «Maverick acceso, Turbo spento», anche con il pilota spento
+        in Jarvis: si leggono le impostazioni vere (pilota_attivo, turbo) una volta, alla creazione."""
+        cfg = self.server.cfg
+        if cfg.get("jarvis") is False:
+            return
+        import urllib.request
+        try:
+            r = urllib.request.Request(f"http://127.0.0.1:{PORTA_JARVIS}/jarvis/stato",
+                                       headers={"X-Token": cfg["token"]})
+            with urllib.request.urlopen(r, timeout=5) as risposta:
+                imp = (json.loads(risposta.read() or b"{}").get("impostazioni") or {})
+        except (OSError, ValueError):
+            return
+        with hd._blocco:
+            if "pilota_attivo" in imp:
+                hd.maverick_attivo = bool(imp["pilota_attivo"])
+            if "turbo" in imp:
+                hd.turbo = bool(imp["turbo"]) and hd.maverick_attivo
 
     def compiti_mgr(self):
         """Gestore compiti in background e ricerca profonda (creato al primo uso)."""
@@ -1811,17 +1832,31 @@ class Gestore(BaseHTTPRequestHandler):
             from jarvis.compiti import GestoreCompiti
 
             def _esegui(compito, bandiere, gestore):
-                from jarvis.ricerca import componi_report
-                testo = compito.get("richiesta", "")
-                gestore.aggiorna_checkpoint(compito["id"], {"fase": "avvio"}, passo=1, riassunto="Compito registrato")
+                # Prima era un segnaposto (scriveva solo «Analisi richiesta: …»). Ora il compito va all'esecutore di
+                # Jarvis (Claude Code), in coda o in parallelo se è già al lavoro: il risultato arriva nella chat.
+                testo = str(compito.get("richiesta", "")).strip()
                 if bandiere.get("ferma"):
                     return "Compito fermato dall'utente."
-                return componi_report(
-                    testo,
-                    [f"Analisi richiesta: {testo}"],
-                    [],
-                    {},
-                )
+                cfg = self.server.cfg
+                if cfg.get("jarvis") is False:
+                    raise RuntimeError("Jarvis è spento: il compito resta da fare")
+                agente = cm.agenti.get(compito.get("agente") or "generale")
+                istruzioni = (agente.istruzioni if agente else "").strip()
+                richiesta = (f"[Compito in background dalla scheda Compiti, agente «{compito.get('agente')}»] {testo}"
+                             + (f"\n{istruzioni}" if istruzioni else ""))
+                import urllib.request
+                r = urllib.request.Request(
+                    f"http://127.0.0.1:{PORTA_JARVIS}/jarvis/scrivi", method="POST",
+                    data=json.dumps({"testo": richiesta[:2000], "destinazione": "esecutore"}).encode("utf-8"),
+                    headers={"X-Token": cfg["token"], "Content-Type": "application/json"})
+                with urllib.request.urlopen(r, timeout=15) as risposta:
+                    esito_j = json.loads(risposta.read() or b"{}")
+                if not esito_j.get("ok"):
+                    raise RuntimeError("Jarvis non ha preso il compito")
+                gestore.aggiorna_checkpoint(compito["id"], {"fase": "affidato"}, passo=1,
+                                            riassunto="Affidato all'esecutore di Jarvis")
+                return ("Affidato all'esecutore di Jarvis: il risultato arriva nella chat di Jarvis "
+                        "(e a voce, se Jarvis sta parlando).")
 
             cm = self.server.compiti_obj = GestoreCompiti(QUI / "jarvis-dati", esegui_fn=_esegui)
         return cm
@@ -2255,7 +2290,9 @@ class Gestore(BaseHTTPRequestHandler):
                 log("backup ripristinato:", ", ".join(esito["ripristinati"]))
                 return self.manda(200, esito)
             # ── POST unificate: Holo Desk, Webcam, Audio, Finestre, Compiti, Face Lock, Ore di silenzio ──
-            if u.path == "/api/holodesk/azione":
+            if livello == "pc" and u.path == "/api/holodesk/azione":
+                # solo dal PC: accende webcam, mouse con le mani, Touch OS e manda comandi a Maverick (con la chiave
+                # del tablet, che sul PC di casa è ancora quella dei test, sarebbe un telecomando per chiunque in rete)
                 hd = self.holodesk()
                 az = str(dati.get("azione") or "").lower()
                 if az == "avvia":
@@ -2295,11 +2332,11 @@ class Gestore(BaseHTTPRequestHandler):
                 ris = fin_mod.esegui(str(dati.get("azione") or ""), app=str(dati.get("app") or ""),
                                      monitor=int(dati.get("monitor") or 1), registra_annulla=_ann.registra)
                 return self.manda(200, {"esito": ris, "annulla_prossima": _ann.prossima()})
-            if u.path == "/api/compiti":
+            if livello == "pc" and u.path == "/api/compiti":
                 cm = self.compiti_mgr()
                 return self.manda(200, cm.crea(str(dati.get("richiesta") or ""),
                                                agente=str(dati.get("agente") or "generale")))
-            if u.path == "/api/compiti/ferma":
+            if livello == "pc" and u.path == "/api/compiti/ferma":
                 cm = self.compiti_mgr()
                 ok = cm.ferma(str(dati.get("id") or ""), concludi=bool(dati.get("concludi", False)))
                 return self.manda(200, {"ok": ok})

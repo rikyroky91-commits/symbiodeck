@@ -364,8 +364,10 @@ class GestoreHoloDesk:
             return
         creation = 0x08000000 if os.name == "nt" else 0
         try:
+            # --genitore: l'overlay si chiude da solo se questo processo muore (esce dal job del pannello e
+            # altrimenti restava sullo schermo con i cursori fermi, occupando la porta UDP)
             self._overlay_proc = subprocess.Popen(
-                [sys.executable, str(OVERLAY_SCRIPT)],
+                [sys.executable, str(OVERLAY_SCRIPT), "0", "--genitore", str(os.getpid())],
                 creationflags=creation,
             )
         except Exception:
@@ -405,6 +407,7 @@ class GestoreHoloDesk:
                 for m in self.ultime_mani[:2]
             ],
             "azione": st_m.get("azione", ""),
+            "cursore_reale": self.mouse_vr.cursore_normalizzato(),
             "fps": self.fps_webcam,
             "modo": st_m.get("modalita_zoom", "zoom"),
             "pausa": bool(st_m.get("in_pausa_mouse_fisico")),
@@ -421,8 +424,16 @@ class GestoreHoloDesk:
             self.demo_attiva = bool(demo)
             self.webcam_errore = ""
             # Attivare Holo Desk porta con sé le capacità di Maverick
+            era_spento = not self.maverick_attivo
             self.maverick_attivo = True
+        if era_spento and self._cb_modulo:
+            self._cb_modulo("pilota_attivo", True)      # anche in Jarvis, non solo nel pulsante di Holo Desk
         self._registra_contesto()
+        t = self._thread
+        if t is not None and t.is_alive() and self._stop_evt.is_set() and t is not threading.current_thread():
+            # spento e riacceso di fila: il giro vecchio sta ancora chiudendo la webcam, va aspettato (prima il
+            # giro nuovo non partiva e quello vecchio usciva: Holo Desk «acceso» senza webcam)
+            t.join(timeout=4.0)
         if self._usa_webcam_reale and not demo and (self._thread is None or not self._thread.is_alive()):
             self._stop_evt.clear()
             self._thread = threading.Thread(target=self._loop_webcam, daemon=True, name="holodesk-cam")
@@ -440,8 +451,10 @@ class GestoreHoloDesk:
         self._deregistra_contesto()
         t = self._thread
         if t is not None and t.is_alive() and t is not threading.current_thread():
-            t.join(timeout=2.0)
-        if self._webcam is not None:
+            t.join(timeout=3.0)
+        # la webcam la chiude il suo giro (finally di _loop_webcam): chiuderla da qui mentre quel thread è dentro
+        # leggi() vuol dire liberare il contenitore PyAV sotto i piedi del decoder. Solo se il giro non c'è più.
+        if self._webcam is not None and (t is None or not t.is_alive()):
             try:
                 self._webcam.chiudi()
             except Exception:

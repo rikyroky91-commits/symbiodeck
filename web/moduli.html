@@ -20,7 +20,8 @@
   .desc { color: var(--tenue); font-size: 13px; flex: 1; }
   .azioni { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   button, select, input { font: inherit; color: inherit; }
-  .btn { border: 1px solid var(--bordo); background: #26262B; border-radius: 9px; padding: 7px 12px; cursor: pointer; font-size: 12.5px; font-weight: 600; }
+  .btn { border: 1px solid var(--bordo); background: #26262B; border-radius: 9px; padding: 7px 12px; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--testo); }
+  a.btn { color: var(--acc); }  /* i link «Tutorial» erano blu scuro su fondo scuro */
   .btn:hover { border-color: rgba(255,255,255,.28); }
   .btn.on { background: var(--ambra); color: #1A0E00; border-color: transparent; }
   .btn.blu { background: var(--acc); color: #05202b; border-color: transparent; }
@@ -195,7 +196,7 @@
   }
 
   $("btn-salva-webcam").onclick = function () { postJ("/api/holodesk/azione", { azione: "webcam", nome: $("sel-webcam").value }).then(carica); };
-  $("btn-apri-hd").onclick = function () { window.open("/holodesk?tutorial=1#" + chiave, "_blank"); };
+  $("btn-apri-hd").onclick = function () { window.open("/holodesk?tutorial=1&avvia=1#" + chiave, "_blank"); };
   $("btn-apri-hd-demo").onclick = function () { window.open("/holodesk?demo=1&tutorial=1#" + chiave, "_blank"); };
   $("btn-prova-mic").onclick = function () {
     $("mic-val").textContent = "ascolto…";
