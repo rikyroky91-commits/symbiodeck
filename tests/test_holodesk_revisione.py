@@ -171,6 +171,67 @@ def test_holodesk_accende_maverick_anche_in_jarvis():
     hd.ferma_holodesk()
 
 
+def test_mano_rilevata_si_scrive_in_json():
+    """Con una mano davanti, il risultato del tracker va in JSON (stato, flusso della pagina, Touch OS). Prima i punti
+    erano numpy.float32 (M_inv float32, NumPy 2) e alla prima mano cadeva tutto: Holo Desk fermo, Touch OS col tasto
+    del mouse premuto."""
+    import numpy as np
+    import holodesk_processo as hp
+
+    class PalmoFinto:
+        def setInput(self, b): pass
+        def getUnconnectedOutLayersNames(self): return ("Identity", "Identity_1")
+        def forward(self, nomi):
+            reg = np.zeros((1, 2016, 18), np.float32)
+            reg[0, 1000, 2:4] = 40.0                              # un palmo largo 40 px su 192
+            conf = np.full((1, 2016, 1), -10.0, np.float32)
+            conf[0, 1000, 0] = 8.0
+            return [reg, conf]
+
+    class ManoFinta:
+        def setInput(self, b): pass
+        def getUnconnectedOutLayersNames(self): return ("Identity", "Identity_1", "Identity_2", "Identity_3")
+        def forward(self, nomi):
+            lm = np.array([[112 + (i % 5) * 9, 180 - i * 7, 0.0] for i in range(21)], np.float32).reshape(1, 63)
+            return [lm, np.array([[0.99]], np.float32), np.array([[0.8]], np.float32), np.zeros((1, 63), np.float32)]
+
+    tr = hp.TrackerMani()
+    tr._palm_net, tr._hand_net, tr._ancore = PalmoFinto(), ManoFinta(), hp._genera_ancore()
+    ris = tr.analizza(np.full((360, 640, 3), 120, np.uint8), ora=1.0)
+    assert len(ris["mani"]) == 1, ris
+    testo = json.dumps(ris)                                       # senza default: deve riuscire da solo
+    assert '"punti"' in testo and '"cursore"' in testo
+
+
+def test_calibrazione_zona_mano():
+    """Camera lontana: la mano si muove in un pezzo piccolo dell'inquadratura. «Calibra» lo fa diventare tutto lo
+    schermo, lo salva e lo ricarica; «azzera» torna ai margini di serie."""
+    from jarvis.holodesk import GestoreHoloDesk
+    t = [0.0]
+    cartella = Path(tempfile.mkdtemp(prefix="holodesk-prova-"))
+    hd = GestoreHoloDesk(cartella, usa_webcam_reale=False, orologio=lambda: t[0])
+    hd.avvia_holodesk(demo=False)
+    assert hd.avvia_calibrazione(5)["ok"]
+    for i in range(40):                                   # la mano va da (0.54, 0.41) a (0.71, 0.61)
+        t[0] = i * 0.1
+        f = i / 39
+        hd._applica_mani({"mani": [{"cursore": [0.54 + 0.17 * f, 0.41 + 0.20 * f], "gesto": "indice"}]})
+    t[0] = 6.0
+    hd._applica_mani({"mani": []})
+    ult = hd.stato()["calibrazione"]["ultima"]
+    assert ult and ult["ok"], ult
+    x0, x1, y0, y1 = hd.mouse_vr.zona
+    assert 0.54 < x0 < 0.58 and 0.67 < x1 < 0.71 and 0.41 < y0 < 0.46 and 0.56 < y1 < 0.61, hd.mouse_vr.zona
+    sw, sh = hd.mouse_vr.driver.schermo()
+    assert hd.mouse_vr._mappa(x1, y1) == (sw - 1, sh - 1) and hd.mouse_vr._mappa(x0, y0) == (0, 0)
+    hd2 = GestoreHoloDesk(cartella, usa_webcam_reale=False)       # salvata e ricaricata
+    assert hd2.mouse_vr.zona == hd.mouse_vr.zona
+    hd2.azzera_calibrazione()
+    m = hd2.mouse_vr.margine
+    assert hd2.mouse_vr.zona == (m, 1 - m, m, 1 - m) and not (cartella / "holodesk-zona.json").exists()
+    hd.ferma_holodesk()
+
+
 def test_pagina_holodesk():
     html = (RADICE / "web" / "holodesk.html").read_text(encoding="utf-8")
     js = (RADICE / "web" / "holodesk.js").read_text(encoding="utf-8")

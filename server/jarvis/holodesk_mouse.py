@@ -130,14 +130,23 @@ class _DriverReale:
 class MouseManiVR:
     """Trasforma le mani tracciate da Holo Desk in controllo completo stile visore VR sul desktop Windows."""
 
-    def __init__(self, driver=None, orologio=time.monotonic, margine: float = 0.12,
+    PINCH_MIN_S = 0.08          # un pizzico conta come clic solo se dura almeno così (niente clic da un fotogramma)
+    VELOCITA_MAX_CLIC = 0.35    # sopra questa velocità della mano il pizzico non preme (frazioni d'inquadratura/s)
+    LIBERO_FRAME = 2            # fotogrammi senza pizzico prima di rilasciare il tasto
+
+    def __init__(self, driver=None, orologio=time.monotonic, margine: float = 0.30,
                  deadzone_px: float = 3.0):
         self.driver = driver or _DriverReale()
         self._orologio = orologio
-        self.margine = max(0.0, min(0.30, float(margine)))
+        # di serie una zona al centro grande il 40% dell'inquadratura: con la zona che segue la mano (_mappa) basta
+        # anche con la camera lontana; «Calibra» la adatta al braccio dell'utente
+        self.margine = max(0.0, min(0.40, float(margine)))
         self.deadzone_px = max(0.0, float(deadzone_px))
 
         self.attivo = False
+        # zona dell'inquadratura (x0, x1, y0, y1, 0..1) che copre tutto lo schermo: di serie i margini fissi, poi quella
+        # della calibrazione (con la camera lontana la mano si muove in un pezzo piccolo dell'immagine)
+        self.zona = (self.margine, 1.0 - self.margine, self.margine, 1.0 - self.margine)
         self.modalita_zoom = "zoom"     # "zoom" (Ctrl+Rotella) | "finestra" (ridimensiona finestra attiva)
         self.sensibilita = 1.0
 
@@ -146,7 +155,12 @@ class MouseManiVR:
         self._ultimo_xy_inviato: tuple[int, int] | None = None
         self._pausa_fino = 0.0
 
-        # Stato clic / drag / doppio clic
+        # Stato clic / drag / doppio clic. Il pizzico preme il tasto solo se dura PINCH_MIN_S con la mano quasi
+        # ferma, e lo rilascia dopo LIBERO_FRAME fotogrammi senza pizzico (un fotogramma ballerino non lascia cadere
+        # un trascinamento): dal vivo i clic partivano da soli muovendo la mano
+        self._pinch_inizio: float | None = None
+        self._libero_frame = 0
+        self._storia: list[tuple[float, float, float]] = []
         self._sinistro_giu = False
         self._pinch_da = 0.0
         self._pinch_xy_ini: tuple[int, int] = (0, 0)
@@ -170,11 +184,37 @@ class MouseManiVR:
         self.azione_hud_fino = 0.0
         self.zoom_barra: dict | None = None
 
+    def imposta_zona(self, x0: float, x1: float, y0: float, y1: float) -> tuple:
+        """La zona dell'inquadratura che diventa tutto lo schermo (almeno 8% per lato, dentro 0..1)."""
+        x0, x1 = sorted((max(0.0, min(1.0, float(x0))), max(0.0, min(1.0, float(x1)))))
+        y0, y1 = sorted((max(0.0, min(1.0, float(y0))), max(0.0, min(1.0, float(y1)))))
+        if x1 - x0 < 0.08:
+            c = (x0 + x1) / 2
+            x0, x1 = max(0.0, c - 0.04), min(1.0, c + 0.04)
+        if y1 - y0 < 0.08:
+            c = (y0 + y1) / 2
+            y0, y1 = max(0.0, c - 0.04), min(1.0, c + 0.04)
+        self.zona = (round(x0, 4), round(x1, 4), round(y0, 4), round(y1, 4))
+        self._sx = self._sy = None
+        return self.zona
+
     def _mappa(self, nx: float, ny: float) -> tuple[int, int]:
-        """Mappa coordinate normalizzate webcam (0..1) sullo schermo reale con margine attivo."""
-        m = self.margine
-        ux = max(0.0, min(1.0, (float(nx) - m) / max(0.1, 1.0 - 2.0 * m)))
-        uy = max(0.0, min(1.0, (float(ny) - m) / max(0.1, 1.0 - 2.0 * m)))
+        """Mappa coordinate normalizzate webcam (0..1) sullo schermo reale secondo la zona attiva. La zona segue la
+        mano: oltre un bordo si sposta con lei (il cursore resta sul bordo e torna indietro subito). Così gli angoli si
+        raggiungono sempre, anche se l'utente si è spostato sulla sedia dopo la calibrazione."""
+        x0, x1, y0, y1 = self.zona
+        nx, ny = float(nx), float(ny)
+        if nx < x0:
+            x1, x0 = x1 - (x0 - nx), nx
+        elif nx > x1:
+            x0, x1 = x0 + (nx - x1), nx
+        if ny < y0:
+            y1, y0 = y1 - (y0 - ny), ny
+        elif ny > y1:
+            y0, y1 = y0 + (ny - y1), ny
+        self.zona = (x0, x1, y0, y1)
+        ux = max(0.0, min(1.0, (float(nx) - x0) / max(0.02, x1 - x0)))
+        uy = max(0.0, min(1.0, (float(ny) - y0) / max(0.02, y1 - y0)))
         sw, sh = self.driver.schermo()
         return int(round(ux * (sw - 1))), int(round(uy * (sh - 1)))
 
@@ -220,6 +260,7 @@ class MouseManiVR:
         return {
             "attivo": self.attivo,
             "modalita_zoom": self.modalita_zoom,
+            "zona": list(self.zona),
             "trascinando": self._sinistro_giu,
             "in_pausa_mouse_fisico": ora < self._pausa_fino,
             "azione": self.azione_hud if ora <= self.azione_hud_fino else "",
@@ -235,6 +276,7 @@ class MouseManiVR:
 
         if not mani:
             self._rilascia_sinistro()
+            self._pinch_inizio, self._storia = None, []
             self._scroll_y_prec = None
             self._zoom_dist_prec = None
             self._destro_inviato = False
@@ -335,9 +377,19 @@ class MouseManiVR:
         self._destro_da = 0.0
         self._destro_inviato = False
 
+        # velocità della mano negli ultimi ~150 ms (in frazioni d'inquadratura al secondo)
+        self._storia = [s for s in self._storia if t - s[0] <= 0.15] + [(t, float(cur[0]), float(cur[1]))]
+        t_a, x_a, y_a = self._storia[0]
+        velocita = math.hypot(cur[0] - x_a, cur[1] - y_a) / max(0.05, t - t_a)
+
         # Pinch pollice + indice -> Clic / Doppio Clic / Drag & Drop reale!
         if m0.get("pizzico"):
+            self._libero_frame = 0
             if not self._sinistro_giu:
+                if self._pinch_inizio is None or velocita > self.VELOCITA_MAX_CLIC:
+                    self._pinch_inizio = t           # mano in movimento: il pizzico deve ricominciare a mano ferma
+                if t - self._pinch_inizio < self.PINCH_MIN_S:
+                    return self.stato()
                 self._sinistro_giu = True
                 self._pinch_da = t
                 self._pinch_xy_ini = (ix, iy)
@@ -352,6 +404,10 @@ class MouseManiVR:
                 if math.hypot(ix - self._pinch_xy_ini[0], iy - self._pinch_xy_ini[1]) > 18:
                     self._segna_hud("TRASCINA", 0.4)
         else:
+            self._pinch_inizio = None
+            self._libero_frame += 1
+            if self._sinistro_giu and self._libero_frame < self.LIBERO_FRAME:
+                return self.stato()
             if self._sinistro_giu:
                 durata = t - self._pinch_da
                 dist_mov = math.hypot(ix - self._pinch_xy_ini[0], iy - self._pinch_xy_ini[1])

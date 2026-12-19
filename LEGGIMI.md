@@ -2672,6 +2672,49 @@ confermato dall'utente sullo schermo; ricollegato a pannello e Jarvis. **Da rifa
 menu di spegnimento (non un crash): batteria al 18% caricata a 500 mA dalla porta USB del PC, serve un alimentatore
 da muro.
 
+### Holo Desk e Touch OS che non facevano niente / bloccavano tutto (2026-12-19, sera)
+L'utente: «touch os e holo desk non funzionano in nessun modo», «con holo desk non riesco a prendere niente e non fa
+nulla. appena attivo touch os si blocca tutto». Provato dal vivo con la mano dell'utente davanti alla Depstech:
+- **I modelli funzionavano** (palmo 0,96, mano 0,995), ma i punti della mano uscivano come `numpy.float32`
+  (`cv2.invertAffineTransform` dà float32 e con NumPy 2 i conti restano float32), che `json` non sa scrivere. Alla
+  prima mano: `/api/holodesk/stato` chiudeva la connessione, il flusso SSE della pagina si fermava (Holo Desk immobile)
+  e, con Touch OS, l'invio del pacchetto UDP all'overlay faceva cadere il thread della webcam **col tasto sinistro del
+  mouse VR ancora premuto** (un pizzico in corso): Windows restava in un trascinamento infinito, «si blocca tutto».
+  Ora `holodesk_processo.py` dà solo numeri Python; in più un fotogramma che va storto non ferma il giro (dopo 30
+  errori di fila sì), a ogni fine del giro il mouse VR viene rilasciato e Touch OS spento, e SSE/UDP scrivono i numeri
+  numpy con `default=float`.
+- **Solo indice alzato = clic destro**: col dito puntato il pollice appoggia sul medio piegato e diventava
+  `pinch_medio`. Ora pollice+medio vale solo con anulare o mignolo stesi.
+- **Mano aperta letta come «quattro dita»** (il pollice verso la webcam non risulta aperto): `01111` ora è
+  `mano_aperta`, così lo swipe funziona.
+- Test: `test_mano_rilevata_si_scrive_in_json` (modelli finti, fallisce col codice di prima), casi nuovi in
+  `test_holodesk_mouse.py`.
+**Provato dal vivo**: gesti letti in Holo Desk (mano aperta, pizzico, indice); Touch OS acceso 30 s con la mano
+dell'utente: clic, prese e trascinamenti, pannello sempre pronto (1-27 ms), tasto rilasciato allo spegnimento.
+**Non provato**: i pannelli di Holo Desk presi col pizzico nella pagina, Esc×2 durante un trascinamento.
+
+**Calibrazione della mano** («ho spostato la camera perché non prendeva tutto il corpo»): con la camera più lontana la
+mano si muoveva in un pezzo piccolo dell'inquadratura (misurato: x 0,54-0,71, y 0,41-0,61) e coi margini fissi
+0,12-0,88 il cursore restava in un quadrato al centro. Nuovo pulsante **🎯 Calibra** in Holo Desk
+(`{"azione": "calibra"}`): per 5 s si muove la mano fin dove è comodo, il mouse VR resta fermo; la zona (5°-95°
+percentile, con un piccolo bordo) diventa tutto lo schermo, salvata in `jarvis-dati/holodesk-zona.json` e usata anche
+dall'overlay di Touch OS; `calibra_azzera` torna ai margini di serie. Provato dal vivo: calibrazione con 169 punti,
+poi Touch OS 30 s col cursore da bordo a bordo in orizzontale (in verticale fin dove l'utente è arrivato).
+
+**Clic falsi e angoli in alto** («prende click quando non deve e in alto a sinistra e in alto a destra non va»).
+Misurato dal vivo: dopo la calibrazione l'utente si era spostato (mano a x 0,60-0,77 invece di 0,47-0,63), quindi un
+lato restava irraggiungibile; i clic falsi erano l'indice che si piega abbassando la mano (distanza pollice-indice
+0,29-0,31 con soglia 0,32) e pizzichi di un istante a mano in movimento. Corretto:
+- **la zona segue la mano**: oltre un bordo si sposta con lei, il cursore resta sul bordo e torna indietro subito;
+- **cursore sulle nocche** di indice e medio (punti 5 e 9) invece che sulla punta dell'indice: non salta col pizzico
+  né scende piegando il dito (le calibrazioni vecchie, fatte con la punta, vengono ignorate: `"punto": "nocche"`);
+- **clic più sicuri**: soglia del pizzico 0,25 (rilascio 0,42), il tasto si preme solo dopo 80 ms di pizzico a mano
+  quasi ferma (sotto 0,35 inquadrature/s) e si rilascia dopo 2 fotogrammi senza pizzico (un fotogramma ballerino non
+  fa cadere un trascinamento);
+- zona di serie al centro grande il 40% dell'inquadratura (margine 0,30), «Calibra» la adatta.
+Provato dal vivo: nuova calibrazione, poi Touch OS 30 s: raggiunti tutti e 4 gli angoli, pannello sempre pronto.
+Da sentire dall'utente: se i clic falsi sono spariti.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

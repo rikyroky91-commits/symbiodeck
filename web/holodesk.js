@@ -371,6 +371,21 @@
     var prox = (stato && stato.mouse_vr && stato.mouse_vr.modalita_zoom === "finestra") ? "zoom" : "finestra";
     post("/api/holodesk/azione", { azione: "mouse_zoom_modo", modo: prox });
   };
+  $("btn-calibra").onclick = function () {
+    post("/api/holodesk/azione", { azione: "calibra", secondi: 5 }).then(function (r) {
+      if (!r.ok) { avviso(r.errore || "Calibrazione non partita."); return; }
+      avviso("Calibrazione: per 5 secondi muovi la mano fino agli angoli che vuoi raggiungere.");
+      var giro = setInterval(function () {
+        getJson("/api/holodesk/stato").then(function (d) {
+          var c = d.calibrazione || {};
+          if (c.in_corso) { avviso("Calibrazione: ancora " + Math.ceil(c.secondi_rimasti) + " s…"); return; }
+          clearInterval(giro);
+          var u = c.ultima || {};
+          avviso(u.ok ? "Fatto: quella zona ora copre tutto lo schermo." : (u.errore || "Calibrazione non riuscita."));
+        });
+      }, 1000);
+    });
+  };
   $("btn-sfondo").onclick = function () {
     $("video-cam").classList.toggle("oscura");
   };

@@ -118,23 +118,29 @@ def classifica_gesto(lm: list[list[float]], era_pizzico: bool = False) -> dict:
 
     # Pizzico con isteresi (pollice+indice = clic/drag, pollice+medio = clic destro)
     dist_pizzico = _dist(lm[4], lm[8]) / palmo
-    pizzico = dist_pizzico < (0.46 if era_pizzico else 0.32)
+    # soglie più strette (dal vivo: pizzichi veri 0,06-0,25; indice piegato abbassando la mano 0,29-0,31 = clic falsi)
+    pizzico = dist_pizzico < (0.42 if era_pizzico else 0.25)
     dist_medio = _dist(lm[4], lm[12]) / palmo
-    pinch_medio = (not pizzico) and dist_medio < 0.34
+    # pollice+medio = clic destro solo con anulare o mignolo stesi (come un «OK» col medio). Con il solo indice alzato il
+    # pollice appoggia sul medio piegato: prima diventava pinch_medio e puntare col dito faceva clic destri (provato
+    # dal vivo il 2026-12-19 con la Depstech)
+    pinch_medio = (not pizzico) and dist_medio < 0.34 and (altre[2] or altre[3])
 
     cx = sum(lm[i][0] for i in INDICI_PALMO) / len(INDICI_PALMO)
     cy = sum(lm[i][1] for i in INDICI_PALMO) / len(INDICI_PALMO)
-    px = (lm[4][0] + lm[8][0]) * 0.5
-    py = (lm[4][1] + lm[8][1]) * 0.5
-    # Cursore: usa la punta dell'indice o il punto medio del pizzico (stabile mentre chiudi le dita)
-    ux, uy = (px, py) if pizzico else (lm[8][0], lm[8][1])
+    # Cursore sulle nocche di indice e medio (5 e 9): non si muovono quando pizzichi o pieghi il dito. Con la punta
+    # dell'indice il cursore saltava a ogni pizzico (punta -> punto medio) e scendeva piegando il dito (2026-12-19)
+    ux = (lm[5][0] + lm[9][0]) * 0.5
+    uy = (lm[5][1] + lm[9][1]) * 0.5
 
     gesto = "neutro"
     if pizzico:
         gesto = "pinch"
     elif pinch_medio:
         gesto = "pinch_medio"
-    elif dita_str == "11111":
+    elif dita_str in ("11111", "01111"):
+        # con la mano aperta verso la webcam il pollice spesso non risulta «aperto» (dal vivo usciva sempre 01111):
+        # resta mano aperta, così lo swipe funziona
         gesto = "mano_aperta"
     elif dita_str == "00000":
         gesto = "pugno"
@@ -148,8 +154,6 @@ def classifica_gesto(lm: list[list[float]], era_pizzico: bool = False) -> dict:
         gesto = "pollice_su" if dy < -0.25 * palmo else ("pollice_giu" if dy > 0.25 * palmo else "neutro")
     elif dita_str in ("01110", "11100"):
         gesto = "tre_dita"
-    elif dita_str == "01111":
-        gesto = "quattro_dita"
 
     return {
         "gesto": gesto,
@@ -173,15 +177,16 @@ class _FiltroAdattivo:
         self.prec: list[float] | None = None
 
     def aggiorna(self, xy: list[float]) -> list[float]:
+        xy = [float(xy[0]), float(xy[1])]
         if self.prec is None:
             self.prec = [xy[0], xy[1]]
-            return self.prec
+            return list(self.prec)
         vel = _dist(xy, self.prec)
         t = max(0.0, min(1.0, vel / 0.08))
         a = self.alpha_min + (self.alpha_max - self.alpha_min) * t
         self.prec = [round(self.prec[0] + a * (xy[0] - self.prec[0]), 4),
                      round(self.prec[1] + a * (xy[1] - self.prec[1]), 4)]
-        return self.prec
+        return list(self.prec)
 
     def azzera(self) -> None:
         self.prec = None
@@ -277,7 +282,8 @@ class TrackerMani:
             shift_y = -0.4 * h_px
             dx = shift_y * (-math.sin(angolo))
             dy = shift_y * math.cos(angolo)
-            ris.append((sx + dx, sy + dy, max(w_px, h_px) * 2.6, angolo, float(scores_s[k])))
+            ris.append((float(sx + dx), float(sy + dy), float(max(w_px, h_px) * 2.6), float(angolo),
+                        float(scores_s[k])))
         return ris
 
     def _stima_mano(self, img_rgb, palmo):
@@ -319,14 +325,17 @@ class TrackerMani:
             return None
         M_inv = cv2.invertAffineTransform(M)
         pts_norm = []
+        # numeri Python, non numpy: M_inv è float32 e con NumPy 2 i conti restano float32, che json non sa scrivere.
+        # Appena compariva una mano cadevano lo stato, il flusso della pagina e il pacchetto di Touch OS (2026-12-19)
+        mi = [[float(v) for v in riga] for riga in M_inv]
         for i in range(21):
             x224, y224, z224 = float(lm_arr[i, 0]), float(lm_arr[i, 1]), float(lm_arr[i, 2])
-            xi = M_inv[0, 0] * x224 + M_inv[0, 1] * y224 + M_inv[0, 2]
-            yi = M_inv[1, 0] * x224 + M_inv[1, 1] * y224 + M_inv[1, 2]
+            xi = mi[0][0] * x224 + mi[0][1] * y224 + mi[0][2]
+            yi = mi[1][0] * x224 + mi[1][1] * y224 + mi[1][2]
             pts_norm.append([round(max(0.0, min(1.0, xi / w)), 4),
                              round(max(0.0, min(1.0, yi / h)), 4),
                              round(z224 / max(1.0, lato), 4)])
-        return {"punti": pts_norm, "conf": round(conf_val, 3),
+        return {"punti": pts_norm, "conf": round(float(conf_val), 3),
                 "lato": "destra" if hand_val >= 0.5 else "sinistra"}
 
     def analizza(self, frame_bgr, specchia: bool = True, ora: float | None = None) -> dict:

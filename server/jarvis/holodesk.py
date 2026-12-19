@@ -239,6 +239,15 @@ class GestoreHoloDesk:
         self._thread: threading.Thread | None = None
         self._webcam = None
         self._tracker = None
+        # calibrazione della zona della mano (pulsante «Calibra»): salvata in jarvis-dati/holodesk-zona.json
+        self.file_zona = self.cartella_dati / "holodesk-zona.json"
+        self.calibrazione: dict | None = None
+        try:
+            z = json.loads(self.file_zona.read_text(encoding="utf-8"))
+            if z.get("punto") == "nocche":      # una calibrazione fatta con la punta dell'indice non vale più
+                self.mouse_vr.imposta_zona(z["x0"], z["x1"], z["y0"], z["y1"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
 
     # ── Integrazione contesto_attivo ─────────────────────────────────────────
     def _riga_contesto(self) -> str:
@@ -301,6 +310,12 @@ class GestoreHoloDesk:
                 "rotazione_3d": dict(self.rotazione_3d),
                 "mouse_vr": self.mouse_vr.stato(),
                 "touch_os_attivo": self.touch_os_attivo,
+                "calibrazione": {
+                    "in_corso": self.calibrazione is not None,
+                    "secondi_rimasti": round(max(0.0, self.calibrazione["fino"] - self._orologio()), 1)
+                    if self.calibrazione else 0.0,
+                    "ultima": getattr(self, "ultima_calibrazione", None),
+                },
                 "conferma": self.conferme.pendente(),
                 "annulla_prossima": AZIONI_GLOBALI.prossima(),
                 "moduli": CATALOGO_MODULI,
@@ -408,13 +423,14 @@ class GestoreHoloDesk:
             ],
             "azione": st_m.get("azione", ""),
             "cursore_reale": self.mouse_vr.cursore_normalizzato(),
+            "zona": list(self.mouse_vr.zona),
             "fps": self.fps_webcam,
             "modo": st_m.get("modalita_zoom", "zoom"),
             "pausa": bool(st_m.get("in_pausa_mouse_fisico")),
         }
         try:
-            self._udp_sock.sendto(json.dumps(pacchetto).encode("utf-8"), (OVERLAY_HOST, OVERLAY_PORT))
-        except OSError:
+            self._udp_sock.sendto(json.dumps(pacchetto, default=float).encode("utf-8"), (OVERLAY_HOST, OVERLAY_PORT))
+        except (OSError, TypeError, ValueError):
             pass
 
     # ── Ciclo vita Holo Desk + Webcam ────────────────────────────────────────
@@ -493,19 +509,29 @@ class GestoreHoloDesk:
             self.webcam_attiva_nome = self._webcam.nome
             self.webcam_errore = ""
 
-        n_trk = 0
+        errori = 0
         try:
             while not self._stop_evt.is_set():
                 frame = self._webcam.leggi()
                 if frame is None:
                     time.sleep(0.05)
                     continue
-                n_trk += 1
-                # Tracking ONNX su frame ridotto per ~20–30 fps fluidi su CPU
-                if n_trk % 1 == 0:
+                # Tracking ONNX su frame ridotto per ~20–30 fps fluidi su CPU. Un fotogramma che va storto non deve
+                # fermare il giro: prima un'eccezione qui uccideva il thread col tasto del mouse VR ancora premuto
+                # (Touch OS «blocca tutto», 2026-12-19)
+                try:
                     small = cv2.resize(frame, (640, 360), interpolation=cv2.INTER_LINEAR)
                     ris = self._tracker.analizza(small, specchia=True, ora=self._orologio())
                     self._applica_mani(ris)
+                    errori = 0
+                except Exception as e:      # noqa: BLE001
+                    errori += 1
+                    self.mouse_vr.ferma()
+                    with self._blocco:
+                        self.ultime_mani = []
+                        self.webcam_errore = f"riconoscimento mani: {e!r}"[:200]
+                    if errori >= 30:
+                        raise
                 # Specchia e comprime per anteprima MJPEG locale
                 vis = cv2.flip(frame, 1)
                 vis = cv2.resize(vis, (960, 540), interpolation=cv2.INTER_LINEAR)
@@ -516,6 +542,11 @@ class GestoreHoloDesk:
                         self.ultimo_frame_ts = time.time()
                         self.fps_webcam = self._webcam.stato()["fps"]
         finally:
+            # qualunque fine del giro: tasto del mouse VR rilasciato e Touch OS spento, mai un trascinamento appeso
+            self.mouse_vr.imposta_attivo(False)
+            if self.touch_os_attivo:
+                self.touch_os_attivo = False
+                self._ferma_overlay_proc()
             if self._webcam is not None:
                 self._webcam.chiudi()
                 self._webcam = None
@@ -535,6 +566,16 @@ class GestoreHoloDesk:
                     self.ultimo_gesto = g
                     self.ultimo_gesto_da = float(mani[0].get("inizio_gesto") or self._orologio())
 
+        cal = self.calibrazione
+        if cal is not None:
+            # durante la calibrazione il mouse VR resta fermo: si registra solo fin dove arriva la mano
+            if mani:
+                cx, cy = mani[0].get("cursore") or [0.5, 0.5]
+                cal["punti"].append((float(cx), float(cy)))
+            if self._orologio() >= cal["fino"]:
+                self._chiudi_calibrazione()
+            self._invia_overlay_udp()
+            return
         # Aggiorna mouse VR a mani libere (se acceso dall'utente) + overlay Touch OS
         self.mouse_vr.aggiorna(mani, ora=self._orologio())
         self._invia_overlay_udp()
@@ -638,6 +679,10 @@ class GestoreHoloDesk:
             with self._blocco:
                 self.citta_meteo = citta
             return self.meteo.previsione(citta, forza=bool(dati.get("forza", False)))
+        if az == "calibra":
+            return self.avvia_calibrazione(float(dati.get("secondi") or 5.0))
+        if az == "calibra_azzera":
+            return self.azzera_calibrazione()
         if az == "mouse_zoom_modo":
             modo = str(dati.get("modo") or "zoom").lower()
             self.mouse_vr.modalita_zoom = "finestra" if modo == "finestra" else "zoom"
@@ -717,6 +762,44 @@ class GestoreHoloDesk:
 
         AZIONI_GLOBALI.registra(f"sposta {src.name}", _annulla_spostamento)
         return {"ok": True, "da": str(src), "a": str(dest)}
+
+    def avvia_calibrazione(self, secondi: float = 5.0) -> dict:
+        """«Calibra»: per qualche secondo l'utente muove la mano fin dove gli viene comodo; quella zona diventa tutto
+        lo schermo (con la camera lontana prima il cursore restava in un quadrato al centro)."""
+        if not self.holodesk_attivo or self.demo_attiva:
+            return {"ok": False, "errore": "Accendi Holo Desk con la webcam prima di calibrare."}
+        self.mouse_vr.ferma()
+        self.calibrazione = {"fino": self._orologio() + max(2.0, min(15.0, float(secondi))), "punti": []}
+        return {"ok": True, "secondi": secondi}
+
+    def _chiudi_calibrazione(self) -> None:
+        cal, self.calibrazione = self.calibrazione, None
+        punti = (cal or {}).get("punti") or []
+        if len(punti) < 8:
+            self.ultima_calibrazione = {"ok": False, "errore": "Mano vista troppo poco: riprova più vicino alla camera."}
+            return
+        xs = sorted(p[0] for p in punti)
+        ys = sorted(p[1] for p in punti)
+        # 5° e 95° percentile (un salto del tracker non allarga la zona) e un piccolo bordo per arrivare agli angoli
+        q = lambda v, f: v[min(len(v) - 1, max(0, int(round(f * (len(v) - 1)))))]
+        x0, x1, y0, y1 = q(xs, 0.05), q(xs, 0.95), q(ys, 0.05), q(ys, 0.95)
+        bx, by = (x1 - x0) * 0.06, (y1 - y0) * 0.06
+        zona = self.mouse_vr.imposta_zona(x0 + bx, x1 - bx, y0 + by, y1 - by)
+        try:
+            self.file_zona.write_text(json.dumps(dict(zip(("x0", "x1", "y0", "y1"), zona), punto="nocche")),
+                                      encoding="utf-8")
+        except OSError:
+            pass
+        self.ultima_calibrazione = {"ok": True, "zona": list(zona), "punti": len(punti)}
+
+    def azzera_calibrazione(self) -> dict:
+        m = self.mouse_vr.margine
+        zona = self.mouse_vr.imposta_zona(m, 1.0 - m, m, 1.0 - m)
+        try:
+            self.file_zona.unlink()
+        except OSError:
+            pass
+        return {"ok": True, "zona": list(zona)}
 
     def _ripristina_layout(self, vecchio: dict) -> str:
         with self._blocco:

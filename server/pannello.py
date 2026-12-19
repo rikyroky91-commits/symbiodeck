@@ -1896,7 +1896,9 @@ class Gestore(BaseHTTPRequestHandler):
                 tel = dict(getattr(camp, "ultima", None) or {})
                 pacchetto = hd.stato()
                 pacchetto["telemetria"] = tel
-                self.wfile.write(b"data: " + json.dumps(pacchetto, ensure_ascii=False).encode("utf-8") + b"\n\n")
+                # default=float: un numero numpy rimasto nello stato non deve più chiudere il flusso della pagina
+                self.wfile.write(b"data: " + json.dumps(pacchetto, ensure_ascii=False, default=float).encode("utf-8")
+                                 + b"\n\n")
                 self.wfile.flush()
                 if not hd.holodesk_attivo:
                     time.sleep(0.5)

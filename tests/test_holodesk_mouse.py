@@ -59,22 +59,56 @@ def test_puntatore_click_doppio_e_drag():
     mv = MouseManiVR(driver=drv, orologio=lambda: t[0], margine=0.1)
     mv.imposta_attivo(True)
 
-    # Muove e fa pinch rapido (clic)
+    # Il pizzico preme solo dopo PINCH_MIN_S a mano ferma (niente clic da un fotogramma)
     mv.aggiorna([_mano(0.5, 0.5)], ora=10.0)
-    mv.aggiorna([_mano(0.5, 0.5, pinch=True, gesto="pinch")], ora=10.05)
+    mv.aggiorna([_mano(0.5, 0.5, pinch=True, gesto="pinch")], ora=10.03)
+    assert ("giu",) not in drv.eventi
+    mv.aggiorna([_mano(0.5, 0.5, pinch=True, gesto="pinch")], ora=10.12)
     assert ("giu",) in drv.eventi
-    mv.aggiorna([_mano(0.5, 0.5, pinch=False)], ora=10.20)
+    # rilascio dopo 2 fotogrammi senza pizzico -> CLIC
+    mv.aggiorna([_mano(0.5, 0.5, pinch=False)], ora=10.18)
+    assert ("su",) not in drv.eventi
+    mv.aggiorna([_mano(0.5, 0.5, pinch=False)], ora=10.21)
     assert ("su",) in drv.eventi and mv.stato()["azione"] == "CLIC"
 
-    # Secondo pinch rapido vicino -> DOPPIO CLIC
-    mv.aggiorna([_mano(0.5, 0.5, pinch=True, gesto="pinch")], ora=10.45)
+    # Secondo pinch vicino -> DOPPIO CLIC
+    mv.aggiorna([_mano(0.5, 0.5, pinch=True, gesto="pinch")], ora=10.28)
+    mv.aggiorna([_mano(0.5, 0.5, pinch=True, gesto="pinch")], ora=10.37)
     assert mv.stato()["azione"] == "DOPPIO CLIC"
 
-    # Drag & rilascio sicuro quando sparisce la mano
-    mv.aggiorna([_mano(0.65, 0.55, pinch=True, gesto="pinch")], ora=10.60)
+    # Drag: un fotogramma ballerino senza pizzico non lascia cadere il trascinamento
+    mv.aggiorna([_mano(0.65, 0.55, pinch=True, gesto="pinch")], ora=10.50)
     assert mv.stato()["trascinando"] is True and mv.stato()["azione"] == "TRASCINA"
+    mv.aggiorna([_mano(0.66, 0.55, pinch=False)], ora=10.53)
+    assert mv.stato()["trascinando"] is True
+    mv.aggiorna([_mano(0.67, 0.55, pinch=True, gesto="pinch")], ora=10.56)
+    # Rilascio sicuro quando sparisce la mano
     mv.aggiorna([], ora=10.70)
     assert mv.stato()["trascinando"] is False
+
+
+def test_pizzico_a_mano_in_movimento_non_clicca():
+    drv = _DriverFinto()
+    mv = MouseManiVR(driver=drv, orologio=lambda: 1.0)
+    mv.imposta_attivo(True)
+    for i in range(10):                      # la mano attraversa l'inquadratura pizzicando: nessun clic
+        mv.aggiorna([_mano(0.30 + i * 0.03, 0.5, pinch=True, gesto="pinch")], ora=1.0 + i * 0.033)
+    assert ("giu",) not in drv.eventi
+    for i in range(5):                       # si ferma: ora il pizzico preme
+        mv.aggiorna([_mano(0.57, 0.5, pinch=True, gesto="pinch")], ora=1.4 + i * 0.033)
+    assert ("giu",) in drv.eventi
+
+
+def test_zona_segue_la_mano_agli_angoli():
+    drv = _DriverFinto()
+    mv = MouseManiVR(driver=drv, orologio=lambda: 1.0)
+    mv.imposta_attivo(True)
+    mv.imposta_zona(0.47, 0.63, 0.42, 0.69)
+    sw, sh = drv.schermo()
+    # l'utente si è spostato: la mano sta più a destra della zona calibrata, eppure arriva in alto a sinistra
+    assert mv._mappa(0.80, 0.30) == (sw - 1, 0)          # oltre i bordi: la zona si sposta con la mano
+    assert mv._mappa(0.80 - 0.16, 0.30) == (0, 0)        # larga sempre 0,16: 0,16 più a sinistra = angolo sinistro
+    assert mv._mappa(0.80 - 0.16, 0.30 + 0.27) == (0, sh - 1)
 
 
 def test_clic_destro_e_scroll():
@@ -131,6 +165,17 @@ def test_pinch_medio_classificatore():
     lm[4] = [0.46, 0.32, 0.0]
     lm[8] = [0.30, 0.25, 0.0]   # indice lontano
     lm[12] = [0.47, 0.32, 0.0]  # medio unito al pollice
+    lm[16] = [0.58, 0.15, 0.0]  # anulare e mignolo stesi (pollice+medio «a OK»)
+    lm[20] = [0.62, 0.18, 0.0]
+    r = hdp.classifica_gesto(lm)
+    assert r["pizzico"] is False and r["pinch_medio"] is True and r["gesto"] == "pinch_medio"
+    # solo indice alzato, pollice appoggiato sul medio piegato: è «indice», non un clic destro
+    lm[16] = [0.56, 0.42, 0.0]
+    lm[20] = [0.60, 0.42, 0.0]
+    r = hdp.classifica_gesto(lm)
+    assert r["pinch_medio"] is False, r
+    lm[16] = [0.58, 0.15, 0.0]
+    lm[20] = [0.62, 0.18, 0.0]
     r = hdp.classifica_gesto(lm)
     assert r["pizzico"] is False and r["pinch_medio"] is True and r["gesto"] == "pinch_medio"
 

@@ -385,8 +385,9 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
                         uy = max(0.0, min(1.0, float(reale[1])))
                     else:
                         cur = m.get("cursore") or [0.5, 0.5]
-                        ux = max(0.0, min(1.0, (float(cur[0]) - 0.12) / 0.76))
-                        uy = max(0.0, min(1.0, (float(cur[1]) - 0.12) / 0.76))
+                        z = stato.get("zona") or [0.12, 0.88, 0.12, 0.88]    # la stessa zona calibrata del mouse VR
+                        ux = max(0.0, min(1.0, (float(cur[0]) - z[0]) / max(0.02, z[1] - z[0])))
+                        uy = max(0.0, min(1.0, (float(cur[1]) - z[2]) / max(0.02, z[3] - z[2])))
                     px = int(ux * (sw - 1)) - diam // 2
                     py = int(uy * (sh - 1)) - diam // 2
                     sp = sp_ambra if m.get("pizzico") else (sp_verde if m.get("pinch_medio") else sp_cyan)
