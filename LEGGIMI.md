@@ -2603,6 +2603,20 @@ spostare e ridimensionare, e fare **pinch-in / pinch-out** come sui pannelli tou
 - **Provato**: `tests/test_holodesk_mouse.py` **6/6 OK**, `tests/test_holodesk_suite.py` **14/14 OK**, `py_compile` OK.
   **Non provato**: sessione manuale completa con le due mani davanti alla `Depstech webcam` sul desktop reale.
 
+### Touch OS su tutto Windows (overlay trasparente click-through, 2026-12-19)
+Richiesta: far funzionare il controllo mani non solo dentro il desktop virtuale Holo Desk, ma su **tutto il sistema
+operativo**, come un monitor touch comandato con la telecamera.
+- **`server/holodesk_overlay.py`**: tre finestre Win32 layered click-through (`WS_EX_LAYERED | WS_EX_TRANSPARENT |
+  WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`, `WDA_EXCLUDEFROMCAPTURE`, scalate al DPI 200%, renderizzate
+  con Pillow premoltiplicato + `UpdateLayeredWindow`): **cursore mano 1**, **cursore mano 2** e **pillola `TOUCH OS`**
+  in alto al centro (stato, fps, azione VR, `Esc×2 esci`).
+- Comunicazione a latenza minima via **UDP loopback (`127.0.0.1:47825`)** da `server/jarvis/holodesk.py`; nessun
+  hook tastiera invasivo (`GetAsyncKeyState` su `Esc×2`).
+- Toggle **`🖥️ Touch OS`** aggiunto in `web/holodesk.html`, `web/app.html` (sidebar unificata), `web/moduli.html`
+  e 6 traduzioni `web/lingue/*.json`.
+- **Provato**: test dal vivo su monitor 4K al 200% DPI con pacchetti UDP finti (2 mani, pinch, `ZOOM +`, uscita pulita
+  codice `0`), `test_lingue.py` **5/5 OK**, `test_holodesk_mouse.py` **6/6 OK**, `test_holodesk_suite.py` **14/14 OK**.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

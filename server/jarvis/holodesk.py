@@ -16,8 +16,11 @@ Visione richiesta dall'utente (2026-12-19):
 from __future__ import annotations
 
 import copy
+import json
 import os
 import shutil
+import socket
+import subprocess
 import sys
 import threading
 import time
@@ -29,6 +32,10 @@ from .conferma import GestoreConferme
 from .facelock import FaceLock
 from .holodesk_mouse import MouseManiVR
 from .meteo import Meteo
+
+OVERLAY_HOST = "127.0.0.1"
+OVERLAY_PORT = 47825
+OVERLAY_SCRIPT = Path(__file__).resolve().parent.parent / "holodesk_overlay.py"
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
 if str(SERVER_DIR) not in sys.path:
@@ -135,6 +142,14 @@ CATALOGO_MODULI = [
         "tutorial": "holodesk.html?tutorial=1&modulo=mouse_mani",
     },
     {
+        "id": "touch_os",
+        "nome": "Touch OS (tutto Windows)",
+        "categoria": "spaziale",
+        "descrizione": "Overlay trasparente click-through su tutto lo schermo: usa qualsiasi app o cartella di Windows come un monitor touch con la webcam (Esc×2 esce).",
+        "chiave_config": "touch_os",
+        "tutorial": "holodesk.html?tutorial=1&modulo=touch_os",
+    },
+    {
         "id": "facelock",
         "nome": "Face Lock (Opzionale)",
         "categoria": "sicurezza",
@@ -217,6 +232,9 @@ class GestoreHoloDesk:
         self.webcam_errore = ""
         self.webcam_occupata_da = ""
         self.rotazione_3d = {"rx": 0.25, "ry": 0.0, "scala": 1.0}
+        self.touch_os_attivo = False
+        self._overlay_proc = None
+        self._udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._stop_evt = threading.Event()
         self._thread: threading.Thread | None = None
         self._webcam = None
@@ -282,6 +300,7 @@ class GestoreHoloDesk:
                 "citta_meteo": self.citta_meteo,
                 "rotazione_3d": dict(self.rotazione_3d),
                 "mouse_vr": self.mouse_vr.stato(),
+                "touch_os_attivo": self.touch_os_attivo,
                 "conferma": self.conferme.pendente(),
                 "annulla_prossima": AZIONI_GLOBALI.prossima(),
                 "moduli": CATALOGO_MODULI,
@@ -318,7 +337,82 @@ class GestoreHoloDesk:
         if m == "mouse_mani":
             self.mouse_vr.imposta_attivo(val)
             return {"ok": True, "modulo": m, "attivo": val}
+        if m == "touch_os":
+            return self.imposta_touch_os(val)
         return {"ok": False, "errore": f"Modulo sconosciuto: {m}"}
+
+    def imposta_touch_os(self, attivo: bool) -> dict:
+        """Modalità schermo intero trasparente: comanda TUTTO Windows come un display touch con la webcam."""
+        val = bool(attivo)
+        if val:
+            self.avvia_holodesk(demo=False)
+            self.mouse_vr.imposta_attivo(True)
+            with self._blocco:
+                self.touch_os_attivo = True
+            self._avvia_overlay_proc()
+            return {"ok": True, "touch_os_attivo": True, "mouse_mani": True, "holodesk_attivo": True}
+        with self._blocco:
+            self.touch_os_attivo = False
+        self._ferma_overlay_proc()
+        self.mouse_vr.imposta_attivo(False)
+        return {"ok": True, "touch_os_attivo": False, "mouse_mani": False}
+
+    def _avvia_overlay_proc(self) -> None:
+        if sys.platform != "win32" or not OVERLAY_SCRIPT.is_file():
+            return
+        if self._overlay_proc is not None and self._overlay_proc.poll() is None:
+            return
+        creation = 0x08000000 if os.name == "nt" else 0
+        try:
+            self._overlay_proc = subprocess.Popen(
+                [sys.executable, str(OVERLAY_SCRIPT)],
+                creationflags=creation,
+            )
+        except Exception:
+            self._overlay_proc = None
+
+    def _ferma_overlay_proc(self) -> None:
+        try:
+            self._udp_sock.sendto(b'{"ferma": true}', (OVERLAY_HOST, OVERLAY_PORT))
+        except OSError:
+            pass
+        p = self._overlay_proc
+        self._overlay_proc = None
+        if p is not None and p.poll() is None:
+            try:
+                p.terminate()
+                p.wait(timeout=1.5)
+            except Exception:
+                pass
+
+    def _invia_overlay_udp(self) -> None:
+        if not self.touch_os_attivo:
+            return
+        if self._overlay_proc is not None and self._overlay_proc.poll() is not None:
+            # L'utente ha premuto Esc×2 sull'overlay: spegni Touch OS in modo pulito
+            self.touch_os_attivo = False
+            self.mouse_vr.imposta_attivo(False)
+            return
+        st_m = self.mouse_vr.stato()
+        pacchetto = {
+            "mani": [
+                {
+                    "cursore": m.get("cursore"),
+                    "pizzico": bool(m.get("pizzico")),
+                    "pinch_medio": bool(m.get("pinch_medio")),
+                    "gesto": str(m.get("gesto") or ""),
+                }
+                for m in self.ultime_mani[:2]
+            ],
+            "azione": st_m.get("azione", ""),
+            "fps": self.fps_webcam,
+            "modo": st_m.get("modalita_zoom", "zoom"),
+            "pausa": bool(st_m.get("in_pausa_mouse_fisico")),
+        }
+        try:
+            self._udp_sock.sendto(json.dumps(pacchetto).encode("utf-8"), (OVERLAY_HOST, OVERLAY_PORT))
+        except OSError:
+            pass
 
     # ── Ciclo vita Holo Desk + Webcam ────────────────────────────────────────
     def avvia_holodesk(self, demo: bool = False) -> dict:
@@ -337,6 +431,8 @@ class GestoreHoloDesk:
 
     def ferma_holodesk(self) -> dict:
         self._stop_evt.set()
+        self.touch_os_attivo = False
+        self._ferma_overlay_proc()
         self.mouse_vr.imposta_attivo(False)
         with self._blocco:
             self.holodesk_attivo = False
@@ -426,8 +522,9 @@ class GestoreHoloDesk:
                     self.ultimo_gesto = g
                     self.ultimo_gesto_da = float(mani[0].get("inizio_gesto") or self._orologio())
 
-        # Aggiorna mouse VR a mani libere (se acceso dall'utente)
+        # Aggiorna mouse VR a mani libere (se acceso dall'utente) + overlay Touch OS
         self.mouse_vr.aggiorna(mani, ora=self._orologio())
+        self._invia_overlay_udp()
 
         # Conferme gestuali: SOLO se c'è una richiesta REVERSIBILE pendente e il gesto è iniziato DOPO
         pend = self.conferme.pendente()

@@ -70,6 +70,7 @@
     $("btn-3d").classList.toggle("si-blu", !!d.modalita_3d);
     var mvr = d.mouse_vr || {};
     $("btn-mouse-vr").classList.toggle("si", !!mvr.attivo);
+    $("btn-touch-os").classList.toggle("si", !!d.touch_os_attivo);
     $("btn-zoom-modo").textContent = "Zoom: " + (mvr.modalita_zoom === "finestra" ? "Finestra" : "Rotella");
     var baz = $("badge-azione-vr");
     if (mvr.azione) {
@@ -335,6 +336,13 @@
     var on = !(stato && stato.mouse_vr && stato.mouse_vr.attivo);
     post("/api/holodesk/azione", { azione: "modulo", modulo: "mouse_mani", attivo: on }).then(function () {
       avviso(on ? "Mouse VR Mani ATTIVO (muovi il mouse fisico per mettere in pausa 3 s)." : "Mouse VR Mani spento.");
+      segnaTutorial("mouse");
+    });
+  };
+  $("btn-touch-os").onclick = function () {
+    var on = !(stato && stato.touch_os_attivo);
+    post("/api/holodesk/azione", { azione: "modulo", modulo: "touch_os", attivo: on }).then(function () {
+      avviso(on ? "Touch OS ATTIVO su tutto Windows! Riduci pure questa finestra. Esc×2 per uscire." : "Touch OS spento.");
       segnaTutorial("mouse");
     });
   };

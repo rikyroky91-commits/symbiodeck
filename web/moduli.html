@@ -138,10 +138,11 @@
         : m.id === "turbo" ? (st.maverick_attivo && st.turbo)
         : m.id === "holodesk" ? st.holodesk_attivo
         : m.id === "mouse_mani" ? (st.mouse_vr && st.mouse_vr.attivo)
+        : m.id === "touch_os" ? st.touch_os_attivo
         : m.id === "facelock" ? (st.facelock && st.facelock.abilitato)
         : m.id === "ore_silenzio" ? (d.ore_silenzio && d.ore_silenzio.attive)
         : true;
-      var btnToggle = (["maverick","turbo","holodesk","mouse_mani","facelock"].indexOf(m.id) >= 0)
+      var btnToggle = (["maverick","turbo","holodesk","mouse_mani","touch_os","facelock"].indexOf(m.id) >= 0)
         ? '<button class="btn ' + (attivo ? 'on' : '') + '" data-mod="' + m.id + '" data-on="' + (attivo ? '0' : '1') + '">' + (attivo ? 'Acceso' : 'Spento') + '</button>'
         : '';
       return '<article class="card"><div class="card-top"><b>' + m.nome + '</b><span class="tag">' + m.categoria + '</span></div>' +

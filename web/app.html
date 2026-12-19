@@ -73,6 +73,8 @@
         <span>⚡</span><b>TURBO</b><small id="turbo-stato">spento</small></button>
       <button id="holodesk-btn" class="modo" title="Holo Desk sul monitor principale: webcam PC + mani ONNX + tutte le capacità di Maverick.">
         <span>🖐️</span><b>HOLO DESK</b><small id="holodesk-stato">spento</small></button>
+      <button id="touchos-btn" class="modo" title="Touch OS: comanda tutto Windows con le mani come un monitor touch (overlay trasparente).">
+        <span>🖥️</span><b>TOUCH OS</b><small id="touchos-stato">spento</small></button>
       <button id="facelock-btn" class="modo" title="Face Lock opzionale (YuNet+SFace + PIN PBKDF2): spento di default.">
         <span>🔒</span><b>FACE LOCK</b><small id="facelock-stato">spento</small></button>
     </div>
@@ -174,13 +176,24 @@
   function aggiornaHolo() {
     fetch("/api/holodesk/stato?t=" + encodeURIComponent(chiave)).then(function (r) { return r.json(); }).then(function (d) {
       var hdOn = !!d.holodesk_attivo;
+      var toOn = !!d.touch_os_attivo;
       var flOn = !!(d.facelock && d.facelock.abilitato);
       $("holodesk-btn").classList.toggle("si", hdOn);
       $("holodesk-stato").textContent = hdOn ? "acceso" : "spento";
+      $("touchos-btn").classList.toggle("si", toOn);
+      $("touchos-stato").textContent = toOn ? "acceso" : "spento";
       $("facelock-btn").classList.toggle("si", flOn);
       $("facelock-stato").textContent = flOn ? "acceso" : "spento";
     }).catch(function () {});
   }
+  $("touchos-btn").onclick = function () {
+    var acceso = $("touchos-btn").classList.contains("si");
+    fetch("/api/holodesk/azione", {
+      method: "POST",
+      headers: { "X-Token": chiave, "Content-Type": "application/json" },
+      body: JSON.stringify({ azione: "modulo", modulo: "touch_os", attivo: !acceso })
+    }).then(function () { aggiornaHolo(); });
+  };
   $("holodesk-btn").onclick = function () {
     var acceso = $("holodesk-btn").classList.contains("si");
     fetch("/api/holodesk/azione", {

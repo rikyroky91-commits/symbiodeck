@@ -857,5 +857,6 @@
  "Modalità Maverick: il pilota usa mouse, tastiera e finestre per nome sullo schermo del PC.": "Maverick 模式：在电脑屏幕上按名称控制鼠标、键盘和窗口。",
  "Turbo, la marcia veloce di Maverick: apri, clicca, scrivi… vanno dritti al pilota.": "Turbo，Maverick 快速通道：打开、点击、输入…直接交给飞行员。",
  "Holo Desk sul monitor principale: webcam PC + mani ONNX + tutte le capacità di Maverick.": "主屏幕 Holo Desk：电脑摄像头 + ONNX 手势 + Maverick 全部能力。",
- "Face Lock opzionale (YuNet+SFace + PIN PBKDF2): spento di default.": "可选 Face Lock（YuNet+SFace + PBKDF2 PIN）：默认关闭。"
+ "Face Lock opzionale (YuNet+SFace + PIN PBKDF2): spento di default.": "可选 Face Lock（YuNet+SFace + PBKDF2 PIN）：默认关闭。",
+ "Touch OS: comanda tutto Windows con le mani come un monitor touch (overlay trasparente).": "Touch OS：用双手像触控屏一样控制整个 Windows（透明悬浮层）。"
 }
