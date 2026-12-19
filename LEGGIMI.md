@@ -2663,8 +2663,12 @@ Test: `tests/test_holodesk_revisione.py` (8). `tests/tutti.py`: 75/75 dopo la co
 che si chiude quando muore il processo genitore, pannello e Jarvis riavviati (Jarvis ripartito in ~50 s, tablet
 ricollegato). **Non provato**: comando a Maverick da Holo Desk eseguito dal pilota vero, compito vero affidato
 all'esecutore, Touch OS con le mani davanti alla webcam.
-**Da fare (dell'utente)**: le chiavi del pannello sul PC di casa sono ancora `tablet-prova`/`pc-prova` dei test →
-«Nuova chiave» nelle impostazioni, poi riabbinare tablet, iPhone e visore. Il tablet si è riavviato alle 14:43 dal
+**Chiavi cambiate** (stesso giorno, su richiesta «sì, cambiale»): sul PC di casa le chiavi erano ancora
+`tablet-prova`/`pc-prova` dei test. Nuova chiave del PC (scritta in `config.json` a pannello fermo, il guardiano lo
+rilancia) e «Nuova chiave» del tablet (`/api/pc/chiave/nuova`); collegamenti rifatti con `pannello.py --collegamenti`.
+Le vecchie ora danno 401 su pannello e Jarvis. Il tablet (adb via cavo «offline») si è riabbinato in Wi-Fi col codice
+confermato dall'utente sullo schermo; ricollegato a pannello e Jarvis. **Da rifare a mano**: visore e app iPhone
+(riabbinamento), e riaprire l'app Symbiodeck se era aperta (usava la chiave vecchia nell'indirizzo). Il tablet si è riavviato alle 14:43 dal
 menu di spegnimento (non un crash): batteria al 18% caricata a 500 mA dalla porta USB del PC, serve un alimentatore
 da muro.
 
