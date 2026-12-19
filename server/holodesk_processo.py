@@ -116,20 +116,24 @@ def classifica_gesto(lm: list[list[float]], era_pizzico: bool = False) -> dict:
     dita = [pollice_aperto] + altre
     dita_str = "".join("1" if x else "0" for x in dita)
 
-    # Pizzico con isteresi (evita sfarfallio mentre si trascina un pannello)
+    # Pizzico con isteresi (pollice+indice = clic/drag, pollice+medio = clic destro)
     dist_pizzico = _dist(lm[4], lm[8]) / palmo
     pizzico = dist_pizzico < (0.46 if era_pizzico else 0.32)
+    dist_medio = _dist(lm[4], lm[12]) / palmo
+    pinch_medio = (not pizzico) and dist_medio < 0.34
 
     cx = sum(lm[i][0] for i in INDICI_PALMO) / len(INDICI_PALMO)
     cy = sum(lm[i][1] for i in INDICI_PALMO) / len(INDICI_PALMO)
     px = (lm[4][0] + lm[8][0]) * 0.5
     py = (lm[4][1] + lm[8][1]) * 0.5
-    # Cursore: usa la punta dell'indice o il punto medio del pizzico
+    # Cursore: usa la punta dell'indice o il punto medio del pizzico (stabile mentre chiudi le dita)
     ux, uy = (px, py) if pizzico else (lm[8][0], lm[8][1])
 
     gesto = "neutro"
     if pizzico:
         gesto = "pinch"
+    elif pinch_medio:
+        gesto = "pinch_medio"
     elif dita_str == "11111":
         gesto = "mano_aperta"
     elif dita_str == "00000":
@@ -151,7 +155,9 @@ def classifica_gesto(lm: list[list[float]], era_pizzico: bool = False) -> dict:
         "gesto": gesto,
         "dita": dita_str,
         "pizzico": bool(pizzico),
+        "pinch_medio": bool(pinch_medio),
         "dist_pizzico": round(dist_pizzico, 3),
+        "dist_medio": round(dist_medio, 3),
         "palmo_scala": round(palmo, 4),
         "centro": [round(cx, 4), round(cy, 4)],
         "cursore": [round(ux, 4), round(uy, 4)],

@@ -2579,6 +2579,30 @@ configurazione e tutorial interattivi, e test direttamente sul PC di casa.
     reali della webcam e rendering HTTP, ma non ancora una sessione visiva manuale completa con pizzico/doppio pizzico).
   - Riavvio dei processi elevati già attivi (`pannello.py` e Jarvis) per caricare i nuovi file in produzione.
 
+## Holo Desk VR: Air Mouse mani, drag&drop file/cartelle e pinch-to-zoom (2026-12-19)
+Richiesta: gesture stile visore VR in Holo Desk per prendere cartelle e file del PC con le mani, muovere il mouse reale,
+spostare e ridimensionare, e fare **pinch-in / pinch-out** come sui pannelli touch.
+- **`server/jarvis/holodesk_mouse.py` (`MouseManiVR`)**:
+  - **1 mano**: cursore smussato sul monitor principale con margine attivo `0.12..0.88`; **`pinch` rapido** = clic
+    sinistro; **doppio `pinch`** (< 0,48 s) = doppio clic (apre file/cartelle); **`pinch` tenuto** = **drag & drop**
+    reale (sposta cartelle, file e barre finestre di Windows); **`pinch_medio`** (pollice+medio) = clic destro;
+    **`vittoria`** su/giù = scroll fluido.
+  - **2 mani in `pinch`**: **pinch-out / pinch-in** manda `Ctrl + Rotella` (zoom icone/browser/Explorer/foto) oppure,
+    con `Zoom: Finestra`, ridimensiona direttamente la finestra attiva (`SetWindowPos`). In Holo Desk ridimensiona
+    anche la griglia icone del pannello **File PC** e il Nucleo 3D.
+  - **Sicurezza**: spostare il mouse fisico mette in pausa automatica `MouseManiVR` per 3 s; `Esc`/chiusura rilascia
+    sempre il tasto sinistro (`LEFTUP`).
+- **`server/holodesk_processo.py`**: aggiunto `pinch_medio` (pollice+medio) per il tasto destro.
+- **`server/jarvis/holodesk.py` + `server/pannello.py`**: browser file sicuro dentro la cartella utente
+  (`/api/holodesk/file`, `/api/holodesk/file/azione`: elenca, apri, sposta con **`AnnullaAzioni`**, blocca percorsi
+  di sistema fuori da Home), toggle `mouse_mani` e `mouse_zoom_modo`.
+- **`web/holodesk.{html,css,js}` + `web/moduli.html`**: pannello fluttuante **📁 File e Cartelle PC** con drag&drop
+  su sottocartelle e zoom icone (`−`/`+`/`Ctrl+Rotella`/pinch 2 mani), raggio laser tra le due mani durante il
+  pinch-zoom, pillola azione VR (`CLIC`, `DOPPIO CLIC`, `TRASCINA`, `CLIC DESTRO`, `ZOOM +/−`, `FINESTRA +/−`),
+  toggle **`🖱️ Mouse Mani`**, **`Zoom: Rotella/Finestra`**, **`Sfondo`** (cam piena / scura) e tutorial aggiornato.
+- **Provato**: `tests/test_holodesk_mouse.py` **6/6 OK**, `tests/test_holodesk_suite.py` **14/14 OK**, `py_compile` OK.
+  **Non provato**: sessione manuale completa con le due mani davanti alla `Depstech webcam` sul desktop reale.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

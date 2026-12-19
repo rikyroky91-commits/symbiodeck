@@ -2002,6 +2002,9 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda_mjpeg_holodesk()
         if livello == "pc" and u.path == "/api/holodesk/eventi":
             return self.manda_sse_holodesk()
+        if livello == "pc" and u.path == "/api/holodesk/file":
+            percorso = (q.get("percorso") or ["desktop"])[0]
+            return self.manda(200, self.holodesk().elenca_file(percorso))
         if u.path == "/api/webcam":
             import webcam as wc_mod
             return self.manda(200, {"webcam": wc_mod.elenca_webcam(), "occupata_da": wc_mod.occupata_da(),
@@ -2272,6 +2275,17 @@ class Gestore(BaseHTTPRequestHandler):
                     salva_config(self.server.cfg)
                     return self.manda(200, {"ok": True, "citta_meteo": citta})
                 return self.manda(200, hd.esegui_azione(dati))
+            if livello == "pc" and u.path == "/api/holodesk/file/azione":
+                hd = self.holodesk()
+                az = str(dati.get("azione") or "").lower()
+                if az == "apri":
+                    return self.manda(200, hd.apri_file(str(dati.get("percorso") or "")))
+                if az == "sposta":
+                    return self.manda(200, hd.sposta_file(
+                        str(dati.get("origine") or ""),
+                        str(dati.get("destinazione") or ""),
+                    ))
+                return self.manda(400, {"ok": False, "errore": "Azione file non valida"})
             if livello == "pc" and u.path == "/api/audio-dispositivi/prova":
                 from jarvis import dispositivi_audio
                 return self.manda(200, dispositivi_audio.misura_microfono(str(dati.get("nome") or "")))

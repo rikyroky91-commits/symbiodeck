@@ -16,6 +16,8 @@ Visione richiesta dall'utente (2026-12-19):
 from __future__ import annotations
 
 import copy
+import os
+import shutil
 import sys
 import threading
 import time
@@ -25,6 +27,7 @@ from . import contesto_attivo, esito
 from .annulla import AZIONI_GLOBALI
 from .conferma import GestoreConferme
 from .facelock import FaceLock
+from .holodesk_mouse import MouseManiVR
 from .meteo import Meteo
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
@@ -56,6 +59,10 @@ PANNELLI_PREDEFINITI = {
         "id": "holo3d", "titolo": "Nucleo 3D", "aperto": True,
         "x": 0.34, "y": 0.16, "w": 0.32, "h": 0.38,
     },
+    "file": {
+        "id": "file", "titolo": "File e Cartelle PC", "aperto": True,
+        "x": 0.30, "y": 0.56, "w": 0.40, "h": 0.30,
+    },
 }
 
 SINONIMI_PANNELLI = {
@@ -65,7 +72,34 @@ SINONIMI_PANNELLI = {
     "promemoria": "promemoria", "timer": "promemoria", "reminder": "promemoria",
     "note": "note", "appunti": "note", "lavagna": "note",
     "3d": "holo3d", "holo3d": "holo3d", "nucleo": "holo3d", "modello": "holo3d",
+    "file": "file", "cartelle": "file", "esplora": "file", "desktop": "file", "download": "file",
 }
+
+
+def radici_utente() -> dict[str, Path]:
+    """Cartelle sicure dell'utente navigabili/spostabili da Holo Desk."""
+    home = Path.home().resolve()
+    cand = {
+        "desktop": home / "Desktop",
+        "download": home / "Downloads",
+        "documenti": home / "Documents",
+        "immagini": home / "Pictures",
+        "home": home,
+    }
+    return {k: v.resolve() for k, v in cand.items() if v.exists()}
+
+
+def _percorso_sicuro(percorso: str | Path) -> Path | None:
+    try:
+        p = Path(percorso).resolve()
+    except Exception:
+        return None
+    home = Path.home().resolve()
+    try:
+        p.relative_to(home)
+        return p
+    except ValueError:
+        return None
 
 CATALOGO_MODULI = [
     {
@@ -91,6 +125,14 @@ CATALOGO_MODULI = [
         "descrizione": "Postazione interattiva sul monitor principale con 2 mani ONNX, pannelli e Maverick integrato.",
         "chiave_config": "holodesk_attivo",
         "tutorial": "holodesk.html?tutorial=1&modulo=holodesk",
+    },
+    {
+        "id": "mouse_mani",
+        "nome": "Mouse VR Mani (Air Mouse)",
+        "categoria": "spaziale",
+        "descrizione": "Muovi il mouse reale, clic, doppio clic, drag&drop file/cartelle, tasto destro, scroll e pinch-zoom a 2 mani.",
+        "chiave_config": "mouse_mani",
+        "tutorial": "holodesk.html?tutorial=1&modulo=mouse_mani",
     },
     {
         "id": "facelock",
@@ -150,6 +192,7 @@ class GestoreHoloDesk:
         self.conferme = GestoreConferme(orologio=orologio)
         self.meteo = Meteo(self.cartella_dati)
         self.facelock = FaceLock(self.cartella_dati)
+        self.mouse_vr = MouseManiVR(orologio=orologio)
 
         self._blocco = threading.RLock()
         self.maverick_attivo = True
@@ -238,6 +281,7 @@ class GestoreHoloDesk:
                 "note_testo": self.note_testo,
                 "citta_meteo": self.citta_meteo,
                 "rotazione_3d": dict(self.rotazione_3d),
+                "mouse_vr": self.mouse_vr.stato(),
                 "conferma": self.conferme.pendente(),
                 "annulla_prossima": AZIONI_GLOBALI.prossima(),
                 "moduli": CATALOGO_MODULI,
@@ -271,6 +315,9 @@ class GestoreHoloDesk:
             return {"ok": True, "modulo": m, "attivo": val}
         if m == "facelock":
             return self.facelock.imposta_abilitato(val)
+        if m == "mouse_mani":
+            self.mouse_vr.imposta_attivo(val)
+            return {"ok": True, "modulo": m, "attivo": val}
         return {"ok": False, "errore": f"Modulo sconosciuto: {m}"}
 
     # ── Ciclo vita Holo Desk + Webcam ────────────────────────────────────────
@@ -290,6 +337,7 @@ class GestoreHoloDesk:
 
     def ferma_holodesk(self) -> dict:
         self._stop_evt.set()
+        self.mouse_vr.imposta_attivo(False)
         with self._blocco:
             self.holodesk_attivo = False
             self.demo_attiva = False
@@ -377,6 +425,9 @@ class GestoreHoloDesk:
                 if g and g != "neutro":
                     self.ultimo_gesto = g
                     self.ultimo_gesto_da = float(mani[0].get("inizio_gesto") or self._orologio())
+
+        # Aggiorna mouse VR a mani libere (se acceso dall'utente)
+        self.mouse_vr.aggiorna(mani, ora=self._orologio())
 
         # Conferme gestuali: SOLO se c'è una richiesta REVERSIBILE pendente e il gesto è iniziato DOPO
         pend = self.conferme.pendente()
@@ -477,7 +528,85 @@ class GestoreHoloDesk:
             with self._blocco:
                 self.citta_meteo = citta
             return self.meteo.previsione(citta, forza=bool(dati.get("forza", False)))
+        if az == "mouse_zoom_modo":
+            modo = str(dati.get("modo") or "zoom").lower()
+            self.mouse_vr.modalita_zoom = "finestra" if modo == "finestra" else "zoom"
+            return {"ok": True, "modalita_zoom": self.mouse_vr.modalita_zoom}
         return {"ok": False, "errore": esito.fallito("holodesk", f"azione sconosciuta: {az}")}
+
+    # ── Browser File & Cartelle PC sicuro (con Annulla spostamento) ──────────
+    def elenca_file(self, percorso: str = "") -> dict:
+        radici = radici_utente()
+        if not percorso or percorso.lower() in radici:
+            target = radici.get((percorso or "desktop").lower()) or radici.get("desktop") or Path.home()
+        else:
+            target = _percorso_sicuro(percorso)
+        if target is None or not target.is_dir():
+            return {"ok": False, "errore": "Cartella non accessibile o fuori dalla cartella utente."}
+        voci = []
+        try:
+            for item in sorted(target.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())):
+                if item.name.startswith("."):
+                    continue
+                try:
+                    st = item.stat()
+                    dim = 0 if item.is_dir() else int(st.st_size)
+                except OSError:
+                    dim = 0
+                voci.append({
+                    "nome": item.name,
+                    "percorso": str(item),
+                    "cartella": item.is_dir(),
+                    "dimensione": dim,
+                    "estensione": item.suffix.lower() if not item.is_dir() else "",
+                })
+                if len(voci) >= 120:
+                    break
+        except PermissionError:
+            return {"ok": False, "errore": "Permesso negato."}
+        padre = target.parent
+        puo_salire = _percorso_sicuro(padre) is not None and padre != target
+        return {
+            "ok": True,
+            "corrente": str(target),
+            "padre": str(padre) if puo_salire else "",
+            "radici": {k: str(v) for k, v in radici.items()},
+            "voci": voci,
+        }
+
+    def apri_file(self, percorso: str) -> dict:
+        p = _percorso_sicuro(percorso)
+        if p is None or not p.exists():
+            return {"ok": False, "errore": "File o cartella non trovati."}
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(p))  # noqa: S606
+            return {"ok": True, "aperto": str(p)}
+        except Exception as e:
+            return {"ok": False, "errore": str(e)}
+
+    def sposta_file(self, origine: str, cartella_dest: str) -> dict:
+        src = _percorso_sicuro(origine)
+        dst_dir = _percorso_sicuro(cartella_dest)
+        if src is None or dst_dir is None or not src.exists() or not dst_dir.is_dir():
+            return {"ok": False, "errore": "Percorso non valido o fuori dalla cartella utente."}
+        if src.parent == dst_dir:
+            return {"ok": False, "errore": "Il file è già in questa cartella."}
+        dest = dst_dir / src.name
+        if dest.exists():
+            return {"ok": False, "errore": f"Esiste già «{src.name}» nella destinazione."}
+        vecchia_dir = src.parent
+        try:
+            shutil.move(str(src), str(dest))
+        except Exception as e:
+            return {"ok": False, "errore": str(e)}
+
+        def _annulla_spostamento():
+            shutil.move(str(dest), str(vecchia_dir / src.name))
+            return f"rimesso {src.name} in {vecchia_dir.name}"
+
+        AZIONI_GLOBALI.registra(f"sposta {src.name}", _annulla_spostamento)
+        return {"ok": True, "da": str(src), "a": str(dest)}
 
     def _ripristina_layout(self, vecchio: dict) -> str:
         with self._blocco:

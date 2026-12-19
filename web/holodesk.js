@@ -68,6 +68,16 @@
     $("btn-turbo").classList.toggle("si", !!(d.maverick_attivo && d.turbo));
     $("btn-holodesk").classList.toggle("si-blu", !!d.holodesk_attivo);
     $("btn-3d").classList.toggle("si-blu", !!d.modalita_3d);
+    var mvr = d.mouse_vr || {};
+    $("btn-mouse-vr").classList.toggle("si", !!mvr.attivo);
+    $("btn-zoom-modo").textContent = "Zoom: " + (mvr.modalita_zoom === "finestra" ? "Finestra" : "Rotella");
+    var baz = $("badge-azione-vr");
+    if (mvr.azione) {
+      baz.textContent = mvr.azione;
+      baz.classList.add("mostra");
+    } else {
+      baz.classList.remove("mostra");
+    }
     var fl = d.facelock || {};
     $("btn-facelock").classList.toggle("si", !!fl.abilitato);
     $("overlay-lock").classList.toggle("mostra", !!fl.bloccato);
@@ -118,14 +128,21 @@
       threeObj.group.scale.setScalar(d.rotazione_3d.scala || 1);
     }
 
-    disegnaMani(d.mani || []);
-    gestisciInterazioneMani(d.mani || []);
+    disegnaMani(d.mani || [], mvr.zoom_barra || null);
+    if (!mvr.attivo) gestisciInterazioneMani(d.mani || []);
+    else if ((d.mani || []).length >= 2 && d.mani[0].pizzico && d.mani[1].pizzico) {
+      var dz = Math.hypot(d.mani[0].cursore[0] - d.mani[1].cursore[0], d.mani[0].cursore[1] - d.mani[1].cursore[1]);
+      var sz = Math.max(58, Math.min(150, Math.round(dz * 220)));
+      var fg = $("file-griglia");
+      if (fg) fg.style.setProperty("--dim-icona", sz + "px");
+      segnaTutorial("3d");
+    }
   }
 
-  // ── Disegno scheletro e cursore mani ───────────────────────────────────────
+  // ── Disegno scheletro e cursore mani + raggio pinch-zoom 2 mani ────────────
   var CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
               [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-  function disegnaMani(mani) {
+  function disegnaMani(mani, zoomBarra) {
     var cv = $("canvas-mani");
     var dpr = window.devicePixelRatio || 1;
     var w = window.innerWidth, h = window.innerHeight;
@@ -135,10 +152,27 @@
     var ctx = cv.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    if (zoomBarra) {
+      ctx.save();
+      ctx.strokeStyle = "#ffb341";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(zoomBarra.x0 * w, zoomBarra.y0 * h);
+      ctx.lineTo(zoomBarra.x1 * w, zoomBarra.y1 * h);
+      ctx.stroke();
+      ctx.restore();
+      var mx = ((zoomBarra.x0 + zoomBarra.x1) * 0.5) * w;
+      var my = ((zoomBarra.y0 + zoomBarra.y1) * 0.5) * h;
+      ctx.fillStyle = "#ffb341";
+      ctx.font = "700 13px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText((zoomBarra.modo === "finestra" ? "FINESTRA " : "ZOOM ") + Math.round(zoomBarra.dist * 100) + "%", mx, my - 12);
+    }
     mani.forEach(function (m) {
       var pts = m.punti || [];
       if (pts.length < 21) return;
-      ctx.strokeStyle = m.pizzico ? "#ffb341" : "rgba(53,200,255,0.85)";
+      ctx.strokeStyle = m.pizzico ? "#ffb341" : (m.pinch_medio ? "#3ddc97" : "rgba(53,200,255,0.85)");
       ctx.lineWidth = 2;
       CONN.forEach(function (ab) {
         ctx.beginPath();
@@ -148,12 +182,18 @@
       });
       var cur = m.cursore || [0.5, 0.5];
       ctx.beginPath();
-      ctx.arc(cur[0] * w, cur[1] * h, m.pizzico ? 14 : 9, 0, Math.PI * 2);
-      ctx.fillStyle = m.pizzico ? "rgba(255,179,65,0.35)" : "rgba(53,200,255,0.22)";
+      ctx.arc(cur[0] * w, cur[1] * h, m.pizzico ? 15 : 10, 0, Math.PI * 2);
+      ctx.fillStyle = m.pizzico ? "rgba(255,179,65,0.35)" : (m.pinch_medio ? "rgba(61,220,151,0.32)" : "rgba(53,200,255,0.22)");
       ctx.fill();
-      ctx.strokeStyle = m.pizzico ? "#ffb341" : "#35c8ff";
+      ctx.strokeStyle = m.pizzico ? "#ffb341" : (m.pinch_medio ? "#3ddc97" : "#35c8ff");
       ctx.lineWidth = 2.5;
       ctx.stroke();
+      if (m.gesto && m.gesto !== "neutro") {
+        ctx.fillStyle = "#f4f4f5";
+        ctx.font = "600 11px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(m.gesto.replace("_", " "), cur[0] * w, cur[1] * h + 28);
+      }
     });
   }
 
@@ -290,6 +330,20 @@
   };
   $("btn-3d").onclick = function () {
     post("/api/holodesk/azione", { azione: "modulo", modulo: "modalita_3d", attivo: !(stato && stato.modalita_3d) });
+  };
+  $("btn-mouse-vr").onclick = function () {
+    var on = !(stato && stato.mouse_vr && stato.mouse_vr.attivo);
+    post("/api/holodesk/azione", { azione: "modulo", modulo: "mouse_mani", attivo: on }).then(function () {
+      avviso(on ? "Mouse VR Mani ATTIVO (muovi il mouse fisico per mettere in pausa 3 s)." : "Mouse VR Mani spento.");
+      segnaTutorial("mouse");
+    });
+  };
+  $("btn-zoom-modo").onclick = function () {
+    var prox = (stato && stato.mouse_vr && stato.mouse_vr.modalita_zoom === "finestra") ? "zoom" : "finestra";
+    post("/api/holodesk/azione", { azione: "mouse_zoom_modo", modo: prox });
+  };
+  $("btn-sfondo").onclick = function () {
+    $("video-cam").classList.toggle("oscura");
   };
   $("btn-facelock").onclick = function () {
     var fl = (stato && stato.facelock) || {};
@@ -479,6 +533,79 @@
     loop();
   }
 
+  // ── Browser File & Cartelle PC con Drag&Drop + Pinch-Zoom icone ───────────
+  var dirCorrente = "desktop";
+  var dirPadre = "";
+  var dimIcona = 86;
+  var fileDrag = "";
+
+  function caricaFile(percorso) {
+    var target = percorso || dirCorrente || "desktop";
+    getJson("/api/holodesk/file?percorso=" + encodeURIComponent(target)).then(function (d) {
+      if (!d || !d.ok) { avviso((d && d.errore) || "Impossibile leggere la cartella."); return; }
+      dirCorrente = d.corrente;
+      dirPadre = d.padre || "";
+      $("file-path").textContent = dirCorrente;
+      var gr = $("file-griglia");
+      gr.style.setProperty("--dim-icona", dimIcona + "px");
+      gr.innerHTML = (d.voci || []).map(function (v) {
+        var ic = v.cartella ? "📁" : (v.estensione === ".png" || v.estensione === ".jpg" ? "🖼️" :
+          (v.estensione === ".mp4" || v.estensione === ".mkv" ? "🎬" :
+          (v.estensione === ".pdf" || v.estensione === ".txt" ? "📄" : "📦")));
+        return '<div class="file-voce" draggable="true" data-path="' + v.percorso.replace(/"/g, "&quot;") +
+          '" data-dir="' + (v.cartella ? "1" : "0") + '" title="' + v.nome.replace(/"/g, "&quot;") + '">' +
+          '<span class="ic">' + ic + '</span><span>' + v.nome.replace(/</g, "&lt;") + '</span></div>';
+      }).join("") || '<div style="color:var(--tenue);font-size:12px">Cartella vuota.</div>';
+
+      gr.querySelectorAll(".file-voce").forEach(function (el) {
+        var p = el.getAttribute("data-path");
+        var eDir = el.getAttribute("data-dir") === "1";
+        el.ondblclick = function () {
+          if (eDir) caricaFile(p);
+          else post("/api/holodesk/file/azione", { azione: "apri", percorso: p }).then(function (r) {
+            if (!r.ok) avviso(r.errore || "Errore apertura");
+          });
+        };
+        el.addEventListener("dragstart", function (ev) {
+          fileDrag = p;
+          ev.dataTransfer.setData("text/plain", p);
+        });
+        if (eDir) {
+          el.addEventListener("dragover", function (ev) { ev.preventDefault(); el.classList.add("drop-attivo"); });
+          el.addEventListener("dragleave", function () { el.classList.remove("drop-attivo"); });
+          el.addEventListener("drop", function (ev) {
+            ev.preventDefault();
+            el.classList.remove("drop-attivo");
+            var src = fileDrag || ev.dataTransfer.getData("text/plain");
+            if (!src || src === p) return;
+            post("/api/holodesk/file/azione", { azione: "sposta", origine: src, destinazione: p }).then(function (r) {
+              avviso(r.ok ? "Spostato! (puoi premere ↶ Annulla)" : (r.errore || "Errore spostamento"));
+              if (r.ok) { caricaFile(dirCorrente); segnaTutorial("annulla"); }
+            });
+          });
+        }
+      });
+    });
+  }
+  document.querySelectorAll("[data-rad]").forEach(function (b) {
+    b.onclick = function () { caricaFile(b.getAttribute("data-rad")); };
+  });
+  $("file-su").onclick = function () { if (dirPadre) caricaFile(dirPadre); };
+  $("file-z-meno").onclick = function () {
+    dimIcona = Math.max(58, dimIcona - 14);
+    $("file-griglia").style.setProperty("--dim-icona", dimIcona + "px");
+  };
+  $("file-z-piu").onclick = function () {
+    dimIcona = Math.min(150, dimIcona + 14);
+    $("file-griglia").style.setProperty("--dim-icona", dimIcona + "px");
+  };
+  $("file-griglia").addEventListener("wheel", function (ev) {
+    if (!ev.ctrlKey) return;
+    ev.preventDefault();
+    dimIcona = Math.max(58, Math.min(150, dimIcona + (ev.deltaY < 0 ? 10 : -10)));
+    $("file-griglia").style.setProperty("--dim-icona", dimIcona + "px");
+  }, { passive: false });
+
   // ── Avvio ──────────────────────────────────────────────────────────────────
   if (params.get("tutorial") === "1") $("tutorial").classList.add("mostra");
   post("/api/holodesk/azione", { azione: "avvia", demo: demo }).then(function () {
@@ -487,6 +614,7 @@
     }
     caricaMeteo("Roma", false);
     caricaCompiti();
+    caricaFile("desktop");
     avvia3D();
     if (chiave && window.EventSource) {
       var es = new EventSource("/api/holodesk/eventi?t=" + encodeURIComponent(chiave));
