@@ -2813,6 +2813,7 @@ schermo spento.
   il tablet spegne lo schermo («PC muto»), dopo oltre 2 minuti si riapre il traffico e lo schermo si riaccende con il
   pannello davanti 3 ms dopo «riaccendo lo schermo», senza «spegni» in coda. **Non provato**: un'accensione vera del PC
   da spento con la 1.17.1.
+- Release **v1.17.1** con `PannelloPC.apk` (stessa firma della v1.17.0).
 - Visto ma non toccato: SystemUI del tablet va in ANR (`TIME_TICK`) e si riavvia ogni 3-10 minuti dalle 15:19 del
   2026-12-20 (`KeyguardBouncer onFullyShown when view was null`); col flusso bloccato il tablet ritrova il PC con
   l'abbinamento UDP e ricrea la simbiosi ogni 10 s.
@@ -2821,7 +2822,7 @@ schermo spento.
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
 push. Se cambia l'app del tablet: nuova versione in `costruisci.py`, APK generico (`--generico`) e release
-`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.17.0 (2026-12-12, zone della sentinella, proposte dalle abitudini, schede di dati di Jarvis); app iPhone/Watch: `jarvis-ios-N`.
+`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.17.1 (2026-12-20, il tablet riaccende davvero lo schermo quando si accende il PC); app iPhone/Watch: `jarvis-ios-N`.
 La release si crea con l'APK già allegato (`gh release create vX.Y.Z PannelloPC.apk`): il tag fa partire la
 compilazione di `Symbiodeck.exe` e `Symbiodeck-Setup.exe`, che si aggiungono alla stessa release. Senza APK il flusso si
 ferma, perché README e configurazione guidata mandano a «latest» per scaricarlo.
