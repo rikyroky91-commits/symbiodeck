@@ -2333,6 +2333,15 @@ class Gestore(BaseHTTPRequestHandler):
                 log("backup ripristinato:", ", ".join(esito["ripristinati"]))
                 return self.manda(200, esito)
             # ── POST unificate: Holo Desk, Webcam, Audio, Finestre, Compiti, Face Lock, Ore di silenzio ──
+            if (livello == "pc" and u.path == "/api/pc/riavvia-pannello"
+                    and ipaddress.ip_address(self.client_address[0]).is_loopback):
+                # dal 2026-12-20 il pannello gira da amministratore (per toccare con le mani anche le app elevate): da
+                # una shell normale non si può più fermare. Esce da solo con codice 3 e avvia-pannello.vbs, elevato
+                # anche lui, lo fa ripartire dopo 5 s col codice nuovo. Solo dal PC stesso.
+                log("riavvio del pannello chiesto dal PC")
+                self.manda(200, {"ok": True, "riavvio": True})
+                threading.Timer(0.5, lambda: os._exit(3)).start()
+                return
             if livello == "pc" and u.path == "/api/holodesk/azione":
                 # solo dal PC: accende webcam, mouse con le mani, Touch OS e manda comandi a Maverick (con la chiave
                 # del tablet, che sul PC di casa è ancora quella dei test, sarebbe un telecomando per chiunque in rete)

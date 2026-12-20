@@ -2789,7 +2789,11 @@ Provato: 75/75 test; eventi della pagina provati nel browser (tocco su app e fin
 di una cartella); prove dal vivo con l'utente: menu a V aperto, mani su tutto Windows, overlay attivo. Le cartelle e
 i tocchi in Holo Start andavano ancora male. Da confermare dal vivo: tocco = giù e su da fermo, mani sopra Holo Start,
 scorrimento, cambio di modo con calma. Ancora aperto: il puntatore che in pagina resta spesso sul bordo sinistro.
-Per le app da amministratore servirebbe l'attività «Pannello PC» con privilegi elevati (solo col sì dell'utente).
+**Pannello da amministratore** (sì dell'utente, 2026-12-20): l'attività «Pannello PC» ora parte con i privilegi più
+elevati, così le mani toccano anche le app elevate (FIFA Mod Manager). Per riavviarlo da una shell normale c'è
+`POST /api/pc/riavvia-pannello` (solo dal PC stesso): il pannello esce con codice 3 e `avvia-pannello.vbs` lo
+rilancia. Altre analisi in autonomia: passaggio pagina/Windows con calma, Ctrl+R che non spegne, endpoint e log
+controllati.
 
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
