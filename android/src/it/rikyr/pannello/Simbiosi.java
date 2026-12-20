@@ -34,6 +34,8 @@ final class Simbiosi extends Thread {
     interface Azioni {
         void spegniSchermo();
         void accendiSchermo();
+        /** Lo schermo è acceso adesso (PowerManager.isInteractive). */
+        boolean schermoAcceso();
         void spegniTablet();
         void riavviaAdb();
         /** La parte "sentinella" del flusso: impostazioni e comandi dal PC (Sentinella.dalPc). */
@@ -52,6 +54,8 @@ final class Simbiosi extends Thread {
     private static final long ATTESA_ADB = 40_000;        // PC ricollegato via USB ma nessun dato: si riavvia il debug USB
     private static final long FINESTRA_ADB = 240_000;     // ...solo entro questo tempo dal ricollegamento (PC sveglio)
     private static final int TENTATIVI_ADB = 2;
+    private static final long RIPROVA_ACCENSIONE = 4_000;   // schermo ancora spento dopo "riaccendo": si riprova
+    private static final int TENTATIVI_ACCENSIONE = 5;
 
     private final String[] flussi;
     private final Azioni azioni;
@@ -73,6 +77,9 @@ final class Simbiosi extends Thread {
     private volatile long soloReteDa = 0;                // dati che arrivano solo dalla rete con il cavo USB collegato
     private volatile long ultimaProvaUsb = 0;
     private volatile long ultimoRiavvioAdb = 0;
+    private volatile long accendiDa = 0;                 // "riaccendo lo schermo" ancora da vedere riuscito
+    private volatile long ultimaAccensione = 0;
+    private volatile int tentativiAccensione = 0;
 
     Simbiosi(String[] pagine, boolean schermoSpento, Azioni azioni) {
         super("simbiosi");
@@ -86,6 +93,41 @@ final class Simbiosi extends Thread {
     }
 
     void ferma() { attivo = false; interrupt(); }
+
+    /** Lo schermo è spento per via del PC (da passare alla simbiosi nuova dopo un riabbinamento). */
+    boolean schermoSpentoDaNoi() { return schermoSpentoDaNoi; }
+
+    /** Accende lo schermo e si ricorda di controllare che si sia acceso davvero (vedi controllaAccensione). */
+    private void accendi() {
+        long ora = SystemClock.elapsedRealtime();
+        accendiDa = ora;
+        ultimaAccensione = ora;
+        tentativiAccensione = 1;
+        azioni.accendiSchermo();
+    }
+
+    /**
+     * Ogni 2 s, dopo un "riaccendo lo schermo": se lo schermo è ancora spento si riprova (2026-12-20: PC acceso,
+     * schermo rimasto spento). Solo finché non lo si vede acceso una volta: se poi lo spegne l'utente, resta spento.
+     */
+    private void controllaAccensione(long ora) {
+        if (accendiDa == 0) return;
+        if (azioni.schermoAcceso()) {
+            if (tentativiAccensione > 1) Log.i(TAG, "schermo acceso al tentativo " + tentativiAccensione);
+            accendiDa = 0;
+            return;
+        }
+        if (ora - ultimaAccensione < RIPROVA_ACCENSIONE) return;
+        if (tentativiAccensione >= TENTATIVI_ACCENSIONE) {
+            Log.w(TAG, "lo schermo non si accende dopo " + tentativiAccensione + " tentativi: lascio stare");
+            accendiDa = 0;
+            return;
+        }
+        tentativiAccensione++;
+        ultimaAccensione = ora;
+        Log.i(TAG, "lo schermo è ancora spento: riprovo ad accenderlo (tentativo " + tentativiAccensione + ")");
+        azioni.accendiSchermo();
+    }
 
     /** Il PC sta mandando dati adesso (non spento, non sospeso, non muto). */
     private boolean pcVivo(long ora) {
@@ -147,7 +189,7 @@ final class Simbiosi extends Thread {
         if (schermoSpentoDaNoi) {
             schermoSpentoDaNoi = false;
             Log.i(TAG, motivo + ": riaccendo lo schermo");
-            azioni.accendiSchermo();
+            accendi();
         }
     }
 
@@ -254,6 +296,7 @@ final class Simbiosi extends Thread {
     /** Ogni 2 s: il PC che mandava dati tace? il collegamento adb è rimasto bloccato dopo la ripresa? */
     private synchronized void controlla() {
         long ora = SystemClock.elapsedRealtime();
+        controllaAccensione(ora);
         if ("acceso".equals(ultimoStato) && ultimoDato > 0 && ora - ultimoDato > SILENZIO && !inAttesaAvvio(ora)) {
             ultimoStato = "muto";
             spegniSchermo("PC muto da " + (ora - ultimoDato) / 1000 + " s (sospeso o spento)");
@@ -289,7 +332,7 @@ final class Simbiosi extends Thread {
             if (schermoSpentoDaNoi) {
                 schermoSpentoDaNoi = false;
                 Log.i(TAG, "PC acceso: riaccendo lo schermo");
-                azioni.accendiSchermo();
+                accendi();
             }
         } else if ("spegnimento".equals(pc) || "sospensione".equals(pc)) {
             ultimoContatto = ora;
@@ -303,6 +346,7 @@ final class Simbiosi extends Thread {
     }
 
     private void spegniSchermo(String motivo) {
+        accendiDa = 0;   // un'accensione ancora da controllare non vale più
         if (pcAssenteDa == 0) pcAssenteDa = SystemClock.elapsedRealtime();
         if (!schermoSpentoDaNoi) {
             schermoSpentoDaNoi = true;

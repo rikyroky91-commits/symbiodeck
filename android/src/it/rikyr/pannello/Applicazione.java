@@ -48,17 +48,27 @@ public class Applicazione extends Application {
 
     /** Chiamato dopo un abbinamento riuscito: la simbiosi riparte con i nuovi indirizzi. */
     void abbinato() {
+        // lo schermo spento "per via del PC" passa alla simbiosi nuova: altrimenti, se il riabbinamento capita a schermo
+        // spento (2026-12-20, all'accensione del PC), la nuova crede lo schermo acceso e non lo riaccende più
+        boolean spento = simbiosi != null ? simbiosi.schermoSpentoDaNoi()
+                : !((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
         if (simbiosi != null) simbiosi.ferma();
         simbiosi = null;
-        avviaSimbiosi(false);
+        avviaSimbiosi(spento);
     }
 
     private void avviaSimbiosi(boolean spento) {
         String[] pagine = indirizzi(this);
         if (pagine.length == 0) { Log.i(TAG, "tablet non abbinato: simbiosi in attesa"); return; }
         simbiosi = new Simbiosi(pagine, spento, new Simbiosi.Azioni() {
-            @Override public void spegniSchermo() { principale.post(new Runnable() { @Override public void run() { Applicazione.this.spegniSchermo(); } }); }
-            @Override public void accendiSchermo() { principale.post(new Runnable() { @Override public void run() { Applicazione.this.accendiSchermo(); } }); }
+            // Accendere e spegnere lo schermo NON passa dal thread principale: a schermo spento può restare fermo per
+            // minuti (2026-12-20: PC acceso alle 21:27, il comando è partito solo alle 21:35, insieme a uno "spegni"
+            // vecchio che ha rispento subito lo schermo). Wake lock, lockNow e startActivity vanno da ogni thread.
+            @Override public void spegniSchermo() { Applicazione.this.spegniSchermo(); }
+            @Override public void accendiSchermo() { Applicazione.this.accendiSchermo(); }
+            @Override public boolean schermoAcceso() {
+                return ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+            }
             @Override public void spegniTablet() { principale.post(new Runnable() { @Override public void run() { Applicazione.this.spegniTablet(); } }); }
             @Override public void riavviaAdb() { Applicazione.this.riavviaAdb(); }
             @Override public void sentinella(org.json.JSONObject s) { Sentinella.di(Applicazione.this).dalPc(s); }

@@ -2795,6 +2795,28 @@ elevati, così le mani toccano anche le app elevate (FIFA Mod Manager). Per riav
 rilancia. Altre analisi in autonomia: passaggio pagina/Windows con calma, Ctrl+R che non spegne, endpoint e log
 controllati.
 
+## Il tablet non si riaccendeva all'accensione del PC (2026-12-20, app 1.17.1)
+Richiesta dell'utente: «il tablet non ha aperto l app dopo l accensione del pc». PC acceso alle 21:25, tablet rimasto a
+schermo spento.
+- **Causa**: alle 21:27:02 la simbiosi ha deciso «PC acceso: riaccendo lo schermo», ma l'accensione passava dal thread
+  principale dell'app (`principale.post`), che a schermo spento è rimasto fermo per minuti: Android non ha mai
+  ricevuto il risveglio (`mLastWakeTime` fermo alle 20:28). Prova: il riabbinamento trovato alle 21:26:59 («PC trovato
+  in HTTPS») è stato eseguito solo alle 21:35:16, insieme all'accensione e a uno «spegni» vecchio (`lockNow`) che ha
+  rispento lo schermo 25 ms dopo averlo acceso.
+- **Correzione** (`Applicazione.java`, `Simbiosi.java`): accendere e spegnere lo schermo si fa direttamente dal thread
+  della simbiosi (wake lock con `ACQUIRE_CAUSES_WAKEUP`, `lockNow` e `startActivity` vanno da ogni thread). Dopo
+  «riaccendo lo schermo» la simbiosi controlla ogni 2 s che lo schermo sia acceso davvero (`isInteractive`) e, se no,
+  riprova ogni 4 s fino a 5 volte; smette appena lo vede acceso, così se poi lo spegne l'utente resta spento. Dopo un
+  riabbinamento la simbiosi nuova eredita «schermo spento per via del PC» (prima ripartiva da «acceso» e non lo
+  riaccendeva più).
+- **Provato** sul tablet vero con la 1.17.1: tutto il traffico verso il PC bloccato con `iptables` (come un PC spento),
+  il tablet spegne lo schermo («PC muto»), dopo oltre 2 minuti si riapre il traffico e lo schermo si riaccende con il
+  pannello davanti 3 ms dopo «riaccendo lo schermo», senza «spegni» in coda. **Non provato**: un'accensione vera del PC
+  da spento con la 1.17.1.
+- Visto ma non toccato: SystemUI del tablet va in ANR (`TIME_TICK`) e si riavvia ogni 3-10 minuti dalle 15:19 del
+  2026-12-20 (`KeyguardBouncer onFullyShown when view was null`); col flusso bloccato il tablet ritrova il PC con
+  l'abbinamento UDP e ricrea la simbiosi ogni 10 s.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
