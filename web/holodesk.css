@@ -43,7 +43,9 @@ button { cursor: pointer; }
     linear-gradient(90deg, rgba(255,255,255,.028) 1px, transparent 1px);
   background-size: 100% 100%, 48px 48px, 48px 48px;
 }
-#canvas-mani { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 25; }
+/* le mani sopra TUTTO (Holo Start 30, barre 38-40, finestre 44-80): prima sparivano sotto Holo Start e le
+   impostazioni e i tocchi andavano «alla cieca» (2026-12-20) */
+#canvas-mani { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 92; }
 
 /* Barra unificata Maverick + Turbo + Holo Desk + Face Lock */
 .barra-top {
@@ -76,8 +78,10 @@ button { cursor: pointer; }
 .pallino { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
 /* Dock inferiore pannelli */
+/* in alto, sotto la barra (2026-12-19: «la barra [...] dove c'è file pc start compiti e note va sopra»): la posizione
+   esatta la mette posizionaBarre() in holodesk.js, perché la barra di sopra può andare su più righe */
 .dock-pannelli {
-  position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+  position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px; padding: 6px 8px;
   background: rgba(20, 20, 22, 0.88); border: 1px solid var(--bordo);
   border-radius: 14px; backdrop-filter: blur(12px); z-index: 38;
@@ -239,3 +243,103 @@ button { cursor: pointer; }
 .badge-azione-vr.mostra { display: inline-flex; align-items: center; gap: 6px; }
 #video-cam.oscura { opacity: 0.16; }
 #video-cam:not(.vivo) { visibility: hidden; }
+
+/* ── Holo Start: sistema operativo a riquadri grandi per mani e tocco (holodesk-start.js) ── */
+.file-voce { touch-action: none; }
+.file-fantasma {
+  position: fixed; width: 86px; z-index: 90; pointer-events: none; opacity: .85; transform: scale(1.08);
+  background: rgba(53,200,255,.18); border: 1px solid var(--acc); border-radius: 12px; padding: 6px;
+}
+.dock-start { background: linear-gradient(135deg, rgba(53,200,255,.28), rgba(178,132,255,.28)) !important;
+  border-color: rgba(53,200,255,.6) !important; font-weight: 700; }
+.holo-start {
+  position: absolute; left: 0; right: 0; top: 54px; bottom: 58px; z-index: 30; display: none;
+  flex-direction: column; padding: 18px 28px 12px;
+  background: radial-gradient(1200px 600px at 20% -10%, rgba(53,200,255,.16), transparent 60%),
+              radial-gradient(900px 500px at 110% 110%, rgba(178,132,255,.16), transparent 60%),
+              rgba(10,11,16,.90);
+  backdrop-filter: blur(22px) saturate(1.2);
+  animation: hs-entra .22s cubic-bezier(.2,.9,.3,1.2);
+}
+.holo-start.mostra { display: flex; }
+@keyframes hs-entra { from { opacity: 0; transform: translateY(18px) scale(.985); } to { opacity: 1; transform: none; } }
+.hs-testa { display: flex; align-items: center; gap: 18px; margin-bottom: 14px; }
+.hs-marca { font-size: 22px; font-weight: 800; letter-spacing: .3px;
+  background: linear-gradient(90deg, #35c8ff, #b284ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hs-schede { display: flex; gap: 8px; flex: 1; }
+.hs-schede button, .hs-x {
+  min-height: 52px; padding: 0 22px; border-radius: 16px; font-size: 16px; font-weight: 600;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
+}
+.hs-schede button.si { background: rgba(53,200,255,.22); border-color: var(--acc); box-shadow: 0 0 22px rgba(53,200,255,.25); }
+.hs-x { min-width: 64px; font-size: 22px; }
+.hs-x:hover, .hs-schede button:hover { background: rgba(255,255,255,.12); }
+.hs-vista { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.hs-vista.mostra { display: flex; }
+.hs-cerca-riga { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+#hs-cerca { height: 52px; border-radius: 16px; padding: 0 18px; font-size: 17px; background: rgba(255,255,255,.07);
+  border: 1px solid rgba(255,255,255,.14); outline: none; }
+#hs-cerca:focus { border-color: var(--acc); }
+.hs-lettere { display: flex; flex-wrap: wrap; gap: 6px; }
+.hs-lettere button { min-width: 46px; height: 46px; border-radius: 12px; font-size: 15px; font-weight: 700;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.10); }
+.hs-lettere button:first-child { padding: 0 14px; }
+.hs-lettere button.si { background: rgba(178,132,255,.28); border-color: #b284ff; }
+.hs-griglia { flex: 1; overflow-y: auto; padding: 4px 4px 20px; --dim-riquadro: 116px; touch-action: pan-y; }
+.hs-sez { margin: 10px 4px 8px; font-size: 13px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--tenue); }
+.hs-riga { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--dim-riquadro), 1fr)); gap: 12px; }
+.hs-app {
+  height: calc(var(--dim-riquadro) * 1.12); display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 10px 6px; border-radius: 20px; background: rgba(255,255,255,.045);
+  border: 1px solid rgba(255,255,255,.08); transition: transform .12s, background .12s, border-color .12s;
+}
+.hs-app:hover { background: rgba(53,200,255,.12); border-color: rgba(53,200,255,.5); transform: translateY(-2px); }
+.hs-app:active, .hs-app.parte { transform: scale(.94); background: rgba(53,200,255,.25); }
+.hs-ic { position: relative; width: calc(var(--dim-riquadro, 116px) * .46); height: calc(var(--dim-riquadro, 116px) * .46);
+  display: flex; align-items: center; justify-content: center; flex: none; }
+.hs-ic img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(0,0,0,.45)); }
+.hs-ic i { display: none; }
+.hs-ic.senza { border-radius: 14px; background: linear-gradient(135deg, #2a6f9e, #6a4fb3); }
+.hs-ic.senza i { display: block; font-style: normal; font-weight: 800; font-size: 22px; color: #fff; }
+.hs-nome { font-size: 13px; line-height: 1.2; text-align: center; max-width: 100%; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.hs-vuoto { color: var(--tenue); padding: 30px; font-size: 15px; }
+.hs-riga-az { margin-bottom: 12px; }
+.hs-fin-griglia { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 14px; align-content: start; touch-action: pan-y; padding-bottom: 20px; }
+.hs-fin { border-radius: 20px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.10); overflow: hidden; }
+.hs-fin.attiva { border-color: var(--acc); box-shadow: 0 0 24px rgba(53,200,255,.18); }
+.hs-fin-testa { width: 100%; display: flex; align-items: center; gap: 14px; padding: 16px; min-height: 84px;
+  background: none; border: 0; text-align: left; }
+.hs-fin-testa:hover { background: rgba(53,200,255,.10); }
+.hs-fin-testa .hs-ic { width: 48px; height: 48px; --dim-riquadro: 104px; }
+.hs-fin-txt { display: flex; flex-direction: column; min-width: 0; }
+.hs-fin-txt b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hs-fin-txt small { color: var(--tenue); font-size: 12.5px; }
+.hs-fin-az { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid rgba(255,255,255,.08); }
+.hs-fin-az button { height: 58px; font-size: 20px; background: none; border: 0; border-right: 1px solid rgba(255,255,255,.06); }
+.hs-fin-az button:last-child { border-right: 0; }
+.hs-fin-az button:hover { background: rgba(255,255,255,.08); }
+.hs-fin-az button[data-az="chiudi"]:hover, .hs-fin-az button.armata { background: rgba(255,77,94,.25); color: #ffd0d5; font-size: 15px; }
+.hs-rapide { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 16px; align-content: start; touch-action: pan-y; padding-bottom: 20px; }
+.hs-blocco { border-radius: 22px; padding: 16px 18px 18px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.09); }
+.hs-blocco h4 { margin: 0 0 12px; font-size: 13px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--tenue); }
+.hs-tasti { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.hs-tasto { min-height: 64px; border-radius: 16px; padding: 8px 12px; font-size: 15px; font-weight: 600; text-align: left;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.10); transition: transform .1s, background .1s; }
+.hs-tasto:hover { background: rgba(53,200,255,.14); border-color: rgba(53,200,255,.5); }
+.hs-tasto.si { background: rgba(53,200,255,.22); border-color: var(--acc); }
+.hs-tasto.premuto { transform: scale(.95); background: rgba(53,200,255,.3); }
+.hs-tasto.pericolo:hover, .hs-tasto.armata { background: rgba(255,77,94,.22); border-color: var(--ko); }
+.hs-vol-riga { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.hs-vol-riga b { min-width: 56px; font-size: 20px; text-align: right; }
+.hs-tondo { width: 64px; height: 64px; border-radius: 50%; font-size: 28px; font-weight: 700;
+  background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); flex: none; }
+#hs-vol { flex: 1; height: 64px; -webkit-appearance: none; appearance: none; background: transparent; touch-action: none; }
+#hs-vol::-webkit-slider-runnable-track { height: 14px; border-radius: 999px; background: linear-gradient(90deg, #35c8ff, #b284ff); }
+#hs-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 40px; height: 40px; margin-top: -13px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 0 6px rgba(53,200,255,.35), 0 4px 14px rgba(0,0,0,.5); }
+.onda-tocco { position: fixed; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; z-index: 95;
+  pointer-events: none; border: 2px solid #ffc454; animation: onda-tocco .45s ease-out forwards; }
+@keyframes onda-tocco { to { transform: scale(3.2); opacity: 0; } }

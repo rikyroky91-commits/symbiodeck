@@ -21,6 +21,8 @@
 
   <!-- Barra unificata Maverick + Turbo + Holo Desk + Face Lock -->
   <header class="barra-top">
+    <button id="btn-esci-app" class="pillola" title="Torna all'app Symbiodeck (barra laterale)" hidden>⟵ App</button>
+    <button id="btn-schermo" class="pillola" title="Schermo intero sì/no" hidden>⛶</button>
     <span class="marca">SYMBIODECK</span>
     <button id="btn-maverick" class="pillola si" title="Attiva/spegni Maverick (pilota schermo)">✈ Maverick</button>
     <button id="btn-turbo" class="pillola" title="Attiva/spegni Turbo (azioni rapide dirette)">⚡ Turbo</button>
@@ -160,8 +162,91 @@
 
   <canvas id="canvas-mani"></canvas>
 
+  <!-- Holo Start: il sistema operativo a riquadri grandi (holodesk-start.js) -->
+  <section id="holo-start" class="holo-start" aria-label="Holo Start">
+    <header class="hs-testa">
+      <span class="hs-marca">⊞ Holo Start</span>
+      <nav class="hs-schede">
+        <button data-hs-vista="app">App</button>
+        <button data-hs-vista="finestre">Finestre</button>
+        <button data-hs-vista="rapide">Impostazioni rapide</button>
+      </nav>
+      <button id="hs-chiudi" class="hs-x" title="Chiudi (torna a Holo Desk)">✕</button>
+    </header>
+    <div id="hs-v-app" class="hs-vista">
+      <div class="hs-cerca-riga">
+        <input id="hs-cerca" type="text" placeholder="Cerca un'app…" autocomplete="off">
+        <div id="hs-lettere" class="hs-lettere"></div>
+      </div>
+      <div id="hs-app-griglia" class="hs-griglia"></div>
+    </div>
+    <div id="hs-v-finestre" class="hs-vista">
+      <div class="hs-riga-az">
+        <button data-tasto-glob="visione_attivita" class="hs-tasto" onclick="window.HoloDesk.post('/api/holodesk/sistema/azione',{tipo:'tasto',nome:'visione_attivita'})">🗂️ Visione attività di Windows</button>
+      </div>
+      <div id="hs-fin-griglia" class="hs-fin-griglia"></div>
+    </div>
+    <div id="hs-v-rapide" class="hs-vista">
+      <div id="hs-rapide" class="hs-rapide">
+        <section class="hs-blocco hs-largo">
+          <h4>Audio</h4>
+          <div class="hs-vol-riga">
+            <button id="hs-vol-meno" class="hs-tondo">−</button>
+            <input id="hs-vol" type="range" min="0" max="100" step="1" value="50">
+            <button id="hs-vol-piu" class="hs-tondo">+</button>
+            <b id="hs-vol-val">—</b>
+          </div>
+          <div class="hs-tasti">
+            <button id="hs-muto" class="hs-tasto">🔊 Audio</button>
+            <button class="hs-tasto" data-tasto="precedente">⏮ Precedente</button>
+            <button class="hs-tasto" data-tasto="play">⏯ Play / pausa</button>
+            <button class="hs-tasto" data-tasto="successivo">⏭ Successivo</button>
+          </div>
+        </section>
+        <section class="hs-blocco">
+          <h4>Windows</h4>
+          <div class="hs-tasti">
+            <button class="hs-tasto" data-tasto="desktop">🖥️ Mostra desktop</button>
+            <button class="hs-tasto" data-tasto="start">⊞ Start di Windows</button>
+            <button class="hs-tasto" data-tasto="esplora">📁 Esplora file</button>
+            <button class="hs-tasto" data-tasto="notifiche">🔔 Notifiche</button>
+            <button class="hs-tasto" data-tasto="appunti">📋 Appunti</button>
+            <button class="hs-tasto" data-tasto="cattura">✂️ Cattura schermo</button>
+            <button class="hs-tasto" data-tastiera="1">⌨️ Tastiera touch</button>
+            <button id="hs-tema" class="hs-tasto">🌙 Tema</button>
+          </div>
+        </section>
+        <section class="hs-blocco">
+          <h4>Impostazioni</h4>
+          <div class="hs-tasti">
+            <button class="hs-tasto" data-imp="display">🖥️ Schermo</button>
+            <button class="hs-tasto" data-imp="sound">🔈 Audio</button>
+            <button class="hs-tasto" data-imp="network">📶 Rete e Wi-Fi</button>
+            <button class="hs-tasto" data-imp="bluetooth">🔵 Bluetooth</button>
+            <button class="hs-tasto" data-imp="personalization">🎨 Personalizza</button>
+            <button class="hs-tasto" data-imp="apps">🧩 App</button>
+            <button class="hs-tasto" data-imp="nightlight">🌇 Luce notturna</button>
+            <button class="hs-tasto" data-imp="windowsupdate">⬆️ Aggiornamenti</button>
+            <button class="hs-tasto" data-imp="">⚙️ Tutte</button>
+          </div>
+        </section>
+        <section class="hs-blocco">
+          <h4>Energia</h4>
+          <div class="hs-tasti">
+            <button class="hs-tasto" data-energia="blocca">🔒 Blocca</button>
+            <button class="hs-tasto" data-energia="sospendi">🌙 Sospendi</button>
+            <button class="hs-tasto pericolo" data-energia="riavvia">🔄 Riavvia</button>
+            <button class="hs-tasto pericolo" data-energia="spegni">⏻ Spegni</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
   <!-- Dock rapido pannelli -->
   <nav class="dock-pannelli">
+    <button class="pillola dock-start" data-apri-vista="app" title="Holo Start: app, finestre e impostazioni rapide">⊞ Start</button>
+    <button class="pillola" data-apri-vista="finestre">🗂️ Finestre</button>
+    <button class="pillola" data-apri-vista="rapide">⚙️ Rapide</button>
     <button class="pillola" data-toggle="maverick">✈ Maverick</button>
     <button class="pillola" data-toggle="file">📁 File PC</button>
     <button class="pillola" data-toggle="telemetria">Telemetria</button>
@@ -175,7 +260,7 @@
   <aside id="tutorial" class="tutorial">
     <h3><span>Tutorial VR Holo Desk &amp; Maverick</span><button id="tut-chiudi" class="hp-chiudi">×</button></h3>
     <ul class="tut-passi" id="tut-passi">
-      <li data-step="sposta"><span>1.</span> <b>Pizzico (pollice+indice)</b>: chiudi e riapri senza spostare la mano = <b>clic</b> (preciso, dove puntavi prima di pizzicare); due clic = <b>doppio clic</b>; pizzica e sposta la mano = <b>trascina / scorri</b>; tieni fermo 1 s = <b>tasto destro</b>. <b>V</b> (indice e medio alzati) ferma mezzo secondo = <b>menu</b> (Desktop, Start, Esplora file, Browser, Impostazioni): punta la voce e pizzica.</li>
+      <li data-step="sposta"><span>1.</span> <b>Pizzico (pollice+indice)</b>: chiudi e riapri senza spostare la mano = <b>clic</b> (preciso, dove puntavi prima di pizzicare); due clic = <b>doppio clic</b>; pizzica e sposta la mano = <b>trascina / scorri</b>; tieni fermo 1 s = <b>tasto destro</b>. <b>V</b> (indice e medio alzati) ferma mezzo secondo = <b>menu</b> (Desktop, Start, Finestre, Esplora file, Browser, Impostazioni): punta la voce e pizzica. Qui dentro apre <b>Holo Start</b>.</li>
       <li data-step="mouse"><span>2.</span> Con la pagina davanti le mani toccano solo Holo Desk. <b>🖥️ Touch OS</b> (o 🖱️ Mouse Mani) le porta su <b>tutto Windows</b>.</li>
       <li data-step="3d"><span>3.</span> <b>Due mani in pizzico</b>: allontana/avvicina per lo <b>zoom</b> dove punti (pulsante «Due mani» per le dita vere o per ridimensionare la finestra).</li>
       <li data-step="maverick"><span>4.</span> Usa <b>Maverick / Turbo</b> per comandi e finestre per nome.</li>
@@ -201,5 +286,6 @@
   <div id="avviso-hd" class="avviso-hd"></div>
 </div>
 <script src="/holodesk.js"></script>
+<script src="/holodesk-start.js"></script>
 </body>
 </html>

@@ -369,21 +369,37 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
                     break
                 stato.update(d)
 
+            # Holo Desk con la sua pagina davanti: disegna la pagina, qui niente
+            if stato.get("nascosto"):
+                if ultimo_testo or ultimo_menu is not None or ultimo_bers is not None:
+                    for w in (w_c1, w_c2, w_pill, w_bers, w_menu):
+                        w.nascondi()
+                    ultimo_testo, ultimo_menu, ultimo_bers = "", None, None
+                msg = wintypes.MSG()
+                while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
+                    user32.TranslateMessage(ctypes.byref(msg))
+                    user32.DispatchMessageW(ctypes.byref(msg))
+                time.sleep(0.016)
+                continue
+            tit = str(stato.get("titolo") or "TOUCH OS")
             # Aggiorna pillola solo se cambia il testo
             azione = str(stato.get("azione") or "")
             fps = int(round(float(stato.get("fps") or 0)))
             modo = "Finestra" if stato.get("modo") == "finestra" else "Zoom"
-            if stato.get("maverick"):
-                testo = "TOUCH OS · MAVERICK AL LAVORO: mani ferme · Esc×2"
+            if stato.get("protetta"):
+                testo = f"{tit} · APP DA AMMINISTRATORE: Windows blocca le mani, usa il mouse"
+                col = (255, 77, 94)
+            elif stato.get("maverick"):
+                testo = f"{tit} · MAVERICK AL LAVORO: mani ferme · Esc×2"
                 col = (178, 132, 255)
             elif stato.get("pausa"):
-                testo = "TOUCH OS · PAUSA (mouse fisico) · Esc×2"
+                testo = f"{tit} · PAUSA (mouse fisico) · Esc×2"
                 col = (255, 179, 65)
             elif azione:
-                testo = f"TOUCH OS · {azione} · {fps} fps · Esc×2"
+                testo = f"{tit} · {azione} · {fps} fps · Esc×2"
                 col = (255, 179, 65) if ("ZOOM" in azione or "TRASCINA" in azione or "FINESTRA" in azione) else (53, 200, 255)
             else:
-                testo = f"TOUCH OS attivo · {fps} fps · Pinch: {modo} · Esc×2"
+                testo = f"{tit} attivo · {fps} fps · Pinch: {modo} · Esc×2"
                 col = (61, 220, 151)
             if testo != ultimo_testo:
                 ultimo_testo = testo

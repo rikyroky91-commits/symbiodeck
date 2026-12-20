@@ -2753,6 +2753,44 @@ pronto. Suite completa 75 ok. **Trovato**: Maverick risultava spento in `jarvis.
 prove. **Non provato**: Impostazioni e Desktop dal menu, il menu nella pagina di Holo Desk (solo disegnato), due dita
 vere su un'app touch.
 
+
+### Holo Desk ovunque, Holo Start e app a schermo intero (2026-12-20)
+
+Richieste: «le stesse cose però le devi portare su holo desk [...] e replica tutte le funzioni del sistema operativo»,
+poi «non riesco ad andare in tutto lo schermo. usa il mouse», «quando attivo holodesk deve funzionare in tutto windows».
+- **Holo Desk acceso = mani ovunque**. Con la pagina di Holo Desk (o l'app «Symbiodeck») davanti, il motore lavora in
+  pixel della pagina con `DriverPagina`: clic, doppio clic e dita giù/muovi/su diventano eventi numerati
+  (`eventi_pagina` nello stato SSE) che la pagina esegue sotto il cerchio della mano, con mira sul pulsante più
+  vicino entro 34 px. Il mouse vero non si muove e la zona della mano copre tutta la pagina. In qualsiasi altra
+  finestra le mani diventano tocchi veri di Windows (`mouse_vr.sistema`), con l'overlay di Touch OS che disegna
+  mani e menu a V. Sulla pagina l'overlay si nasconde; Esc×2 sull'overlay spegne Holo Desk.
+- **Sulla pagina**: dito giù e su senza spostarsi = tocco (anche lento); trascinare scorre le liste; su un file o una
+  cartella lo sposta: vale la cartella sotto il dito o la più vicina entro 40 px. La presa ferma per 0,45 s «prende»
+  invece del tasto destro, che lì non serve. Lo zoom a due mani colpisce cosa sta sotto il primo dito.
+- **Holo Start** (`web/holodesk-start.js`, `server/jarvis/holodesk_sistema.py`): App (le app del menu Start con le
+  loro icone vere, ricerca, lettere, «usate spesso»), Finestre (porta davanti, riduci, ingrandisci, metà sinistra o
+  destra, chiudi con conferma; ora ci sono anche le finestre ridotte a icona), Rapide (volume, tema, multimedia, tasti
+  di Windows, pagine di Impostazioni, energia con conferma per riavvio e spegnimento). Si apre dal dock o dal menu a V
+  (6 voci, nuova «Finestre»); sulla pagina il menu apre le viste di Holo Start, fuori agisce su Windows.
+- **App Symbiodeck**: cliccare Holo Desk va a schermo intero senza barra laterale («⟵ App» torna indietro, ⛶ schermo
+  intero). La barra dei pannelli (Start, File PC, Compiti, Note…) sta in alto, sotto la barra principale.
+- **App da amministratore** (es. FIFA Mod Manager): Windows (UIPI) scarta gli input iniettati da un programma normale.
+  Ora il motore lo riconosce (`finestra_protetta`), ferma le mani e mostra un avviso rosso. Prima i tocchi restavano a
+  metà e l'input «impazziva». L'iniettore tiene il conto dei contatti giù e annulla quelli rimasti appesi.
+- Diagnosi: la pagina manda al PC cosa ha toccato davvero (`diag_pagina`, letto con l'azione `diag_leggi`).
+- **Pagina o Windows con calma** (`_scegli_pagina`): misurato che le mani passavano metà del tempo da un modo all'altro
+  (basta un'altra finestra davanti un attimo, anche l'app di Claude) e ogni cambio interrompeva il gesto. Ora mai a
+  metà di un gesto, verso Windows solo dopo 0,6 s, verso la pagina subito; durante l'attesa le mani restano vive.
+- Le mani (canvas, menu a V, onde dei tocchi) sono disegnate sopra tutto: prima erano sotto Holo Start e le
+  impostazioni e si puntava alla cieca. Trascinare scorre la lista di Holo Start aperta da qualunque punto.
+- Ricaricare la pagina (Ctrl+R/F5) non spegne più Holo Desk: la chiusura spegne dopo 5 s solo se la pagina non torna
+  (`ferma_uscita`).
+Provato: 75/75 test; eventi della pagina provati nel browser (tocco su app e finestre, scorrimento, zoom, spostamento
+di una cartella); prove dal vivo con l'utente: menu a V aperto, mani su tutto Windows, overlay attivo. Le cartelle e
+i tocchi in Holo Start andavano ancora male. Da confermare dal vivo: tocco = giù e su da fermo, mani sopra Holo Start,
+scorrimento, cambio di modo con calma. Ancora aperto: il puntatore che in pagina resta spesso sul bordo sinistro.
+Per le app da amministratore servirebbe l'attività «Pannello PC» con privilegi elevati (solo col sì dell'utente).
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

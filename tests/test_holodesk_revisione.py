@@ -210,6 +210,7 @@ def test_calibrazione_zona_mano():
     t = [0.0]
     cartella = Path(tempfile.mkdtemp(prefix="holodesk-prova-"))
     hd = GestoreHoloDesk(cartella, usa_webcam_reale=False, orologio=lambda: t[0])
+    hd.driver_pagina.davanti = lambda: False      # fuori dalla pagina: il driver di Windows (qui calibra soltanto)
     hd.avvia_holodesk(demo=False)
     assert hd.avvia_calibrazione(5)["ok"]
     for i in range(40):                                   # la mano va da (0.54, 0.41) a (0.71, 0.61)
@@ -240,10 +241,12 @@ def test_maverick_al_lavoro_e_contesto_del_puntatore():
     """Mentre Maverick lavora le mani si fermano; Maverick sa cosa indica la mano (mira assistita)."""
     from jarvis.holodesk import GestoreHoloDesk
     hd = GestoreHoloDesk(Path(tempfile.mkdtemp(prefix="holodesk-prova-")), usa_webcam_reale=False)
+    hd.driver_pagina.davanti = lambda: True       # la pagina di Holo Desk è davanti
     hd.avvia_holodesk(demo=False)
     hd.pilota_occupato = True
     hd._applica_mani({"mani": [{"slot": 0, "cursore": [0.5, 0.5], "gesto": "indice"}]})
-    assert hd.mouse_vr.pausa_pilota and hd.mouse_vr.assistito == hd.maverick_attivo
+    # sulla pagina le mani vanno alla pagina (niente mouse vero, niente mira UIA di Windows)
+    assert hd.mouse_vr.pausa_pilota and not hd.mouse_vr.assistito and hd.mouse_vr.driver is hd.driver_pagina
     assert hd.mouse_vr.pagina                    # Holo Desk acceso: le mani toccano la sua pagina
     hd.mouse_vr.bersaglio = {"rect": (1, 1, 9, 9), "nome": "Documenti", "tipo": "ListItem"}
     hd.mouse_vr.puntatori = [{"x": 0.5, "y": 0.5, "contatto": False}]

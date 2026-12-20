@@ -50,6 +50,10 @@
                   text-align: center; color: var(--tenue); padding: 40px; }
   #avviso { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2A1016; color: #FFD3D9;
             border: 1px solid rgba(255,77,94,.5); border-radius: 10px; padding: 8px 14px; display: none; z-index: 50; }
+  /* Holo Desk occupa tutta la finestra: niente barra laterale (2026-12-19, «la barra laterale scompare e resta solo
+     holo desk»); dal menu si va a schermo intero, «⟵ App» nella barra di Holo Desk torna indietro */
+  body.holo-pieno .shell { grid-template-columns: 1fr; }
+  body.holo-pieno aside { display: none; }
   @media (max-width: 720px) { .shell { grid-template-columns: 1fr; } aside { display: none; } }
 </style>
 <script src="/lingue.js"></script>
@@ -135,8 +139,12 @@
       }).then(function () { location.reload(); }).catch(function () {});
     };
   })();
+  var schedaPrima = "jarvis";
   function mostra(nome) {
     if (!$("p-" + nome)) nome = "jarvis";
+    var attuale = document.querySelector(".pagina.attiva");
+    if (attuale && attuale.id !== "p-holodesk" && attuale.id !== "p-" + nome) schedaPrima = attuale.id.slice(2);
+    document.body.classList.toggle("holo-pieno", nome === "holodesk");
     Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
       b.classList.toggle("attiva", b.getAttribute("data-pagina") === nome);
     });
@@ -147,12 +155,29 @@
     if (PAGINE[nome] && !p.firstChild) {        // le pagine si caricano la prima volta che si aprono
       var f = document.createElement("iframe");
       f.src = PAGINE[nome] + chiave;
+      f.allow = "fullscreen";
       p.appendChild(f);
     }
     try { localStorage.setItem("app-scheda", nome); } catch (e) { /* niente memoria: si riparte da Jarvis */ }
   }
   Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
-    b.onclick = function () { mostra(b.getAttribute("data-pagina")); };
+    b.onclick = function () {
+      var nome = b.getAttribute("data-pagina");
+      mostra(nome);
+      if (nome === "holodesk") schermoIntero(true);        // il clic vero permette lo schermo intero
+    };
+  });
+  function schermoIntero(si) {
+    try {
+      if (si && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(function () {});
+      if (!si && document.fullscreenElement) document.exitFullscreen().catch(function () {});
+    } catch (e) { /* finestra senza schermo intero */ }
+  }
+  // dalla pagina di Holo Desk: «⟵ App» torna alla scheda di prima con la barra laterale
+  window.addEventListener("message", function (e) {
+    if (e.origin !== location.origin) return;
+    if (e.data === "holodesk-esci") { schermoIntero(false); mostra(schedaPrima); }
+    if (e.data === "holodesk-schermo-intero") schermoIntero(!document.fullscreenElement);
   });
   var prima = new URLSearchParams(location.search).get("scheda");   // l'installazione apre la Configurazione
   try { prima = prima || localStorage.getItem("app-scheda") || "jarvis"; } catch (e) { prima = prima || "jarvis"; }

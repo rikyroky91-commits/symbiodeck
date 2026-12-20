@@ -215,6 +215,18 @@ class GestoreHoloDesk:
             self.mouse_vr.bersagli = None
         # Maverick sta usando mouse e tastiera (lo aggiorna il pannello leggendo /jarvis/stato): le mani si fermano
         self.pilota_occupato = False
+        # Holo Start: la schermata a tutto schermo di Holo Desk con app, finestre aperte e impostazioni rapide
+        # ("" = chiusa, "app", "finestre", "rapide"); il menu a V la apre (holodesk_sistema.py)
+        self.vista = ""
+        self._pannelli_desktop: dict | None = None
+        self.mouse_vr.menu_pagina = self._menu_pagina
+        # due driver per lo stesso motore: Windows (Mouse Mani / Touch OS) e la sola pagina di Holo Desk
+        from jarvis.holodesk_mouse import DriverPagina
+        self._driver_windows = self.mouse_vr.driver
+        self.driver_pagina = DriverPagina()
+        from collections import deque
+        self.diag_pagina = deque(maxlen=300)    # cosa ha toccato davvero la pagina (per capire i tocchi persi)
+        self.driver_pagina.davanti = getattr(self._driver_windows, "pagina_davanti", None)
 
         self._blocco = threading.RLock()
         self.maverick_attivo = True
@@ -317,6 +329,8 @@ class GestoreHoloDesk:
                 "ultimo_gesto": self.ultimo_gesto,
                 "pannello_in_mano": self.pannello_in_mano,
                 "pannelli": copy.deepcopy(self.pannelli),
+                "vista": self.vista,
+                "eventi_pagina": self.driver_pagina.ultimi(),
                 "note_testo": self.note_testo,
                 "citta_meteo": self.citta_meteo,
                 "rotazione_3d": dict(self.rotazione_3d),
@@ -414,14 +428,26 @@ class GestoreHoloDesk:
             except Exception:
                 pass
 
+    def _overlay_holodesk(self) -> bool:
+        """Holo Desk acceso con la webcam vera: le mani lavorano anche fuori dalla pagina, quindi l'overlay disegna
+        sopra Windows mani, bersaglio e menu a V (prima il menu sul desktop c'era ma non si vedeva, 2026-12-20)."""
+        return self.holodesk_attivo and not self.demo_attiva and self._usa_webcam_reale
+
     def _invia_overlay_udp(self) -> None:
-        if not self.touch_os_attivo:
+        hd_ov = self._overlay_holodesk() and not self.touch_os_attivo
+        if not self.touch_os_attivo and not hd_ov:
             return
         if self._overlay_proc is not None and self._overlay_proc.poll() is not None:
-            # L'utente ha premuto Esc×2 sull'overlay: spegni Touch OS in modo pulito
-            self.touch_os_attivo = False
-            self.mouse_vr.imposta_attivo(False)
+            # L'utente ha premuto Esc×2 sull'overlay: spegni Touch OS (o Holo Desk) in modo pulito
+            self._overlay_proc = None
+            if self.touch_os_attivo:
+                self.touch_os_attivo = False
+                self.mouse_vr.imposta_attivo(False)
+            else:
+                threading.Thread(target=self.ferma_holodesk, daemon=True, name="holodesk-esc").start()
             return
+        if self._overlay_proc is None:
+            self._avvia_overlay_proc()
         st_m = self.mouse_vr.stato()
         pacchetto = {
             "mani": [
@@ -444,6 +470,10 @@ class GestoreHoloDesk:
             "fps": self.fps_webcam,
             "modo": st_m.get("modalita_zoom", "zoom"),
             "pausa": bool(st_m.get("in_pausa_mouse_fisico")),
+            # sulla pagina di Holo Desk mani e menu li disegna la pagina: l'overlay si nasconde
+            "nascosto": bool(hd_ov and self.mouse_vr.pagina),
+            "titolo": "HOLO DESK" if hd_ov else "TOUCH OS",
+            "protetta": bool(st_m.get("protetta")),
         }
         try:
             self._udp_sock.sendto(json.dumps(pacchetto, default=float).encode("utf-8"), (OVERLAY_HOST, OVERLAY_PORT))
@@ -595,8 +625,18 @@ class GestoreHoloDesk:
             return
         # Le mani come touch screen: su tutto Windows (Mouse Mani / Touch OS) o solo sulla pagina di Holo Desk quando è
         # in primo piano; mira assistita con Maverick acceso; ferme mentre Maverick usa mouse e tastiera
-        self.mouse_vr.pagina = self.holodesk_attivo and not self.demo_attiva
-        self.mouse_vr.assistito = self.maverick_attivo
+        # Holo Desk acceso = le mani funzionano ovunque (2026-12-20: «quando attivo holodesk deve funzionare in tutto
+        # windows se no non ha senso»): con la sua pagina davanti gli eventi vanno alla pagina (DriverPagina, niente
+        # mouse vero), in qualsiasi altra finestra diventano tocchi veri di Windows come con Touch OS
+        hd_on = self.holodesk_attivo and not self.demo_attiva
+        in_pagina = self._scegli_pagina(hd_on and not self.mouse_vr.attivo and self._pagina_davanti())
+        self.mouse_vr.pagina = in_pagina
+        self.mouse_vr.sistema = hd_on and not in_pagina
+        drv = self.driver_pagina if in_pagina else self._driver_windows
+        if self.mouse_vr.driver is not drv:
+            self.mouse_vr.ferma()
+            self.mouse_vr.driver = drv
+        self.mouse_vr.assistito = self.maverick_attivo and not in_pagina
         self.mouse_vr.pausa_pilota = self.pilota_occupato
         self.mouse_vr.aggiorna(mani, ora=self._orologio())
         self._invia_overlay_udp()
@@ -641,8 +681,105 @@ class GestoreHoloDesk:
             AZIONI_GLOBALI.registra(f"pannello {p['titolo']}", _annulla)
         return {"ok": True, "pannello": dopo}
 
+    def _scegli_pagina(self, vuole: bool) -> bool:
+        """Pagina o Windows, con calma: mai a metà di un gesto (dito giù, due mani, menu aperto) e verso Windows solo se
+        l'altra finestra resta davanti più di 0,6 s. Misurato 2026-12-20: le mani passavano metà del tempo da un modo
+        all'altro e ogni cambio interrompeva trascinamenti e scorrimenti (basta un'altra finestra davanti un attimo)."""
+        ora = self._orologio()
+        adesso = self.mouse_vr.driver is self.driver_pagina and self.mouse_vr.pagina
+        if vuole == adesso:
+            self._cambio_da = None
+            return adesso
+        mv = self.mouse_vr
+        if vuole and not adesso and (mv.attivo or not self.holodesk_attivo):
+            return vuole
+        if not vuole and (mv.attivo or not self.holodesk_attivo or self.demo_attiva):
+            return False                                  # Holo Desk spento o Touch OS: subito
+        if mv._giu or mv._due or mv.menu is not None or mv.fase in ("giu", "due"):
+            return adesso                                 # gesto in corso: si finisce dove è cominciato
+        if getattr(self, "_cambio_da", None) is None:
+            self._cambio_da = ora
+        if not vuole and ora - self._cambio_da < 0.6:      # verso la pagina: subito
+            return adesso
+        self._cambio_da = None
+        return vuole
+
+    def _pagina_davanti(self) -> bool:
+        """La pagina di Holo Desk (o l'app Symbiodeck) è la finestra davanti e visibile; ricontrollata ogni 0,25 s."""
+        ora = self._orologio()
+        ult = getattr(self, "_davanti_cache", None)
+        if ult is not None and ora - ult[0] < 0.25:
+            return ult[1]
+        try:
+            v = self.driver_pagina.pagina_davanti() and self.mouse_vr._pagina_visibile(ora)
+        except Exception:
+            v = False
+        self._davanti_cache = (ora, bool(v))
+        return bool(v)
+
+    def _menu_pagina(self, voce: str) -> bool:
+        """Il menu a V con la pagina di Holo Desk davanti: le voci restano dentro Holo Desk."""
+        if voce == "desktop":
+            # come «mostra desktop»: via pannelli e Holo Start; di nuovo, tornano come erano
+            with self._blocco:
+                if self._pannelli_desktop is None:
+                    self._pannelli_desktop = {k: bool(p.get("aperto")) for k, p in self.pannelli.items()}
+                    for p in self.pannelli.values():
+                        p["aperto"] = False
+                else:
+                    for k, aperto in self._pannelli_desktop.items():
+                        if k in self.pannelli:
+                            self.pannelli[k]["aperto"] = aperto
+                    self._pannelli_desktop = None
+                self.vista = ""
+            return True
+        if voce in ("start", "finestre", "impostazioni"):
+            self.vista = {"start": "app", "finestre": "finestre", "impostazioni": "rapide"}[voce]
+            return True
+        if voce == "esplora":
+            self.vista = ""
+            self.imposta_pannello("file", aperto=True)
+            return True
+        from jarvis.holodesk_menu import esegui
+        return esegui(voce)             # browser: quello vero
+
     def esegui_azione(self, dati: dict) -> dict:
         az = str((dati or {}).get("azione") or "").strip().lower()
+        if az == "vista":
+            v = str(dati.get("vista") or "")
+            self.vista = v if v in ("app", "finestre", "rapide") else ""
+            return {"ok": True, "vista": self.vista}
+        if az == "ferma_uscita":
+            # la pagina si è chiusa: si spegne fra 5 s, a meno che si riapra (Ctrl+R / F5 prima spegneva Holo Desk)
+            t_chiusa = self._orologio()
+            self._uscita_da = t_chiusa
+
+            def _forse_ferma():
+                time.sleep(5.0)
+                if getattr(self, "_uscita_da", None) == t_chiusa and self.holodesk_attivo and not self.touch_os_attivo:
+                    self.ferma_holodesk()
+            threading.Thread(target=_forse_ferma, daemon=True, name="holodesk-uscita").start()
+            return {"ok": True, "in_attesa": True}
+        if az == "diag_pagina":
+            for r in (dati.get("righe") or [])[:60]:
+                if isinstance(r, dict):
+                    self.diag_pagina.append({k: (v if isinstance(v, (int, float)) else str(v)[:80]) for k, v in r.items()})
+            return {"ok": True}
+        if az == "diag_leggi":
+            return {"ok": True, "righe": list(self.diag_pagina)}
+        if az == "area_pagina":
+            # la pagina dice dove sta sullo schermo (pixel logici) e se si vede: le mani restano lì dentro
+            self._uscita_da = None            # pagina viva (anche appena ricaricata): niente spegnimento in attesa
+            try:
+                vis = bool(dati.get("visibile", True))
+                a = tuple(float(dati.get(k) or 0) for k in ("x", "y", "w", "h"))
+                if vis and a[2] > 50 and a[3] > 50:
+                    self.driver_pagina.dim = (a[2], a[3])     # il motore lavora in pixel della pagina
+                self.mouse_vr.area_pagina = a if vis else (a[0], a[1], 0.0, 0.0)
+                self.mouse_vr.area_t = self._orologio()
+            except (TypeError, ValueError):
+                return {"ok": False}
+            return {"ok": True}
         if az == "modulo":
             return self.imposta_modulo(dati.get("modulo", ""), bool(dati.get("attivo", False)))
         if az == "pannello":

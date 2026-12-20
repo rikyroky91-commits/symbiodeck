@@ -2066,6 +2066,23 @@ class Gestore(BaseHTTPRequestHandler):
         if livello == "pc" and u.path == "/api/holodesk/file":
             percorso = (q.get("percorso") or ["desktop"])[0]
             return self.manda(200, self.holodesk().elenca_file(percorso))
+        # Holo Start: il sistema operativo dentro Holo Desk, a riquadri grandi per mani e tocco (solo dal PC)
+        if livello == "pc" and u.path.startswith("/api/holodesk/sistema/"):
+            from jarvis import holodesk_sistema as hs
+            cosa = u.path.rsplit("/", 1)[-1]
+            if cosa == "app":
+                return self.manda(200, {"app": [{"id": a["id"], "nome": a["nome"]} for a in hs.elenca_app()]})
+            if cosa == "finestre":
+                return self.manda(200, {"finestre": hs.finestre()})
+            if cosa == "rapide":
+                return self.manda(200, hs.rapide())
+            if cosa == "icona":
+                app_id, hwnd = (q.get("app") or [""])[0], (q.get("hwnd") or [""])[0]
+                png = hs.icona_app(app_id) if app_id else (hs.icona_finestra(int(hwnd)) if hwnd.isdigit() else None)
+                if not png:
+                    return self.manda(404, {"ok": False})
+                return self.manda(200, png, "image/png", {"Cache-Control": "max-age=3600"})
+            return self.manda(404, {"ok": False})
         if u.path == "/api/webcam":
             import webcam as wc_mod
             return self.manda(200, {"webcam": wc_mod.elenca_webcam(), "occupata_da": wc_mod.occupata_da(),
@@ -2338,6 +2355,30 @@ class Gestore(BaseHTTPRequestHandler):
                     salva_config(self.server.cfg)
                     return self.manda(200, {"ok": True, "citta_meteo": citta})
                 return self.manda(200, hd.esegui_azione(dati))
+            if livello == "pc" and u.path == "/api/holodesk/sistema/azione":
+                from jarvis import holodesk_sistema as hs
+                tipo = str(dati.get("tipo") or "")
+                ok, extra = False, {}
+                if tipo == "app":
+                    ok = hs.avvia_app(str(dati.get("id") or ""))
+                elif tipo == "finestra":
+                    ok = hs.azione_finestra(int(dati.get("hwnd") or 0), str(dati.get("azione") or ""))
+                elif tipo == "volume":
+                    lv, mu = dati.get("livello"), dati.get("muto")
+                    extra = hs.imposta_volume(None if lv is None else int(lv), None if mu is None else bool(mu))
+                    ok = extra.get("livello") is not None
+                elif tipo == "tema":
+                    extra = {"tema_scuro": hs.imposta_tema_scuro(bool(dati.get("scuro")))}
+                    ok = extra["tema_scuro"] is not None
+                elif tipo == "tasto":
+                    ok = hs.premi(str(dati.get("nome") or ""))
+                elif tipo == "tastiera":
+                    ok = hs.tastiera_touch()
+                elif tipo == "impostazioni":
+                    ok = hs.apri_impostazioni(str(dati.get("pagina") or ""))
+                elif tipo == "energia":
+                    ok = hs.energia(str(dati.get("azione") or ""), confermato=dati.get("conferma") is True)
+                return self.manda(200, dict(extra, ok=bool(ok)))
             if livello == "pc" and u.path == "/api/holodesk/file/azione":
                 hd = self.holodesk()
                 az = str(dati.get("azione") or "").lower()

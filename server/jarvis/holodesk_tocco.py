@@ -94,6 +94,7 @@ class IniettoreTocco:
         self.errore = ""
         self._blocco = threading.Lock()
         self._fattore = 1.0
+        self._giu: dict[int, tuple[int, int]] = {}      # contatti che Windows crede appoggiati: id -> ultimo punto
         if sys.platform != "win32":
             self.errore = "non Windows"
             return
@@ -112,8 +113,38 @@ class IniettoreTocco:
             self.errore = repr(e)[:160]
 
     def invia(self, contatti: list[tuple[int, int, int, str]]) -> bool:
+        """Tiene il conto dei contatti giù: un «giù» su un id già giù prima lo annulla, un «muovi» o «su» di un id
+        che non è giù si salta, e se Windows rifiuta (es. finestra da amministratore sotto il dito) si annullano tutti.
+        Prima un rilascio perso lasciava il dito appoggiato e da lì ogni tocco falliva: «ha cominciato a impazzire
+        l'input» (2026-12-20)."""
         if not self.pronto or not contatti:
             return False
+        if any(f == "giu" and int(c) in self._giu for c, _x, _y, f in contatti):
+            self.annulla_tutti()
+        contatti = [c for c in contatti if c[3] == "giu" or int(c[0]) in self._giu]
+        if not contatti:
+            return False
+        ok = self._inietta(contatti)
+        if ok:
+            for cid, x, y, fase in contatti:
+                if fase in ("su", "annulla"):
+                    self._giu.pop(int(cid), None)
+                else:
+                    self._giu[int(cid)] = (int(x), int(y))
+        else:
+            for cid, _x, _y, fase in contatti:
+                if fase == "giu":
+                    self._giu.pop(int(cid), None)
+            self.annulla_tutti()
+        return ok
+
+    def annulla_tutti(self) -> None:
+        """Solleva (annullando) ogni contatto ancora giù; se anche questo fallisce si dimenticano comunque."""
+        if self._giu:
+            self._inietta([(cid, x, y, "annulla") for cid, (x, y) in self._giu.items()])
+        self._giu.clear()
+
+    def _inietta(self, contatti) -> bool:
         arr = (POINTER_TOUCH_INFO * len(contatti))()
         f = self._fattore
         for i, (cid, x, y, fase) in enumerate(contatti):

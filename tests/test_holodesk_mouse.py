@@ -365,14 +365,14 @@ def test_menu_con_la_v_e_scelta_col_pizzico():
     assert st["menu"] and len(st["menu"]["voci"]) == len(VOCI) and st["azione"] == "MENU"
     assert drv.xy == xy and not drv.di("clic") and not drv.tocchi() and not drv.di("rotella")
     # la mano torna a puntare e va su «Esplora file»
-    v = st["menu"]["voci"][2]
+    v = st["menu"]["voci"][3]
     tx = 0.5 + (v["x"] - st["menu"]["x"]) * (mv.zona[1] - mv.zona[0])
     ty = 0.5 + (v["y"] - st["menu"]["y"]) * (mv.zona[3] - mv.zona[2])
     for k in range(40):
         f = min(1.0, k / 15)
         mv.aggiorna([_mano(0.5 + (tx - 0.5) * f, 0.5 + (ty - 0.5) * f)], ora=t)
         t += 1 / 30
-    assert mv.stato()["menu"]["sel"] == 2, mv.stato()["menu"]
+    assert mv.stato()["menu"]["sel"] == 3, mv.stato()["menu"]
     t = _passi(mv, t, 3, x=tx, y=ty, pinch=True)
     t = _passi(mv, t, 3, x=tx, y=ty)
     assert ("menu", "esplora") in drv.eventi and mv.stato()["menu"] is None
@@ -480,3 +480,257 @@ if __name__ == "__main__":
         f()
         print("OK", f.__name__)
     print(f"\nTUTTI OK ({len(fns)}/{len(fns)})")
+
+
+def test_modo_pagina_dentro_l_app_resta_nell_area_della_pagina():
+    """Holo Desk dentro l'app Symbiodeck (iframe spostato): il puntatore resta nell'area che la pagina comunica."""
+    drv, mv = _motore()
+    mv.imposta_attivo(False)
+    mv.pagina = True
+    mv.area_pagina, mv.area_t = (300.0, 100.0, 1600.0, 900.0), 1.0
+    mv._orologio = lambda: 1.5
+    t = 1.0
+    for x in (0.0, 0.5, 1.0):
+        t = _passi(mv, t, 20, x=x, y=0.0)
+        assert 300 <= drv.xy[0] <= 1899 and drv.xy[1] >= 100, drv.xy
+    # pagina nascosta (altra scheda dell'app): mani ferme
+    mv.area_pagina = (300.0, 100.0, 0.0, 0.0)
+    xy = drv.xy
+    t = _passi(mv, t, 10, x=0.2, y=0.5)
+    assert drv.xy == xy and mv.stato()["modo"] == "pagina"
+
+
+def test_menu_a_v_in_pagina_apre_holo_start():
+    drv, mv = _motore()
+    mv.imposta_attivo(False)
+    mv.pagina = True
+    scelte = []
+    mv.menu_pagina = lambda voce: scelte.append(voce) or True
+    t = _passi(mv, 1.0, 10)
+    t = _v_ferma(mv, t)
+    st = mv.stato()
+    v = st["menu"]["voci"][1]                                 # Start
+    tx = 0.5 + (v["x"] - st["menu"]["x"]) * (mv.zona[1] - mv.zona[0])
+    ty = 0.5 + (v["y"] - st["menu"]["y"]) * (mv.zona[3] - mv.zona[2])
+    for k in range(40):
+        f = min(1.0, k / 15)
+        mv.aggiorna([_mano(0.5 + (tx - 0.5) * f, 0.5 + (ty - 0.5) * f)], ora=t)
+        t += 1 / 30
+    t = _passi(mv, t, 3, x=tx, y=ty, pinch=True)
+    t = _passi(mv, t, 3, x=tx, y=ty)
+    assert scelte == ["start"] and not drv.di("menu")
+
+
+def test_due_mani_in_pagina_sono_due_dita_vere():
+    """Sulla pagina lo zoom lo fa la pagina: due tocchi veri, mai Ctrl+rotella (ingrandirebbe tutta la pagina)."""
+    drv, mv = _motore()
+    mv.imposta_attivo(False)
+    mv.pagina = True
+    t = _passi(mv, 1.0, 5)
+    for k in range(10):
+        d = 0.01 * k
+        mv.aggiorna([_mano(0.45 - d, 0.5, pinch=True, slot=0), _mano(0.6 + d, 0.5, pinch=True, slot=1)], ora=t)
+        t += 1 / 30
+    assert not drv.di("zoom") and len({c[1] for c in drv.tocchi()}) == 2
+
+
+def test_holo_start_dal_menu_e_area_della_pagina():
+    from jarvis.holodesk import GestoreHoloDesk
+    with tempfile.TemporaryDirectory() as d:
+        hd = GestoreHoloDesk(Path(d), usa_webcam_reale=False)
+        assert hd._menu_pagina("start") and hd.stato()["vista"] == "app"
+        assert hd._menu_pagina("finestre") and hd.stato()["vista"] == "finestre"
+        assert hd._menu_pagina("impostazioni") and hd.stato()["vista"] == "rapide"
+        hd._menu_pagina("esplora")
+        st = hd.stato()
+        assert st["vista"] == "" and st["pannelli"]["file"]["aperto"]
+        aperti = {k for k, p in st["pannelli"].items() if p["aperto"]}
+        hd._menu_pagina("desktop")
+        assert not any(p["aperto"] for p in hd.stato()["pannelli"].values())
+        hd._menu_pagina("desktop")
+        assert {k for k, p in hd.stato()["pannelli"].items() if p["aperto"]} == aperti
+        assert hd.esegui_azione({"azione": "vista", "vista": "rapide"})["vista"] == "rapide"
+        assert hd.esegui_azione({"azione": "vista", "vista": "xyz"})["vista"] == ""
+        hd.esegui_azione({"azione": "area_pagina", "x": 220, "y": 40, "w": 1700, "h": 1000, "visibile": True})
+        assert hd.mouse_vr.area_pagina == (220.0, 40.0, 1700.0, 1000.0)
+        hd.esegui_azione({"azione": "area_pagina", "x": 220, "y": 40, "w": 1700, "h": 1000, "visibile": False})
+        assert hd.mouse_vr.area_pagina[2] == 0
+
+
+def test_sistema_elenchi_chiusi():
+    """Holo Start non accetta comandi liberi: tasti, pagine, azioni ed energia sono elenchi chiusi."""
+    from jarvis import holodesk_sistema as hs
+    assert not hs.premi("rm -rf") and not hs.apri_impostazioni("../../x") and not hs.azione_finestra(1, "formatta")
+    assert not hs.energia("spegni") and not hs.energia("riavvia", confermato=False)
+    assert not hs.avvia_app("non-esiste")
+    assert "visione_attivita" in hs.TASTI and "" in hs.PAGINE_IMPOSTAZIONI
+
+
+def test_driver_pagina_eventi_in_frazioni_della_pagina():
+    from jarvis.holodesk_mouse import DriverPagina
+    drv = DriverPagina(1000, 500)
+    drv.davanti = lambda: True
+    mv = MouseManiVR(driver=drv, orologio=lambda: 0.0, margine=0.1)
+    mv.pagina = True
+    t = _passi(mv, 1.0, 15, x=0.1, y=0.1)                    # angolo in alto a sinistra della zona
+    assert drv.cursore()[0] < 60 and drv.cursore()[1] < 40
+    t = _passi(mv, t, 15, x=0.9, y=0.9)                      # angolo opposto: tutta la pagina
+    assert drv.cursore()[0] > 940 and drv.cursore()[1] > 460
+    t = _passi(mv, t, 3, x=0.9, y=0.9, pinch=True)
+    t = _passi(mv, t, 3, x=0.9, y=0.9)
+    ev = drv.ultimi()
+    assert ev and ev[-1]["t"] == "clic" and ev[-1]["x"] > 0.94 and ev[-1]["y"] > 0.92
+    assert [e["n"] for e in ev] == sorted(e["n"] for e in ev)
+    assert mv.stato()["spazio"] == "pagina"
+
+
+def test_holodesk_usa_il_driver_della_pagina_e_poi_quello_di_windows():
+    from jarvis.holodesk import GestoreHoloDesk
+    with tempfile.TemporaryDirectory() as d:
+        hd = GestoreHoloDesk(Path(d), usa_webcam_reale=False)
+        hd.driver_pagina.davanti = lambda: True
+        hd.avvia_holodesk(demo=False)
+        hd.esegui_azione({"azione": "area_pagina", "x": 220, "y": 40, "w": 1700, "h": 1000, "visibile": True})
+        hd._applica_mani({"mani": [{"slot": 0, "cursore": [0.5, 0.5], "gesto": "indice"}]})
+        assert hd.mouse_vr.driver is hd.driver_pagina and hd.driver_pagina.schermo() == (1700, 1000)
+        assert "eventi_pagina" in hd.stato()
+        hd.mouse_vr.imposta_attivo(True)                       # Mouse Mani / Touch OS: di nuovo Windows
+        hd._applica_mani({"mani": []})
+        assert hd.mouse_vr.driver is hd._driver_windows
+        hd.mouse_vr.imposta_attivo(False)
+        hd.ferma_holodesk()
+
+
+def test_holodesk_acceso_comanda_tutto_windows_fuori_dalla_pagina():
+    """«quando attivo holodesk deve funzionare in tutto windows»: pagina davanti = eventi alla pagina; un'altra
+    finestra davanti = tocchi veri di Windows, senza accendere Mouse Mani o Touch OS."""
+    from jarvis.holodesk import GestoreHoloDesk
+    with tempfile.TemporaryDirectory() as d:
+        hd = GestoreHoloDesk(Path(d), usa_webcam_reale=False)
+        finto = _DriverFinto()
+        hd._driver_windows = hd.mouse_vr.driver = finto
+        davanti = [False]
+        hd.driver_pagina.davanti = lambda: davanti[0]
+        hd.avvia_holodesk(demo=False)
+        hd._applica_mani({"mani": [{"slot": 0, "cursore": [0.5, 0.5], "gesto": "indice"}]})
+        assert hd.mouse_vr.driver is finto and hd.mouse_vr.sistema and not hd.mouse_vr.pagina
+        assert hd.mouse_vr.modo() == "sistema" and finto.di("sposta")
+        davanti[0] = True
+        hd._davanti_cache = None
+        hd._applica_mani({"mani": [{"slot": 0, "cursore": [0.5, 0.5], "gesto": "indice"}]})
+        assert hd.mouse_vr.driver is hd.driver_pagina and hd.mouse_vr.pagina and not hd.mouse_vr.sistema
+        hd.ferma_holodesk()
+        hd._applica_mani({"mani": [{"slot": 0, "cursore": [0.5, 0.5], "gesto": "indice"}]})
+        assert not hd.mouse_vr.sistema and not hd.mouse_vr.pagina
+
+
+def test_iniettore_non_lascia_dita_appese():
+    """Un rilascio perso (es. app da amministratore) non deve lasciare il dito appoggiato per sempre."""
+    from jarvis.holodesk_tocco import IniettoreTocco
+    inj = IniettoreTocco.__new__(IniettoreTocco)
+    inj.pronto, inj.errore, inj._giu = True, "", {}
+    inviati, esito = [], [True]
+    inj._inietta = lambda c: (inviati.append([x[3] for x in c]), esito[0])[1]
+    assert inj.invia([(0, 10, 10, "giu")]) and inj._giu == {0: (10, 10)}
+    assert inj.invia([(0, 12, 10, "giu")])              # giù su un dito già giù: prima lo annulla
+    assert inviati[-2:] == [["annulla"], ["giu"]]
+    esito[0] = False
+    assert not inj.invia([(0, 20, 10, "muovi")])        # Windows rifiuta: si annulla tutto
+    assert inj._giu == {}
+    esito[0] = True
+    n = len(inviati)
+    assert not inj.invia([(0, 20, 10, "su")]) and len(inviati) == n    # su di un dito non giù: saltato
+
+
+def test_app_da_amministratore_ferma_le_mani():
+    drv = _DriverFinto()
+    drv.finestra_protetta = lambda: True
+    mv = MouseManiVR(driver=drv, orologio=lambda: 0.0)
+    mv.sistema = True
+    _passi(mv, 1.0, 5, x=0.5, y=0.5)
+    assert mv.protetta and not drv.di("sposta") and "AMMINISTRATORE" in mv.stato()["azione"]
+
+
+def test_pagina_presa_ferma_prende_invece_del_tasto_destro():
+    from jarvis.holodesk_mouse import DriverPagina
+    drv = DriverPagina(1000, 500)
+    drv.davanti = lambda: True
+    t = [0.0]
+    mv = MouseManiVR(driver=drv, orologio=lambda: t[0], margine=0.1)
+    mv.pagina = True
+    tt = _passi(mv, 1.0, 10, x=0.5, y=0.5)
+    tt = _passi(mv, tt, 25, x=0.5, y=0.5, pinch=True)         # presa ferma ~0,8 s
+    ev = drv.ultimi()
+    assert not [e for e in ev if e["t"] == "destro"]
+    assert [e for e in ev if e["t"] == "dito" and e["fase"] == "giu"]
+    tt = _passi(mv, tt, 15, x=0.7, y=0.6, pinch=True)          # poi la mano porta la cartella
+    tt = _passi(mv, tt, 4, x=0.7, y=0.6)
+    ev = drv.ultimi()
+    su = [e for e in ev if e["t"] == "dito" and e["fase"] == "su"]
+    assert su and su[-1]["x"] > 0.6
+
+
+def test_un_attimo_di_altra_finestra_non_cambia_modo():
+    """Un'altra finestra davanti per un attimo non porta le mani su Windows; a metà di un gesto mai."""
+    from jarvis.holodesk import GestoreHoloDesk
+    t = [0.0]
+    with tempfile.TemporaryDirectory() as d:
+        hd = GestoreHoloDesk(Path(d), usa_webcam_reale=False, orologio=lambda: t[0])
+        finto = _DriverFinto()
+        hd._driver_windows = hd.mouse_vr.driver = finto
+        davanti = [True]
+        hd.driver_pagina.davanti = lambda: davanti[0]
+        hd.avvia_holodesk(demo=False)
+        mano = {"mani": [_mano(x=0.5, y=0.5)]}
+
+        def giro(secondi):
+            nonlocal mano
+            fine = t[0] + secondi
+            while t[0] < fine:
+                t[0] += 0.05
+                hd._applica_mani(mano)
+        giro(0.3)
+        assert hd.mouse_vr.pagina
+        davanti[0] = False
+        giro(0.4)
+        assert hd.mouse_vr.pagina and hd.mouse_vr.driver is hd.driver_pagina     # solo un attimo: resta
+        davanti[0] = True
+        giro(0.3)
+        davanti[0] = False
+        mano = {"mani": [_mano(x=0.5, y=0.5, pinch=True)]}                     # dito giù: si resta
+        giro(1.0)
+        assert hd.mouse_vr.pagina
+        mano = {"mani": [_mano(x=0.5, y=0.5)]}
+        giro(1.2)
+        assert hd.mouse_vr.sistema and hd.mouse_vr.driver is finto
+        davanti[0] = True
+        giro(0.3)
+        assert hd.mouse_vr.pagina                                                # tornare alla pagina: subito
+        hd.ferma_holodesk()
+
+
+def test_ricaricare_la_pagina_non_spegne_holo_desk():
+    from jarvis.holodesk import GestoreHoloDesk
+    import jarvis.holodesk as modulo
+    with tempfile.TemporaryDirectory() as d:
+        hd = GestoreHoloDesk(Path(d), usa_webcam_reale=False)
+        hd.avvia_holodesk(demo=False)
+        import threading as th
+        attese, via = [], th.Event()
+        vero_sleep = modulo.time.sleep
+        modulo.time.sleep = lambda s: (attese.append(s), via.wait(2))   # il «fra 5 s» finisce quando lo dice il test
+        try:
+            hd.esegui_azione({"azione": "ferma_uscita"})
+            hd.esegui_azione({"azione": "area_pagina", "x": 0, "y": 0, "w": 1600, "h": 900, "visibile": True})
+            via.set()
+            for t in th.enumerate():
+                if t.name == "holodesk-uscita":
+                    t.join(2)
+            assert hd.holodesk_attivo                          # ricaricata: resta acceso
+            hd.esegui_azione({"azione": "ferma_uscita"})
+            for t in th.enumerate():
+                if t.name == "holodesk-uscita":
+                    t.join(2)
+            assert not hd.holodesk_attivo and attese           # chiusa davvero: si spegne
+        finally:
+            modulo.time.sleep = vero_sleep

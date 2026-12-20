@@ -117,6 +117,19 @@ def _rett(hwnd) -> tuple[int, int, int, int]:
     return r.left, r.top, r.right, r.bottom
 
 
+def _rett_normale(hwnd) -> tuple[int, int, int, int] | None:
+    class _WP(ctypes.Structure):
+        _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                    ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT),
+                    ("rcNormalPosition", wintypes.RECT)]
+    wp = _WP()
+    wp.length = ctypes.sizeof(_WP)
+    if not _user32.GetWindowPlacement(hwnd, ctypes.byref(wp)):
+        return None
+    rc = wp.rcNormalPosition
+    return (rc.left, rc.top, rc.right, rc.bottom)
+
+
 def _margini_dwm(hwnd) -> tuple[int, int, int, int]:
     if _dwm is None:
         return 0, 0, 0, 0
@@ -205,6 +218,10 @@ def elenca_finestre(escludi_proprie: bool = True) -> list[dict]:
                 if cloaked.value:
                     return True
         l, t, r, b = _rett(hwnd)
+        if _user32.IsIconic(hwnd):
+            # ridotta a icona: il rettangolo è una barretta a -32000, la misura vera è quella «normale»
+            # (prima le finestre ridotte sparivano dall'elenco: 2026-12-19)
+            l, t, r, b = _rett_normale(hwnd) or (l, t, r, b)
         if (r - l) < 80 or (b - t) < 60:
             return True
         out.append({

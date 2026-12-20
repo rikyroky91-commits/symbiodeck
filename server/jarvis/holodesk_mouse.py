@@ -77,6 +77,47 @@ def _dimensione_schermo() -> tuple[int, int]:
     return max(320, int(_user32.GetSystemMetrics(0))), max(240, int(_user32.GetSystemMetrics(1)))
 
 
+_ELEVATI: dict[int, tuple[float, bool]] = {}
+
+
+def _processo_elevato(pid: int) -> bool:
+    """True se il processo (0 = questo) gira come amministratore. Un processo che non si lascia nemmeno interrogare
+    con i diritti minimi conta come protetto."""
+    if sys.platform != "win32":
+        return False
+    ora = time.monotonic()
+    ult = _ELEVATI.get(pid)
+    if ult is not None and ora - ult[0] < (3600.0 if pid == 0 else 5.0):
+        return ult[1]
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    adv.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    adv.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.DWORD)]
+    elevato = False
+    hp = k32.GetCurrentProcess() if pid == 0 else k32.OpenProcess(0x1000, False, pid)   # QUERY_LIMITED_INFORMATION
+    if not hp:
+        elevato = pid != 0
+    else:
+        tok = wintypes.HANDLE()
+        if adv.OpenProcessToken(hp, 0x0008, ctypes.byref(tok)):                       # TOKEN_QUERY
+            val, n = wintypes.DWORD(0), wintypes.DWORD(0)
+            if adv.GetTokenInformation(tok, 20, ctypes.byref(val), 4, ctypes.byref(n)):  # TokenElevation
+                elevato = bool(val.value)
+            k32.CloseHandle(tok)
+        elif pid != 0:
+            elevato = True
+        if pid != 0:
+            k32.CloseHandle(hp)
+    _ELEVATI[pid] = (ora, elevato)
+    if len(_ELEVATI) > 200:
+        _ELEVATI.clear()
+    return elevato
+
+
 def _posizione_cursore() -> tuple[int, int]:
     if _user32 is None:
         return (0, 0)
@@ -91,6 +132,22 @@ class _DriverReale:
     def __init__(self):
         self._tocco = None
         self._tocco_provato = False
+        self._protetta = (0.0, 0, False)        # (quando, hwnd, risposta): ricontrollata ogni 0,5 s
+
+    def finestra_protetta(self) -> bool:
+        """La finestra davanti è di un programma avviato come amministratore (es. FIFA Mod Manager) e il pannello no:
+        Windows (UIPI) scarta tocchi, clic e tasti iniettati verso di lei."""
+        if _user32 is None or _processo_elevato(0):
+            return False
+        ora = time.monotonic()
+        h = _user32.GetForegroundWindow()
+        if ora - self._protetta[0] < 0.5 and h == self._protetta[1]:
+            return self._protetta[2]
+        pid = wintypes.DWORD(0)
+        _user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        v = bool(h) and _processo_elevato(int(pid.value))
+        self._protetta = (ora, h, v)
+        return v
 
     @property
     def tocco_pronto(self) -> bool:
@@ -179,7 +236,8 @@ class _DriverReale:
         return buf.value
 
     def pagina_davanti(self) -> bool:
-        """La finestra in primo piano è la pagina di Holo Desk (il titolo contiene «Holo Desk»)."""
+        """In primo piano c'è Holo Desk: la sua pagina (titolo con «Holo Desk») o l'app «Symbiodeck» che la contiene
+        come scheda (prima solo il titolo: dentro l'app le mani non facevano niente, 2026-12-19)."""
         if _user32 is None:
             return False
         h = _user32.GetForegroundWindow()
@@ -187,7 +245,7 @@ class _DriverReale:
             return False
         buf = ctypes.create_unicode_buffer(256)
         _user32.GetWindowTextW(h, buf, 256)
-        return "Holo Desk" in buf.value
+        return "Holo Desk" in buf.value or buf.value.strip().lower().startswith("symbiodeck")
 
     def scala_finestra_attiva(self, fattore: float) -> bool:
         if _user32 is None:
@@ -209,6 +267,86 @@ class _DriverReale:
         return bool(_user32.SetWindowPos(hwnd, None, nx, ny, nw, nh, _SWP_NOZORDER | _SWP_NOACTIVATE))
 
 
+class DriverPagina:
+    """Le mani dentro la pagina di Holo Desk, senza toccare Windows (2026-12-19: «non riesco ad andare in tutto lo
+    schermo. usa il mouse invece della configurazione di prima. non fa lo zoom nelle cartelle perché sbaglia
+    bersaglio»). Prima il modo pagina muoveva il mouse vero e iniettava tocchi convertendo la posizione della pagina
+    sullo schermo (dentro l'app è un iframe spostato): la zona non copriva la pagina, la freccia del mouse si muoveva.
+    Ora il motore lavora in pixel della pagina e ogni azione (clic, doppio clic, tasto destro, dita giù/muovi/su)
+    diventa un evento numerato che la pagina riceve col flusso SSE ed esegue sotto il cerchio della mano."""
+
+    virtuale = True
+    tocco_pronto = True
+
+    def __init__(self, w: float = 1600.0, h: float = 900.0):
+        from collections import deque
+        self.dim = (float(w), float(h))
+        self.pos = (self.dim[0] / 2, self.dim[1] / 2)
+        self.eventi = deque(maxlen=80)
+        self._n = 0
+        self.davanti = None             # funzione: la finestra davanti è Holo Desk / Symbiodeck
+
+    def _ev(self, tipo: str, x: float, y: float, **altro) -> None:
+        self._n += 1
+        w, h = self.dim
+        self.eventi.append(dict(altro, n=self._n, t=tipo, x=round(x / w, 4), y=round(y / h, 4)))
+
+    def schermo(self) -> tuple[int, int]:
+        return int(self.dim[0]), int(self.dim[1])
+
+    def cursore(self) -> tuple[int, int]:
+        return int(self.pos[0]), int(self.pos[1])
+
+    def sposta(self, x: int, y: int) -> None:
+        self.pos = (x, y)
+
+    def tocco(self, contatti) -> bool:
+        for cid, x, y, fase in contatti:
+            self._ev("dito", x, y, id=int(cid), fase=fase)
+        return True
+
+    def sinistra_giu(self) -> None:
+        self._ev("dito", *self.pos, id=0, fase="giu")
+
+    def sinistra_su(self) -> None:
+        self._ev("dito", *self.pos, id=0, fase="su")
+
+    def clic(self, x: int, y: int) -> None:
+        self.pos = (x, y)
+        self._ev("clic", x, y)
+
+    def doppio_clic(self, x: int, y: int) -> None:
+        self.pos = (x, y)
+        self._ev("doppio", x, y)
+
+    def clic_destro(self) -> None:
+        self._ev("destro", *self.pos)
+
+    def rotella(self, d: int) -> None:
+        self._ev("rotella", *self.pos, d=int(d))
+
+    def zoom_ctrl(self, p: int) -> None:
+        self._ev("zoom", *self.pos, d=int(p))
+
+    def scala_finestra_attiva(self, f: float) -> bool:
+        return False
+
+    def classe_finestra(self, x: int, y: int) -> str:
+        return ""
+
+    def pagina_davanti(self) -> bool:
+        try:
+            return bool(self.davanti()) if self.davanti else False
+        except Exception:
+            return False
+
+    def esegui_menu(self, voce: str) -> bool:
+        return False
+
+    def ultimi(self) -> list[dict]:
+        return list(self.eventi)
+
+
 class MouseManiVR:
     """Le mani tracciate da Holo Desk come puntatore + touch screen a due dita (vedi docstring del modulo)."""
 
@@ -216,6 +354,7 @@ class MouseManiVR:
     RIAVVOLGI_S = 0.10          # il dito va dove era la mano così tanto prima dell'inizio del pizzico
     SOGLIA_PALMI = 0.5          # spostamento della mano (in palmi) oltre il quale il pizzico diventa trascinamento
     TIENI_DESTRO_S = 1.0        # pizzico tenuto fermo così a lungo = tasto destro
+    PRENDI_PAGINA_S = 0.45      # sulla pagina di Holo Desk: pizzico fermo così a lungo = prendi (poi trascini)
     VELOCITA_MAX = 2.5          # schermi al secondo: più veloce = mano che si sposta, non un pizzico voluto
     LIBERO_FRAME = 2            # fotogrammi senza pizzico prima di sollevare il dito
     PERSA_FRAME = 4             # fotogrammi senza la mano prima di sollevare il dito
@@ -242,6 +381,13 @@ class MouseManiVR:
 
         self.attivo = False             # Mouse Mani / Touch OS: tutto Windows
         self.pagina = False             # Holo Desk aperto: solo quando la sua pagina è in primo piano
+        self.sistema = False            # Holo Desk acceso ma la pagina non è davanti: le mani comandano tutto Windows
+        self.protetta = False           # davanti c'è un'app da amministratore: Windows scarta i nostri input
+        # dove sta la pagina sullo schermo (pixel logici), comunicato dalla pagina stessa ogni secondo: in modo
+        # «pagina» le mani si muovono solo lì dentro. None = tutto lo schermo; w == 0 = pagina nascosta
+        self.area_pagina: tuple[float, float, float, float] | None = None
+        self.area_t = 0.0
+        self.menu_pagina = None         # funzione(voce) -> bool: il menu a V in modo pagina agisce dentro Holo Desk
         self.assistito = False          # Maverick acceso: mira assistita
         self.pausa_pilota = False       # Maverick sta usando mouse e tastiera
         self.bersagli = None            # LettoreBersagli (UI Automation) o None
@@ -303,6 +449,22 @@ class MouseManiVR:
         self._sx = self._sy = None
         return self.zona
 
+    def _pagina_visibile(self, t: float) -> bool:
+        a = self.area_pagina
+        if a is None or t - self.area_t > 4.0:
+            return True                 # nessuna notizia dalla pagina (pagina vecchia): come prima, tutto lo schermo
+        return a[2] > 50 and a[3] > 50
+
+    def _area(self) -> tuple[float, float, float, float]:
+        """Rettangolo in cui si muovono le mani: la pagina di Holo Desk in modo pagina, se no tutto lo schermo."""
+        sw, sh = self.driver.schermo()
+        a = self.area_pagina
+        if (not self.attivo and self.pagina and a is not None and a[2] > 50 and a[3] > 50
+                and not getattr(self.driver, "virtuale", False) and self._orologio() - self.area_t <= 4.0):
+            x, y = max(0.0, a[0]), max(0.0, a[1])
+            return (x, y, max(50.0, min(a[2], sw - x)), max(50.0, min(a[3], sh - y)))
+        return (0.0, 0.0, float(sw), float(sh))
+
     def _schermo_f(self, nx: float, ny: float, segui: bool = True) -> tuple[float, float]:
         """Inquadratura (0..1) -> pixel dello schermo, senza limiti ai bordi. Con segui=True la zona si sposta con la
         mano oltre i bordi (il puntatore resta sul bordo e torna indietro subito)."""
@@ -318,8 +480,8 @@ class MouseManiVR:
             elif ny > y1:
                 y0, y1 = y0 + (ny - y1), ny
             self.zona = (x0, x1, y0, y1)
-        sw, sh = self.driver.schermo()
-        return ((nx - x0) / max(0.02, x1 - x0) * (sw - 1), (ny - y0) / max(0.02, y1 - y0) * (sh - 1))
+        ax, ay, aw, ah = self._area()
+        return (ax + (nx - x0) / max(0.02, x1 - x0) * (aw - 1), ay + (ny - y0) / max(0.02, y1 - y0) * (ah - 1))
 
     def _mappa(self, nx: float, ny: float) -> tuple[int, int]:
         x, y = self._schermo_f(nx, ny)
@@ -327,8 +489,8 @@ class MouseManiVR:
 
     def _dentro(self, x: float, y: float, bordo: int | None = None) -> tuple[int, int]:
         b = self.BORDO if bordo is None else bordo
-        sw, sh = self.driver.schermo()
-        return (int(round(min(max(x, b), sw - 1 - b))), int(round(min(max(y, b), sh - 1 - b))))
+        ax, ay, aw, ah = self._area()
+        return (int(round(min(max(x, ax + b), ax + aw - 1 - b))), int(round(min(max(y, ay + b), ay + ah - 1 - b))))
 
     # ── dita ─────────────────────────────────────────────────────────────────
     def _contatti(self, lista) -> None:
@@ -408,7 +570,7 @@ class MouseManiVR:
         return [self.puntatori[0]["x"], self.puntatori[0]["y"]]
 
     def modo(self) -> str:
-        return "sistema" if self.attivo else ("pagina" if self.pagina else "spento")
+        return "sistema" if (self.attivo or self.sistema) else ("pagina" if self.pagina else "spento")
 
     def stato(self) -> dict:
         ora = self._orologio()
@@ -429,6 +591,9 @@ class MouseManiVR:
             "azione": self.azione_hud if ora <= self.azione_hud_fino else "",
             "zoom_barra": self.zoom_barra,
             "puntatori": list(self.puntatori),
+            "protetta": bool(self.protetta),
+            # «pagina»: coordinate in frazioni della pagina di Holo Desk (DriverPagina), se no dello schermo
+            "spazio": "pagina" if getattr(self.driver, "virtuale", False) else "schermo",
             "menu": self._stato_menu(ora),
             "bersaglio": None if not b or not b.get("rect") else {
                 "nome": b.get("nome", ""), "tipo": b.get("tipo", ""),
@@ -451,9 +616,9 @@ class MouseManiVR:
 
     def _apri_menu(self, t) -> None:
         from jarvis.holodesk_menu import posizioni
-        sw, sh = self.driver.schermo()
-        px, py = (self._sx, self._sy) if self._sx is not None else (sw / 2, sh / 2)
-        centro, pts = posizioni(px, py, sw, sh)
+        ax, ay, aw, ah = self._area()
+        px, py = (self._sx, self._sy) if self._sx is not None else (ax + aw / 2, ay + ah / 2)
+        centro, pts = posizioni(px, py, aw, ah, ax, ay)
         self.menu = {"centro": centro, "pts": pts, "t": t, "sel": None}
         self._onset_t = None
         self._segna_hud("MENU", 0.6)
@@ -489,7 +654,10 @@ class MouseManiVR:
         if mn and mn["sel"] is not None:
             voce = VOCI[mn["sel"]]
             try:
-                self.driver.esegui_menu(voce["id"])
+                if not self.attivo and self.pagina and self.menu_pagina is not None:
+                    self.menu_pagina(voce["id"])            # dentro Holo Desk: Start, Finestre, File… della pagina
+                else:
+                    self.driver.esegui_menu(voce["id"])
             except Exception:
                 pass
             self._segna_hud(voce["nome"].upper(), 0.9)
@@ -501,13 +669,27 @@ class MouseManiVR:
         """Elabora il fotogramma corrente delle mani (0, 1 o 2) e applica tocchi, puntatore e gesti."""
         t = self._orologio() if ora is None else float(ora)
         self.zoom_barra = None
-        attivo = self.attivo or (self.pagina and self.driver.pagina_davanti())
-        if not attivo or self.pausa_pilota:
+        attivo = (self.attivo or self.sistema
+                  # con DriverPagina la scelta pagina/Windows l'ha già fatta Holo Desk (con la sua attesa di 0,6 s)
+                  or (self.pagina and (getattr(self.driver, "virtuale", False)
+                                       or (self.driver.pagina_davanti() and self._pagina_visibile(t)))))
+        protetta = False
+        if attivo and (self.attivo or self.sistema):
+            try:
+                protetta = bool(getattr(self.driver, "finestra_protetta", lambda: False)())
+            except Exception:
+                protetta = False
+        if not attivo or self.pausa_pilota or protetta:
             if self._giu or self._due or self.puntatori:
                 self.ferma()
             if self.pausa_pilota and attivo:
                 self._segna_hud("MAVERICK AL LAVORO", 0.5)
+            elif protetta:
+                # niente tocchi a metà che Windows scarterebbe: si aspetta che torni davanti un'altra finestra
+                self._segna_hud("APP DA AMMINISTRATORE: usa il mouse", 0.6)
+            self.protetta = protetta
             return self.stato()
+        self.protetta = False
 
         per_slot = {}
         for i, m in enumerate(mani or []):
@@ -596,7 +778,7 @@ class MouseManiVR:
             return
         p = float(p)
         self._palmo = p if self._palmo is None else self._palmo + 0.1 * (p - self._palmo)
-        sw, sh = self.driver.schermo()
+        _, _, sw, sh = self._area()
         # il palmo si misura per lo più in verticale (polso -> nocca del medio): in larghezza vale 9/16
         w = min(0.95, max(0.10, self.k_palmi * self._palmo / self.ASPETTO_CAMERA))
         h = min(0.95, max(0.10, w * (sh / sw) * self.ASPETTO_CAMERA))
@@ -751,6 +933,14 @@ class MouseManiVR:
                     self._drag_tipo = self._tipo_trascinamento()
                     self._drag("giu")
                     self._segna_hud("TRASCINA", 0.5)
+                elif getattr(self.driver, "virtuale", False) and t - self._t_giu >= self.PRENDI_PAGINA_S:
+                    # sulla pagina il tasto destro non serve: la presa tenuta ferma «prende» (come la pressione
+                    # lunga di un tablet) e poi la mano porta la cartella dove vuoi (2026-12-20: le prese ferme
+                    # diventavano tasti destri e le cartelle non partivano)
+                    self._drag_tipo = "tocco"
+                    self._drag("giu")
+                    self._segna_hud("PRESO", 0.6)
+                    return
                 elif t - self._t_giu >= self.TIENI_DESTRO_S:
                     x, y = self._dentro(*self._c0)
                     self.driver.sposta(x, y)
@@ -811,9 +1001,13 @@ class MouseManiVR:
             classe = self.driver.classe_finestra(*self._dentro(*centro0))
         except Exception:
             classe = ""
-        if self.modalita_zoom == "finestra":
+        # sulla pagina di Holo Desk lo zoom lo fa la pagina con due dita vere (Ctrl+rotella ingrandirebbe tutta la
+        # pagina del browser): pannelli, icone e riquadri si ingrandiscono sotto le dita
+        in_pagina = not self.attivo and self.pagina
+        if self.modalita_zoom == "finestra" and not in_pagina:
             tipo = "finestra"
-        elif self.modalita_zoom == "dita" and classe not in EXPLORER and getattr(self.driver, "tocco_pronto", False):
+        elif ((self.modalita_zoom == "dita" or in_pagina) and classe not in EXPLORER
+              and getattr(self.driver, "tocco_pronto", False)):
             tipo = "tocco"
         else:
             # Ctrl+rotella: lo zoom che capiscono tutti (browser, Esplora file, Office, foto). Le due dita iniettate

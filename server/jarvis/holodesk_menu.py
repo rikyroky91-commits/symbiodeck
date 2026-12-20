@@ -27,6 +27,7 @@ import sys
 VOCI = [
     {"id": "desktop", "nome": "Desktop"},
     {"id": "start", "nome": "Start"},
+    {"id": "finestre", "nome": "Finestre"},
     {"id": "esplora", "nome": "Esplora file"},
     {"id": "browser", "nome": "Browser"},
     {"id": "impostazioni", "nome": "Impostazioni"},
@@ -42,12 +43,13 @@ def e_v(m: dict) -> bool:
     return str(m.get("gesto") or "") == "vittoria" and not m.get("pizzico")
 
 
-def posizioni(cx: float, cy: float, sw: int, sh: int) -> tuple[tuple[float, float], list[tuple[float, float]]]:
+def posizioni(cx: float, cy: float, sw: float, sh: float, ox: float = 0.0,
+              oy: float = 0.0) -> tuple[tuple[float, float], list[tuple[float, float]]]:
     """Centro (spostato perché il menu stia dentro lo schermo) e centri delle voci, in pixel logici. Prima voce in
     alto, poi in senso orario."""
     m = RAGGIO + RAGGIO_VOCE + 12
-    cx = min(max(cx, m), sw - m)
-    cy = min(max(cy, m), sh - m)
+    cx = min(max(cx, ox + m), ox + sw - m) if sw > 2 * m else ox + sw / 2
+    cy = min(max(cy, oy + m), oy + sh - m) if sh > 2 * m else oy + sh / 2
     pts = []
     for i in range(len(VOCI)):
         a = -math.pi / 2 + i * 2 * math.pi / len(VOCI)
@@ -101,6 +103,8 @@ def esegui(voce: str) -> bool:
         _tasti(VK_LWIN)
     elif voce == "esplora":
         _tasti(VK_LWIN, VK_E)
+    elif voce == "finestre":
+        _tasti(VK_LWIN, 0x09)                       # visione attività: tutte le finestre aperte
     elif voce == "browser":
         exe = _browser_predefinito()
         if exe and os.path.isfile(exe):
@@ -115,7 +119,7 @@ def esegui(voce: str) -> bool:
 
 
 # ── disegno (overlay di Touch OS, processo DPI-aware: pixel veri) ───────────
-COLORI = [(53, 200, 255), (120, 150, 255), (255, 196, 84), (61, 220, 151), (178, 132, 255)]
+COLORI = [(53, 200, 255), (120, 150, 255), (255, 120, 170), (255, 196, 84), (61, 220, 151), (178, 132, 255)]
 
 
 def _font(nome: str, px: int):
@@ -141,6 +145,11 @@ def _icona(d, voce: str, cx: float, cy: float, s: float, col) -> None:
                 x0 = cx + (g if dx > 0 else -g - q)
                 y0 = cy + (g if dy > 0 else -g - q)
                 d.rounded_rectangle([x0, y0, x0 + q, y0 + q], radius=s * .04, fill=c)
+    elif voce == "finestre":                       # due finestre sovrapposte
+        d.rounded_rectangle([cx - s * .40, cy - s * .30, cx + s * .16, cy + s * .10], radius=s * .05, outline=c,
+                            width=w)
+        d.rounded_rectangle([cx - s * .16, cy - s * .10, cx + s * .40, cy + s * .30], radius=s * .05,
+                            fill=(18, 22, 32, 255), outline=c, width=w)
     elif voce == "esplora":                        # cartella
         d.polygon([(cx - s * .42, cy - s * .26), (cx - s * .12, cy - s * .26), (cx - s * .04, cy - s * .16),
                    (cx + s * .42, cy - s * .16), (cx + s * .42, cy + s * .3), (cx - s * .42, cy + s * .3)],
