@@ -91,6 +91,8 @@ def test_scorciatoie_a_piu_passi():
     vero_scrivi, tastiera.scrivi = tastiera.scrivi, scritti.append
     vero_os = pannello.os.startfile if hasattr(pannello.os, "startfile") else None
     pannello.os.startfile = aperti.append
+    # i PC Windows di GitHub girano da amministratore: lì apri() passerebbe da Esplora risorse e non da startfile
+    vero_elevato, pannello.avvio_normale.elevato = pannello.avvio_normale.elevato, lambda: False
     try:
         codice, c = _chiama(base, "/api/config", {"scorciatoie": [
             {"nome": "Gioco", "tasti": "WIN+D; attendi 100; apri:steam; Scrivi:Ciao Leo; alexa:spegni le luci"}]})
@@ -103,6 +105,7 @@ def test_scorciatoie_a_piu_passi():
         assert _chiama(base, "/api/pc/prova", {"tasti": "ctrl+c; attendi 20s"}, token="pc-prova")[0] == 400
     finally:
         pannello.premi, tastiera.scrivi = vero_premi, vero_scrivi
+        pannello.avvio_normale.elevato = vero_elevato
         if vero_os:
             pannello.os.startfile = vero_os
         srv.shutdown()

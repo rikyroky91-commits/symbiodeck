@@ -104,6 +104,30 @@
     avviso(g.etichetta || g.nome);
   }
 
+  // vista di gioco: FPS in grande e le scorciatoie di quel gioco; finita la partita torna il pannello di sempre.
+  // Un tocco sulla scheda FPS passa da una vista all'altra fino alla fine della partita.
+  var gioco = null, vistaChiusa = false;
+  function giocoDati(g) {
+    var prima = gioco ? gioco.processo + "|" + gioco.profilo : "", dopo = g ? g.processo + "|" + g.profilo : "";
+    gioco = g || null;
+    if (!g) vistaChiusa = false;
+    if (prima !== dopo) aggiornaVista();
+  }
+  function vistaGioco() { return !!gioco && !vistaChiusa && !modifica && config.tablet_gioco !== false; }
+  function aggiornaVista() {
+    document.body.classList.toggle("in-gioco", vistaGioco());
+    costruisci();
+  }
+  function profiloAttivo() {
+    if (!vistaGioco() || !gioco.profilo) return null;
+    return (config.profili_gioco || []).filter(function (p) { return p.id === gioco.profilo && p.scorciatoie.length; })[0] || null;
+  }
+  document.querySelector(".scheda.fps").onclick = function () {
+    if (!gioco || modifica || config.tablet_gioco === false) return;
+    vistaChiusa = !vistaChiusa;
+    aggiornaVista();
+  };
+
   var paginaVista = "", jarvisChiuso = null;
   // jarvis.js chiede di riaprire Jarvis: passa dal pannello, perché Jarvis chiuso non risponde
   window.addEventListener("riapri-jarvis", function () {
@@ -126,6 +150,7 @@
       if (!paginaVista) paginaVista = d.pagina;
       else if (d.pagina !== paginaVista) { paginaVista = d.pagina; location.reload(); }
     }
+    if (d && d.gioco !== undefined) giocoDati(d.gioco);
     if (!d || !d.cpu) return;
     var c = d.cpu, g = d.gpu, r = d.ram, f = d.fps;
     testo("cpu-carico", num(c.carico));
@@ -152,17 +177,17 @@
       $("vram-barra").style.width = (100 * g.vram / g.vram_tot).toFixed(1) + "%";
     }
 
-    var gioco = f.ora !== null;
-    $("fps-ora").parentNode.parentNode.classList.toggle("vuoto", !gioco);
-    testo("fps-ora", gioco ? num(f.ora) : "—");
+    var conFps = f.ora !== null;
+    $("fps-ora").parentNode.parentNode.classList.toggle("vuoto", !conFps);
+    testo("fps-ora", conFps ? num(f.ora) : "—");
     testo("fps-low", num(f.low1));
     testo("fps-media", num(f.media));
     var pp = d.primo_piano || {};
     var nomePP = pp.titolo || pp.processo || "—";
     var senzaFps = d.rtss === "chiuso" ? "RivaTuner chiuso: niente FPS"
       : d.rtss === "spento" ? "RivaTuner non rileva i giochi" : "nessun gioco";
-    testo("fps-gioco", gioco ? nomePP : senzaFps);
-    testo("pp-etichetta", gioco ? "In gioco" : "In primo piano");
+    testo("fps-gioco", conFps ? nomePP : senzaFps);
+    testo("pp-etichetta", conFps ? "In gioco" : "In primo piano");
     testo("pp-nome", nomePP);
 
     aggiungi(storia.fps, f.ora);
@@ -271,7 +296,8 @@
     // in fondo alla fila le app più usate delle ultime settimane (server/uso_app.py), solo fuori dalla modifica
     var auto = modifica ? [] : (config.app_auto || []);
     var nApp = config.app.length + auto.length + (modifica ? 1 : 0);
-    var nSc = config.scorciatoie.length + (modifica ? 1 : 0);
+    var profilo = profiloAttivo(), scorciatoie = profilo ? profilo.scorciatoie : config.scorciatoie;
+    var nSc = scorciatoie.length + (modifica ? 1 : 0);
     // in modifica c'è una colonna in più per il "+", così la griglia non va a capo
     var massimo = modifica ? 7 : 10;   // 5 fisse + 4 più usate stanno su una riga sola
     app.style.setProperty("--colonne", Math.max(3, Math.min(massimo, nApp)));
@@ -309,7 +335,7 @@
     auto.forEach(function (a) { app.appendChild(tesseraApp(a, "app_auto")); });
     if (modifica && config.app.length < 12) app.appendChild(tesseraAggiungi(function () { scegliApp(config.app.length); }));
 
-    config.scorciatoie.forEach(function (s, i) {
+    scorciatoie.forEach(function (s, i) {
       var b = document.createElement("button");
       b.className = "tessera";
       b.innerHTML = '<span class="ic"></span><span class="nome-t"><span class="n"></span><span class="tasti"></span></span>';
@@ -319,7 +345,8 @@
       aggiungiVia(b, function () { config.scorciatoie.splice(i, 1); salva({ scorciatoie: config.scorciatoie }); });
       b.onclick = function () {
         if (modifica) return modificaTasti(i);
-        api("/api/azione", { tipo: "scorciatoia", id: s.id }).then(function () { lampeggia(b, true); },
+        var corpo = profilo ? { tipo: "scorciatoia_gioco", profilo: profilo.id, id: s.id } : { tipo: "scorciatoia", id: s.id };
+        api("/api/azione", corpo).then(function () { lampeggia(b, true); },
           function (e) { lampeggia(b, false); avviso(e.message); });
       };
       sc.appendChild(b);
@@ -348,7 +375,7 @@
   function caricaConfig() {
     return api("/api/config").then(function (c) {
       config = c;
-      costruisci();
+      aggiornaVista();
       // schede di rete del PC: il tablet se le tiene per accenderlo quando dorme (Risveglio.java)
       if (c.wol && c.wol.length && nativo && nativo.salvaWol) nativo.salvaWol(JSON.stringify(c.wol));
       aggiornaAccendi();
@@ -529,7 +556,7 @@
     modifica = v;
     document.body.classList.toggle("modifica", v);
     $("barra-modifica").classList.toggle("nascosto", !v);
-    costruisci();
+    aggiornaVista();
   }
   $("modifica").onclick = function () { impostaModifica(!modifica); };
   $("fine").onclick = function () { impostaModifica(false); };
@@ -845,7 +872,8 @@
           ventola: onda(58, 4, 15), vram: onda(9300, 200, 20), vram_tot: 12288 },
         ram: { usata: onda(17800, 300, 25), totale: 32768 },
         fps: { ora: onda(141, 9, 4), low1: 104, media: 138 },
-        primo_piano: { titolo: "Cyber Racer 2077" }
+        primo_piano: { titolo: "Cyber Racer 2077" },
+        gioco: parametri.get("gioco") ? { nome: "Cyber Racer 2077", processo: "racer.exe", profilo: null } : null
       });
       $("punto").classList.add("vivo");
       document.body.classList.remove("scollegato");

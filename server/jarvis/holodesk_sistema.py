@@ -81,7 +81,8 @@ def avvia_app(id_app: str) -> bool:
     a = _app_da_id(str(id_app))
     if not a or not _WIN:
         return False
-    subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + a["appid"]], close_fds=True)
+    import avvio_normale
+    avvio_normale.apri("shell:AppsFolder\\" + a["appid"])
     return True
 
 
@@ -428,7 +429,8 @@ def tastiera_touch() -> bool:
 def apri_impostazioni(pagina: str = "") -> bool:
     if pagina not in PAGINE_IMPOSTAZIONI or not _WIN:
         return False
-    os.startfile("ms-settings:" + pagina)
+    import avvio_normale
+    avvio_normale.apri("ms-settings:" + pagina)
     return True
 
 

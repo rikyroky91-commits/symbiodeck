@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pannello PC – Gioco e automazioni</title>
+<style>
+  :root { --sfondo:#07090d; --scheda:#10151d; --scheda2:#151c27; --bordo:rgba(255,255,255,.08); --testo:#e8eef6;
+          --tenue:#8b98aa; --acc:#35c8ff; --ok:#3ddc97; --ko:#ff4d5e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--sfondo); color: var(--testo); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 18px 28px; border-bottom: 1px solid var(--bordo); }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; } h2 { margin: 0 0 4px; font-size: 16px; }
+  header a { color: var(--acc); }
+  #stato { margin-left: auto; color: var(--tenue); }
+  main { display: grid; gap: 20px; padding: 22px 28px 48px; max-width: 1200px; margin: 0 auto; }
+  section { background: var(--scheda); border: 1px solid var(--bordo); border-radius: 16px; padding: 18px; }
+  .nota { color: var(--tenue); font-size: 13px; margin: 0 0 12px; max-width: 80ch; }
+  button, input, select { font: inherit; color: inherit; background: #0a0e14; border: 1px solid var(--bordo); border-radius: 9px; padding: 7px 10px; }
+  button { cursor: pointer; background: var(--scheda2); } button:hover { border-color: var(--acc); }
+  :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+  .primario { background: var(--acc); color: #00131c; font-weight: 600; border-color: transparent; }
+  .via { color: var(--ko); }
+  .regola, .profilo { border: 1px solid var(--bordo); border-radius: 12px; padding: 12px; margin-bottom: 10px; background: var(--scheda2); }
+  .fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .fila + .fila { margin-top: 8px; }
+  .cresce { flex: 1; min-width: 180px; } .etich { width: 62px; color: var(--tenue); }
+  .corto { width: 84px; } .icona { width: 52px; text-align: center; }
+  .azione { font-family: Consolas, monospace; }
+  .giorni label { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; }
+  .scorre { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--bordo); white-space: nowrap; }
+  th { color: var(--tenue); font-weight: 500; } th:first-child, td:first-child { text-align: left; }
+  td:first-child { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+  .meglio { color: var(--ok); } .peggio { color: var(--ko); }
+  .vuoto { color: var(--tenue); padding: 10px 0; }
+</style>
+</head>
+<body>
+<header><h1>🎮 Gioco e automazioni</h1><a id="torna" href="/impostazioni">Impostazioni</a><span id="stato" role="status"></span></header>
+<main>
+  <section>
+    <h2>Automazioni</h2>
+    <p class="nota">Quando succede qualcosa, il PC fa i passi che scrivi, gli stessi delle scorciatoie. Per esempio:
+      <code>alexa:abbassa le luci; attendi 500; apri:Discord</code></p>
+    <div id="regole"></div>
+    <div class="fila"><button id="nuova-regola">Aggiungi automazione</button><button class="primario" data-salva>Salva</button></div>
+    <div id="registro" class="nota" style="margin-top:12px"></div>
+  </section>
+  <section>
+    <h2>Tablet durante il gioco</h2>
+    <p class="nota">Quando parte un gioco il tablet mostra gli FPS in grande e le scorciatoie di quel gioco. A fine partita torna
+      il pannello normale. Toccando gli FPS sul tablet si cambia vista.</p>
+    <div class="fila"><label><input type="checkbox" id="tablet-gioco"> Cambia vista quando gioco</label></div>
+    <div id="profili" style="margin-top:12px"></div>
+    <div class="fila"><button id="nuovo-profilo">Aggiungi gioco</button><button class="primario" data-salva>Salva</button></div>
+  </section>
+  <section>
+    <h2>Storico delle partite</h2>
+    <p class="nota">Si salvano le partite di almeno 3 minuti. Quando cambi qualcosa nel PC metti un segno: da lì le partite
+      si dividono in prima e dopo.</p>
+    <div class="fila"><input id="segno" class="cresce" maxlength="60" placeholder="Cosa hai cambiato, es. montato il 5800X3D" aria-label="Cosa hai cambiato">
+      <button id="metti-segno">Metti un segno adesso</button></div>
+    <div class="fila" id="riga-confronto"><label>Confronta prima e dopo <select id="segni"></select></label><button id="togli-segno" class="via">Togli il segno</button></div>
+    <div id="confronto" class="scorre"></div>
+    <h2 style="margin-top:18px">Ultime partite</h2>
+    <div id="partite" class="scorre"></div>
+  </section>
+</main>
+<script>
+(function () {
+  "use strict";
+  var chiave = location.hash.slice(1), $ = function (i) { return document.getElementById(i); };
+  $("torna").href = "/impostazioni#" + chiave;
+  var regole = [], profili = [], storico = null, daSalvare = false;
+  var EVENTI = { gioco_inizio: "Parte un gioco", gioco_fine: "Finisce un gioco", orario: "A un orario", temperatura: "Temperatura alta",
+    risveglio: "Il PC si risveglia", telefono_esce: "Il telefono esce di casa", telefono_arriva: "Il telefono torna a casa" };
+  var GIORNI = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
+
+  function api(p, corpo) {
+    var o = { headers: { "X-Token": chiave } };
+    if (corpo) { o.method = "POST"; o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(corpo); }
+    return fetch(p, o).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.errore || "errore " + r.status); return j; }); });
+  }
+  function dici(t, male) { $("stato").textContent = t; $("stato").style.color = male ? "var(--ko)" : ""; }
+  function errore(e) { dici(e.message, true); }
+  function el(tag, attr, figli) {
+    var e = document.createElement(tag);
+    Object.keys(attr || {}).forEach(function (k) { if (k in e && k !== "list") e[k] = attr[k]; else e.setAttribute(k, attr[k]); });
+    (figli || []).forEach(function (f) { e.appendChild(typeof f === "string" ? document.createTextNode(f) : f); });
+    return e;
+  }
+  function cambiato() { daSalvare = true; dici("Modifiche da salvare"); }
+  function campo(o, k, attr) {
+    var i = el("input", attr); i.value = o[k] === undefined ? "" : o[k];
+    i.oninput = function () { o[k] = i.value; cambiato(); };
+    return i;
+  }
+
+  function dettagli(q) {
+    if (q.tipo === "gioco_inizio" || q.tipo === "gioco_fine") return [campo(q, "gioco", { placeholder: "tutti i giochi, oppure un nome", "aria-label": "Gioco", className: "cresce" })];
+    if (q.tipo === "orario") {
+      q.giorni = q.giorni || [];
+      var g = el("span", { className: "giorni" }, GIORNI.map(function (n, i) {
+        var c = el("input", { type: "checkbox", checked: q.giorni.indexOf(i) >= 0 });
+        c.onchange = function () { q.giorni = q.giorni.filter(function (x) { return x !== i; }); if (c.checked) q.giorni.push(i); cambiato(); };
+        return el("label", {}, [c, n]);
+      }));
+      return [campo(q, "ora", { type: "time", "aria-label": "Ora" }), g, el("span", { className: "nota", textContent: "nessun giorno scelto = tutti" })];
+    }
+    if (q.tipo === "temperatura") {
+      q.sensore = q.sensore || "gpu"; if (q.soglia === undefined) q.soglia = 85; if (q.secondi === undefined) q.secondi = 10;
+      var s = el("select", { "aria-label": "Sensore" }, [el("option", { value: "gpu", textContent: "GPU" }), el("option", { value: "cpu", textContent: "CPU" })]);
+      s.value = q.sensore; s.onchange = function () { q.sensore = s.value; cambiato(); };
+      return [s, "sopra", campo(q, "soglia", { type: "number", min: 40, max: 110, className: "corto", "aria-label": "Gradi" }), "°C per",
+        campo(q, "secondi", { type: "number", min: 1, max: 600, className: "corto", "aria-label": "Secondi" }), "secondi"];
+    }
+    if (q.tipo.indexOf("telefono") === 0) return [campo(q, "ip", { placeholder: "IP del telefono, es. 192.168.1.40", "aria-label": "IP del telefono" }),
+      el("span", { className: "nota", textContent: q.tipo === "telefono_esce" ? "scatta dopo 10 minuti senza risposta" : "" })];
+    return [];
+  }
+  function disegnaRegole() {
+    var c = $("regole"); c.innerHTML = "";
+    if (!regole.length) c.appendChild(el("div", { className: "vuoto", textContent: "Nessuna automazione." }));
+    regole.forEach(function (r, n) {
+      var s = el("select", { "aria-label": "Quando" }, Object.keys(EVENTI).map(function (k) { return el("option", { value: k, textContent: EVENTI[k] }); }));
+      s.value = r.quando.tipo; s.onchange = function () { r.quando = { tipo: s.value }; cambiato(); disegnaRegole(); };
+      var attiva = el("input", { type: "checkbox", checked: r.attiva !== false });
+      attiva.onchange = function () { r.attiva = attiva.checked; cambiato(); };
+      var prova = el("button", { textContent: "Prova" });
+      prova.onclick = function () { api("/api/pc/automazioni/prova", { azione: r.azione }).then(function () { dici("Passi avviati"); }, errore); };
+      var via = el("button", { textContent: "Elimina", className: "via" });
+      via.onclick = function () { regole.splice(n, 1); cambiato(); disegnaRegole(); };
+      c.appendChild(el("div", { className: "regola" }, [
+        el("div", { className: "fila" }, [campo(r, "nome", { placeholder: "Nome", "aria-label": "Nome", className: "cresce", maxLength: 40 }), el("label", {}, [attiva, " Attiva"]), prova, via]),
+        el("div", { className: "fila" }, [el("span", { className: "etich", textContent: "Quando" }), s].concat(dettagli(r.quando))),
+        el("div", { className: "fila" }, [el("span", { className: "etich", textContent: "Fai" }), campo(r, "azione", { placeholder: "alexa:abbassa le luci; apri:Discord", "aria-label": "Passi", className: "cresce azione" })])
+      ]));
+    });
+  }
+  function disegnaProfili() {
+    var c = $("profili"); c.innerHTML = "";
+    if (!profili.length) c.appendChild(el("div", { className: "vuoto", textContent: "Nessun gioco: il tablet mostra le scorciatoie di sempre." }));
+    profili.forEach(function (p, n) {
+      var via = el("button", { textContent: "Elimina gioco", className: "via" }), piu = el("button", { textContent: "Aggiungi scorciatoia" });
+      via.onclick = function () { profili.splice(n, 1); cambiato(); disegnaProfili(); };
+      piu.onclick = function () { p.scorciatoie.push({ nome: "", tasti: "", icona: "⌨️" }); cambiato(); disegnaProfili(); };
+      c.appendChild(el("div", { className: "profilo" }, [el("div", { className: "fila" }, [campo(p, "gioco", { placeholder: "Nome del gioco o del programma, es. FC 27", "aria-label": "Gioco", className: "cresce" }), via])]
+        .concat(p.scorciatoie.map(function (s, i) {
+          var x = el("button", { textContent: "✕", className: "via", "aria-label": "Togli scorciatoia" });
+          x.onclick = function () { p.scorciatoie.splice(i, 1); cambiato(); disegnaProfili(); };
+          return el("div", { className: "fila" }, [campo(s, "icona", { className: "icona", "aria-label": "Icona" }), campo(s, "nome", { placeholder: "Nome", "aria-label": "Nome" }),
+            campo(s, "tasti", { placeholder: "f5 oppure più passi", "aria-label": "Tasti", className: "cresce azione" }), x]);
+        }), [el("div", { className: "fila" }, [piu])])));
+    });
+  }
+
+  function n(v, u) { return v === null || v === undefined ? "—" : Math.round(v) + (u || ""); }
+  function durata(s) { var m = Math.max(1, Math.round(s / 60)); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
+  function quando(t) { return new Date(t * 1000).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }); }
+  function tabella(titoli, righe) {
+    return el("table", {}, [el("thead", {}, [el("tr", {}, titoli.map(function (t) { return el("th", { textContent: t }); }))]),
+      el("tbody", {}, righe.map(function (r) { return el("tr", {}, r.map(function (v) { return v && v.nodeType ? v : el("td", { textContent: v }); })); }))]);
+  }
+  function metti(id, contenuto, vuoto) { var c = $(id); c.innerHTML = ""; c.appendChild(contenuto || el("div", { className: "vuoto", textContent: vuoto })); }
+  function disegnaStorico() {
+    var p = storico ? storico.partite : [], segni = storico ? storico.segni : [];
+    metti("partite", p.length && tabella(["Gioco", "Quando", "Durata", "FPS medi", "1% low", "GPU max", "CPU max", "GPU media"], p.map(function (x) {
+      return [x.gioco, quando(x.inizio), durata(x.durata_s), n(x.fps_medi), n(x.fps_low1), n(x.gpu_temp_max, "°"), n(x.cpu_temp_max, "°"), n(x.gpu_watt_medi, " W")]; })),
+      "Ancora nessuna partita salvata.");
+    var s = $("segni"), prima = s.value; s.innerHTML = "";
+    segni.forEach(function (x) { s.appendChild(el("option", { value: x.t, textContent: x.testo + " · " + quando(x.t) })); });
+    if (prima && segni.some(function (x) { return String(x.t) === prima; })) s.value = prima;
+    $("riga-confronto").style.display = segni.length ? "" : "none";
+    if (segni.length) confronta(); else $("confronto").innerHTML = "";
+  }
+  function confronta() {
+    api("/api/pc/gioco/confronto?t=" + $("segni").value).then(function (d) {
+      var cella = function (g, k, u, meno) {
+        var a = g.prima[k], b = g.dopo[k];
+        if (a === null || b === null) return "—";
+        var diff = Math.round(b) - Math.round(a), c = el("td", {}, [Math.round(a) + " → " + Math.round(b) + (u || "") + " "]);
+        if (diff) c.appendChild(el("span", { className: (diff > 0) !== !!meno ? "meglio" : "peggio", textContent: "(" + (diff > 0 ? "+" : "−") + Math.abs(diff) + ")" }));
+        return c;
+      };
+      metti("confronto", d.giochi.length && tabella(["Gioco", "Partite", "FPS medi", "1% low", "GPU media", "CPU media", "Consumo GPU"], d.giochi.map(function (g) {
+        return [g.gioco, g.prima.partite + " → " + g.dopo.partite, cella(g, "fps_medi"), cella(g, "fps_low1"), cella(g, "gpu_temp_media", "°", true),
+          cella(g, "cpu_temp_media", "°", true), cella(g, "gpu_watt_medi", " W", true)]; })), "Serve almeno una partita dello stesso gioco prima e una dopo il segno.");
+    }, errore);
+  }
+
+  function carica(tutto) {
+    return api("/api/pc/automazioni").then(function (d) {
+      if (tutto) {
+        regole = d.automazioni; profili = d.profili_gioco; $("tablet-gioco").checked = d.tablet_gioco;
+        disegnaRegole(); disegnaProfili();
+      }
+      storico = d.storico; disegnaStorico();
+      $("registro").textContent = d.registro.length ? "Ultime: " + d.registro.slice(0, 5).map(function (r) {
+        return r.nome + " " + quando(r.t) + (r.ok ? "" : " (non riuscita: " + r.errore + ")"); }).join(" · ") : "";
+    }).catch(errore);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-salva]"), function (b) {
+    b.onclick = function () {
+      api("/api/pc/automazioni", { automazioni: regole, profili_gioco: profili, tablet_gioco: $("tablet-gioco").checked }).then(function (d) {
+        regole = d.automazioni; profili = d.profili_gioco; daSalvare = false; disegnaRegole(); disegnaProfili(); dici("Salvato");
+      }, errore);
+    };
+  });
+  $("tablet-gioco").onchange = cambiato;
+  $("nuova-regola").onclick = function () { regole.push({ nome: "", attiva: true, quando: { tipo: "gioco_inizio" }, azione: "" }); cambiato(); disegnaRegole(); };
+  $("nuovo-profilo").onclick = function () { profili.push({ gioco: "", scorciatoie: [{ nome: "", tasti: "", icona: "⌨️" }] }); cambiato(); disegnaProfili(); };
+  $("segni").onchange = confronta;
+  $("metti-segno").onclick = function () {
+    api("/api/pc/gioco/segno", { testo: $("segno").value }).then(function (d) { $("segno").value = ""; storico = d.storico; disegnaStorico(); dici("Segno messo"); }, errore);
+  };
+  $("togli-segno").onclick = function () { api("/api/pc/gioco/segno", { togli: +$("segni").value }).then(function (d) { storico = d.storico; disegnaStorico(); dici("Segno tolto"); }, errore); };
+  window.addEventListener("beforeunload", function (e) { if (daSalvare) e.preventDefault(); });
+  if (!chiave) dici("Apri questa pagina dalle impostazioni del pannello", true); else { carica(true); setInterval(function () { carica(false); }, 30000); }
+})();
+</script>
+</body>
+</html>

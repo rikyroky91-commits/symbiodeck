@@ -175,6 +175,8 @@ def test_mano_rilevata_si_scrive_in_json():
     """Con una mano davanti, il risultato del tracker va in JSON (stato, flusso della pagina, Touch OS). Prima i punti
     erano numpy.float32 (M_inv float32, NumPy 2) e alla prima mano cadeva tutto: Holo Desk fermo, Touch OS col tasto
     del mouse premuto."""
+    import pytest
+    pytest.importorskip("cv2")                                    # facoltativo: senza OpenCV Holo Desk non vede le mani
     import numpy as np
     import holodesk_processo as hp
 

@@ -55,7 +55,10 @@ import modello_locale
 import rileva
 import risveglio
 import sequenze
+import automazioni
+import avvio_normale
 import sessione_gioco
+import storico_gioco
 import uso_app
 from rivatuner import RivaTuner
 from sentinella import Sentinella, cartella_desktop, descrivi as descrivi_sentinella
@@ -467,6 +470,30 @@ class Campionatore(threading.Thread):
         self.cond = threading.Condition()
         self.gioco = sessione_gioco.TracciatoreGioco()
         self.su_fine_gioco = None
+        self.storico = None       # storico_gioco.Storico: le partite finite restano su disco
+        self.automi = None        # automazioni.Motore
+        self.profilo_gioco = lambda gioco: None   # id del profilo di scorciatoie per il gioco in corso
+
+    def _gioco_finito(self, riepilogo):
+        if not riepilogo:
+            return
+        try:
+            if self.storico:
+                self.storico.aggiungi(riepilogo)
+        except OSError as e:
+            log("storico delle partite non salvato:", repr(e))
+        if self.su_fine_gioco:
+            threading.Thread(target=self.su_fine_gioco, args=(riepilogo,), daemon=True).start()
+
+    def _gioco_e_automazioni(self, dati):
+        try:
+            self._gioco_finito(self.gioco.campiona(dati))
+            g = self.gioco.in_corso()
+            dati["gioco"] = dict(g, profilo=self.profilo_gioco(g)) if g else None
+            if self.automi:
+                self.automi.passo(dati, g)
+        except Exception as e:   # mai fermare il pannello per questo
+            log("gioco e automazioni:", repr(e))
 
     stato_pc = "acceso"   # "spegnimento" o "sospensione": il tablet spegne lo schermo
     versione_config = 1   # cambia a ogni salvataggio: il pannello ricarica app e scorciatoie
@@ -529,11 +556,15 @@ class Campionatore(threading.Thread):
 
     def avvisa(self, stato):
         """Manda subito al tablet lo stato del PC, senza aspettare la lettura successiva."""
-        self.stato_pc = stato
+        prima, self.stato_pc = self.stato_pc, stato
         log("stato PC:", stato)
         with self.cond:
             self.ultima = dict(self.ultima or {}, pc=stato, t=time.time())
             self.cond.notify_all()
+        if stato != "acceso":
+            self._gioco_finito(self.gioco.chiudi())      # la partita in corso non si perde spegnendo il PC
+        elif prima == "sospensione" and self.automi:     # i due messaggi di risveglio di Windows contano uno
+            self.automi.dopo_sospensione()
 
     def run(self):
         while True:
@@ -543,9 +574,7 @@ class Campionatore(threading.Thread):
                 log("errore sensori:", repr(e))
                 dati = {"errore": str(e), "t": time.time()}
             if "errore" not in dati:
-                finita = self.gioco.campiona(dati)
-                if finita and self.su_fine_gioco:
-                    threading.Thread(target=self.su_fine_gioco, args=(finita,), daemon=True).start()
+                self._gioco_e_automazioni(dati)
             dati["pc"] = self.stato_pc
             dati["config"] = self.versione_config
             dati["pagina"] = IMPRONTA_PAGINA
@@ -1204,7 +1233,7 @@ def apri_sul_monitor(voce):
         return
     prima = set(finestre_principali())
     davanti = user32.GetForegroundWindow()
-    os.startfile(voce["target"])
+    avvio_normale.apri(voce["target"])
     log("apro sul secondo monitor", voce["nome"])
     if not area:
         return
@@ -1979,13 +2008,29 @@ class Gestore(BaseHTTPRequestHandler):
         if u.path == "/api/stato":
             return self.manda(200, self.server.campionatore.ultima or {})
         if u.path == "/api/gioco/ultimo":
-            return self.manda(200, {"ultimo": self.server.campionatore.gioco.ultimo})
+            c = self.server.campionatore
+            return self.manda(200, {"ultimo": c.gioco.ultimo or (c.storico.ultima if c.storico else None)})
+        if livello == "pc" and u.path == "/api/pc/automazioni":
+            c = self.server.campionatore
+            return self.manda(200, {"automazioni": cfg.get("automazioni") or [],
+                                    "profili_gioco": cfg.get("profili_gioco") or [],
+                                    "tablet_gioco": cfg.get("tablet_gioco") is not False,
+                                    "registro": (c.automi.registro if c.automi else [])[::-1],
+                                    "storico": c.storico.per_pagina() if c.storico else None})
+        if livello == "pc" and u.path == "/api/pc/gioco/confronto":
+            st = self.server.campionatore.storico
+            try:
+                return self.manda(200, {"giochi": st.confronto(float((q.get("t") or ["0"])[0])) if st else []})
+            except ValueError as e:
+                return self.manda(400, {"errore": str(e)})
         if u.path == "/api/flusso":
             return self.flusso(self.headers.get("X-Token") or (q.get("t") or [""])[0], livello)
         if u.path == "/api/abitudini":
             return self.manda(200, self.proposte_abitudini())
         if u.path == "/api/config":
             return self.manda(200, {"app": cfg["app"], "scorciatoie": cfg["scorciatoie"],
+                                    "profili_gioco": cfg.get("profili_gioco") or [],
+                                    "tablet_gioco": cfg.get("tablet_gioco") is not False,
                                     "app_auto": getattr(self.server, "app_auto", []),
                                     "monitor": bool(cfg.get("monitor")),
                                     "monitor_app": cfg.get("monitor_app", []),
@@ -2153,7 +2198,8 @@ class Gestore(BaseHTTPRequestHandler):
     def statico(self, percorso, q=None):
         pagine = {"/": "index.html", "": "index.html", "/impostazioni": "impostazioni.html", "/xr": "xr.html",
                   "/configura": "configura.html", "/app": "app.html",
-                  "/holodesk": "holodesk.html", "/moduli": "moduli.html"}
+                  "/holodesk": "holodesk.html", "/moduli": "moduli.html",
+                  "/automazioni": "automazioni.html"}
         # server HTTPS: l'indirizzo nudo apre Jarvis XR (il visore), "/?t=…&tablet=1" il pannello del tablet in Wi-Fi
         if getattr(self.server, "xr", False) and not (q or {}).get("tablet"):
             pagine.update({"/": "xr.html", "": "xr.html"})
@@ -2253,6 +2299,22 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, {"ok": deciso})
             if u.path == "/api/config":
                 return self.manda(200, self.aggiorna_config(dati, livello))
+            if livello == "pc" and u.path == "/api/pc/automazioni":
+                return self.manda(200, self.salva_automazioni(dati))
+            if livello == "pc" and u.path == "/api/pc/automazioni/prova":
+                testo = str(dati.get("azione") or "")
+                passi_automazione(testo)
+                threading.Thread(target=prova_automazione, args=(self.server.cfg, self.casa, testo), daemon=True).start()
+                return self.manda(200, {"ok": True})
+            if livello == "pc" and u.path == "/api/pc/gioco/segno":
+                st = self.server.campionatore.storico
+                if not st:
+                    raise ValueError("storico non disponibile")
+                if dati.get("togli"):
+                    st.togli_segno(float(dati["togli"]))
+                else:
+                    st.segna(dati.get("testo"))
+                return self.manda(200, {"storico": st.per_pagina()})
             if u.path == "/api/abitudini/accetta":
                 return self.manda(200, self.accetta_abitudine(dati, livello))
             if u.path == "/api/abitudini/rifiuta":
@@ -2530,7 +2592,7 @@ class Gestore(BaseHTTPRequestHandler):
             voce = next((a for a in cfg["app"] if a["id"] == d.get("id")), None)
             if not voce:
                 raise ValueError("app non configurata")
-            os.startfile(voce["target"])
+            avvio_normale.apri(voce["target"])
             log("apro", voce["nome"])
             self._abitudine("apri:" + voce["nome"])
             return {"ok": True}
@@ -2538,7 +2600,7 @@ class Gestore(BaseHTTPRequestHandler):
             voce = next((a for a in getattr(self.server, "app_auto", []) if a["id"] == d.get("id")), None)
             if not voce:
                 raise ValueError("app non più tra le più usate")
-            os.startfile(voce["target"])
+            avvio_normale.apri(voce["target"])
             log("apro", voce["nome"], "(più usate)")
             self._abitudine("apri:" + voce["nome"])
             return {"ok": True}
@@ -2558,6 +2620,13 @@ class Gestore(BaseHTTPRequestHandler):
             voce = next((s for s in cfg["scorciatoie"] if s["id"] == d.get("id")), None)
             if not voce:
                 raise ValueError("scorciatoia non configurata")
+            self.esegui_sequenza(voce["tasti"])
+            return {"ok": True}
+        if tipo == "scorciatoia_gioco":
+            profilo = next((p for p in cfg.get("profili_gioco") or [] if p["id"] == d.get("profilo")), None)
+            voce = next((s for s in (profilo or {}).get("scorciatoie", []) if s["id"] == d.get("id")), None)
+            if not voce:
+                raise ValueError("scorciatoia del gioco non configurata")
             self.esegui_sequenza(voce["tasti"])
             return {"ok": True}
         if tipo == "media":
@@ -2623,6 +2692,21 @@ class Gestore(BaseHTTPRequestHandler):
         attuali.append({"nome": str(d.get("nome") or testo)[:30], "tasti": testo, "icona": "✨"})
         return self.aggiorna_config({"scorciatoie": attuali}, livello)
 
+    def salva_automazioni(self, d):
+        """Solo dal PC: regole, profili dei giochi e vista del tablet. Si controlla tutto prima di cambiare qualcosa."""
+        cfg, nuovi = self.server.cfg, {}
+        if "automazioni" in d:
+            nuovi["automazioni"] = automazioni.pulisci(d["automazioni"], passi_automazione)
+        if "profili_gioco" in d:
+            nuovi["profili_gioco"] = pulisci_profili(d["profili_gioco"])
+        if "tablet_gioco" in d:
+            nuovi["tablet_gioco"] = bool(d["tablet_gioco"])
+        cfg.update(nuovi)
+        salva_config(cfg)
+        self.server.campionatore.config_cambiata()
+        return {"automazioni": cfg.get("automazioni") or [], "profili_gioco": cfg.get("profili_gioco") or [],
+                "tablet_gioco": cfg.get("tablet_gioco") is not False}
+
     def esegui_sequenza(self, testo):
         """Una scorciatoia: una combinazione di tasti o più passi separati da ";" (sequenze.py)."""
         esegui_sequenza(self.server.cfg, self.casa, testo)
@@ -2646,17 +2730,7 @@ class Gestore(BaseHTTPRequestHandler):
                 nuove.append({"id": f"{prefisso}{i}", "nome": nome, "target": target})
             cfg[chiave] = nuove
         if "scorciatoie" in d:
-            nuove = []
-            for i, s in enumerate(d["scorciatoie"][:18]):
-                tasti = sequenze.normalizza(s.get("tasti", ""))
-                sequenze.leggi(tasti, leggi_tasti, casa_alexa.pulisci_comando)   # ValueError se un passo non va
-                elem = {"id": f"s{i}", "nome": str(s.get("nome") or tasti)[:30],
-                        "tasti": tasti, "icona": str(s.get("icona") or "⌨️")[:4]}
-                voce = sequenze.pulisci_voce(s.get("voce", ""))
-                if voce:
-                    elem["voce"] = voce
-                nuove.append(elem)
-            cfg["scorciatoie"] = nuove
+            cfg["scorciatoie"] = pulisci_scorciatoie(d["scorciatoie"], 18)
         if "casa" in d:
             cfg["casa"] = casa_alexa.pulsanti_validi(d["casa"])
         salva_config(cfg)
@@ -2665,8 +2739,66 @@ class Gestore(BaseHTTPRequestHandler):
         self.server.campionatore.config_cambiata()
         log("config aggiornata da", livello)
         return {"app": cfg["app"], "scorciatoie": cfg["scorciatoie"], "monitor_app": cfg.get("monitor_app", []),
+                "profili_gioco": cfg.get("profili_gioco") or [], "tablet_gioco": cfg.get("tablet_gioco") is not False,
                 "app_auto": getattr(self.server, "app_auto", []), "casa": self.casa().per_pannello(cfg),
                 "versione": self.server.campionatore.versione_config}
+
+
+def pulisci_scorciatoie(elenco, massimo):
+    nuove = []
+    for i, s in enumerate(elenco[:massimo]):
+        tasti = sequenze.normalizza(s.get("tasti", ""))
+        sequenze.leggi(tasti, leggi_tasti, casa_alexa.pulisci_comando)   # ValueError se un passo non va
+        elem = {"id": f"s{i}", "nome": str(s.get("nome") or tasti)[:30],
+                "tasti": tasti, "icona": str(s.get("icona") or "⌨️")[:4]}
+        voce = sequenze.pulisci_voce(s.get("voce", ""))
+        if voce:
+            elem["voce"] = voce
+        nuove.append(elem)
+    return nuove
+
+
+def pulisci_profili(profili):
+    """Le scorciatoie di ogni gioco: [{"gioco": parte del nome o del programma, "scorciatoie": [...]}]."""
+    if not isinstance(profili, list) or len(profili) > 40:
+        raise ValueError("al massimo 40 giochi")
+    fuori = []
+    for i, p in enumerate(profili):
+        gioco = str((p or {}).get("gioco") or "").strip()[:60]
+        if not gioco:
+            raise ValueError("scrivi il nome del gioco")
+        try:
+            fuori.append({"id": f"g{i}", "gioco": gioco, "scorciatoie": pulisci_scorciatoie(p.get("scorciatoie") or [], 12)})
+        except ValueError as e:
+            raise ValueError(f"{gioco}: {e}") from None
+    return fuori
+
+
+def profilo_del_gioco(cfg, gioco):
+    """id del profilo per il gioco in corso (il nome più lungo vince: "FC 27" prima di "FC"), o None."""
+    trovati = [p for p in cfg.get("profili_gioco") or [] if automazioni.gioco_corrisponde(p["gioco"], gioco)]
+    return max(trovati, key=lambda p: len(p["gioco"]))["id"] if trovati else None
+
+
+def passi_automazione(testo):
+    return sequenze.leggi(testo, leggi_tasti, casa_alexa.pulisci_comando)
+
+
+def prova_automazione(cfg, casa, testo):
+    try:
+        esegui_sequenza(cfg, casa, testo, da="automazione")
+    except Exception as e:
+        log("prova dell'automazione:", repr(e))
+
+
+def telefono_risponde(ip):
+    """Un ping. Windows dà codice 0 anche per "host non raggiungibile" detto dal router: serve il TTL della risposta."""
+    try:
+        r = subprocess.run(["ping", "-n", "2", "-w", "1000", ip], capture_output=True, timeout=10,
+                           creationflags=SENZA_FINESTRA)
+        return b"TTL=" in r.stdout.upper()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def esegui_sequenza(cfg, casa, testo, da="scorciatoia"):
@@ -2675,13 +2807,13 @@ def esegui_sequenza(cfg, casa, testo, da="scorciatoia"):
 
     def apri(nome):
         if re.match(r"^https?://", nome, re.I):
-            os.startfile(nome)
+            avvio_normale.apri(nome)
             return
         voce = next((a for a in cfg["app"] if a["nome"].lower() == nome.lower()), None) \
             or next((a for a in cfg["app"] if nome.lower() in a["nome"].lower()), None)
         if not voce:
             raise ValueError(f"nella griglia non c'è un'app che si chiama {nome}")
-        os.startfile(voce["target"])
+        avvio_normale.apri(voce["target"])
 
     def scrivi(t):
         from jarvis import tastiera
@@ -2818,8 +2950,9 @@ def custode_jarvis(cfg, controlla=True):
             continue
         inizio = time.time()
         try:
-            p = subprocess.Popen([sys.executable, "-m", "jarvis"], cwd=str(QUI), creationflags=SENZA_FINESTRA,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # il pannello è amministratore per le mani: Jarvis e Claude Code non devono ereditarlo
+            p = avvio_normale.avvia([sys.executable, "-m", "jarvis"], cwd=str(QUI), avviso=lambda t: log("jarvis:", t),
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             log("jarvis avviato, pid", p.pid)
             codice = p.wait()
             log("jarvis terminato, codice", codice)
@@ -3489,6 +3622,8 @@ def main():
     camp.gesti = gesti
     camp.portal = PortalBoost(cfg.get("portal_boost") or Path.home() / "Downloads" / "ps5-portal-relay")
     camp.su_fine_gioco = lambda r: a_jarvis_pc(cfg, "/jarvis/scheda-gioco", r) if cfg.get("jarvis") is not False else None
+    camp.storico = storico_gioco.Storico(QUI / "partite.json")
+    camp.profilo_gioco = lambda g: profilo_del_gioco(cfg, g)
     camp.start()
     threading.Thread(target=pulizia_sentinella, daemon=True, name="pulizia-sentinella").start()
     threading.Thread(target=guardia_sentinella, daemon=True, name="guardia-sentinella").start()
@@ -3517,6 +3652,9 @@ def main():
     srv.gesti = gesti
     srv_pronto["srv"] = srv
     srv.casa = casa_alexa.Casa(QUI, log)
+    camp.automi = automazioni.Motore(lambda: cfg.get("automazioni") or [],
+                                     lambda r: esegui_sequenza(cfg, lambda: srv.casa, r["azione"], da="automazione"),
+                                     log, telefono_risponde)
     srv.abitudini = abitudini.Abitudini(QUI / "abitudini.json")
     ContaUso(srv).start()
     srv.jarvis = cfg.get("jarvis") is not False and jarvis_installato()

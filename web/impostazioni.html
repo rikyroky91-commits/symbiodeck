@@ -83,6 +83,7 @@
 <header>
   <h1>🖥️ Pannello PC</h1>
   <span class="nota">Le modifiche si salvano da sole e compaiono subito sul tablet.</span>
+  <a id="vai-automazioni" href="/automazioni" style="color:var(--acc)">🎮 Gioco e automazioni</a>
   <a id="vai-configura" href="/configura" style="color:var(--acc)" title="Cosa manca, installazioni con un clic e cervello locale di Jarvis">🧭 Configurazione guidata</a>
 <select id="scelta-lingua" title="Lingua di pannello e Jarvis" style="background:transparent;color:inherit;border:1px solid var(--bordo);border-radius:8px;padding:4px 6px"></select>
 <script>
@@ -340,6 +341,7 @@
   "use strict";
   var token = location.hash.slice(1);
   document.getElementById("vai-configura").href = "/configura#" + token;
+  document.getElementById("vai-automazioni").href = "/automazioni#" + token;
   var $ = function (id) { return document.getElementById(id); };
   var config = { app: [], scorciatoie: [], monitor_app: [] }, catalogo = [], filtro = "tutte", destinazione = "app";
   var MASSIMO = { app: 18, monitor_app: 10 };

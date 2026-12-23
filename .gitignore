@@ -1,6 +1,9 @@
 # personal / generated, never published
 server/config.json
 server/abitudini.json
+server/partite.json
+server/partite.tmp
+server/partite.rovinato
 server/uso-app.json
 server/uso-app.tmp
 server/*.log

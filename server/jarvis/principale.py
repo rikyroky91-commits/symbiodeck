@@ -3406,7 +3406,9 @@ class Gestore(BaseHTTPRequestHandler):
         """'pc' (chiave del PC, solo da loopback), 'tablet' (chiave del tablet) oppure None."""
         token = self.headers.get("X-Token") or (q.get("t") or [""])[0]
         tablet, pc = token_pannello()
-        liv = livello_token(token, self.client_address[0], tablet, pc)
+        # l'indirizzo vero di chi chiama: dietro il pannello (inoltra_jarvis) client_address è sempre il PC, e la
+        # chiave del PC valeva anche dalla rete
+        liv = livello_token(token, self.origine(), tablet, pc)
         if liv == "tablet":
             self._chiave_tablet = token
         return liv

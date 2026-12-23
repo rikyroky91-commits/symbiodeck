@@ -22,12 +22,23 @@ except ImportError:          # avviata come script dall'hook di Claude Code
 
 # parole brevi (del, rd, format...) contano solo all'inizio di un comando: "Immagini del mare" o
 # "Get-Date -Format" non devono chiedere conferma
-_INIZIO = r"(?:^|[;&|(\n{]\s*|\bcmd(?:\.exe)?\s+/[ck]\s+|\b(?:sudo|xargs)\s+)"
+# Anche dentro cicli e condizioni (do, then, else), dopo altri comandi che ne lanciano uno (env, xargs, find -exec),
+# dentro bash -c '...' o apici inversi, e col percorso davanti (/bin/rm)
+_INIZIO = (r"(?:^\s*|[;&|(\n{`]\s*|\bcmd(?:\.exe)?\s+(?:/\w\s+)*/[ck]\s+[\"']?|"
+           r"\b(?:do|then|else|sudo|env|nohup|exec|command|time)\s+|\bxargs\s+(?:-\S+\s+(?:\d+\s+)?)*|"
+           r"\s-(?:exec|execdir|ok|okdir)\s+|\b(?:ba|z|da)?sh(?:\.exe)?\s+-\w*c\s+[\"']?|"
+           r"\b(?:powershell|pwsh)(?:\.exe)?\b[^;|\n]*?\s-c(?:ommand)?\s+[\"']?)(?:/\S*/)?")
+_GIT = r"\bgit(?:\.exe)?(?:\s+(?:-[cC]\s+(?:\"[^\"]*\"|'[^']*'|\S+)|--?\S+))*\s+"   # anche git -C cartella push
 _COMANDI = [
     # cancellazioni
     (_INIZIO + r"(ri|rm|rmdir|rd|del|erase)\b", "cancellare dei file"),
     (r"\b(remove-item|clear-content|clear-recyclebin)\b|\[(system\.)?io\.(file|directory)\]::delete|\bos\.(remove|unlink|rmdir)\b|\bshutil\.rmtree\b",
      "cancellare dei file"),
+    # robocopy /MIR e /PURGE cancellano nella destinazione, /MOVE nell'origine
+    (r"\brobocopy(?:\.exe)?\b[^;|\n]*\s/(?:mir|purge|mov|move)\b|\brsync\b[^;|\n]*\s--(?:delete|remove-source)|"
+     r"\bfind\b[^;|\n]*\s-delete\b", "cancellare dei file"),
+    (r"\bgh(?:\.exe)?\s+[\w-]+\s+(?:delete|archive)\b|\bgh(?:\.exe)?\s+api\b[^;|\n]*(?:-X|--method)[\s=]*[\"']?delete\b",
+     "eliminare qualcosa su GitHub"),
     (r"\bremove-\w+", "rimuovere qualcosa"),
     (r"\b(shred|cipher\s+/w|sdelete)\b", "cancellare dei dati in modo definitivo"),
     # spegnimento
@@ -44,8 +55,8 @@ _COMANDI = [
     (r"\b(uninstall-\w+|winget\s+uninstall|choco\s+uninstall|scoop\s+uninstall|msiexec\s+/x)\b|\bpip\s+uninstall\b|\bnpm\s+(uninstall|rm)\s+-g\b",
      "disinstallare un programma"),
     # git
-    (r"\bgit\s+push\b", "pubblicare con git push"),
-    (r"\bgit\s+(reset\s+--hard|clean\s+-\w*f|checkout\s+--\s|restore\s|branch\s+-D|rebase|stash\s+(drop|clear))",
+    (_GIT + r"push\b", "pubblicare con git push"),
+    (_GIT + r"(reset\s+--hard|clean\s+-\w*f|checkout\s+--\s|restore\s|branch\s+-D|rebase|stash\s+(drop|clear))",
      "scartare modifiche con git"),
     # messaggi e soldi
     (r"\b(send-mailmessage|sendmail|smtplib)\b", "inviare un'email"),
@@ -64,6 +75,9 @@ _COMANDI = [
      r"\.(?:ps1|bat|cmd|vbs|vbe|js|jse|wsf|hta|msi|reg|scr)\b)", "eseguire un comando ad alto rischio"),
     # rispondere da soli a una conferma di Jarvis: la deve dare l'utente
     (r"/jarvis/(?:interno/)?conferma|\bx-(?:interno|conferma-hud)\b|\bjarvis_(?:interno|hud)\b",
+     "eseguire un comando ad alto rischio sulle conferme di Jarvis"),
+    # spegnere le conferme: solo l'utente, dal pannello
+    (r"/jarvis/impostazioni\b|\bconferme\b[\\\"'\s]*[:=][\\\"'\s]*mai\b|\bconferma_alta\b",
      "eseguire un comando ad alto rischio sulle conferme di Jarvis"),
     (r"guardia\.py|impostazioni-claude\.json|permessi\.json|jarvis\.json|[\\/]startup[\\/]",
      "eseguire un comando ad alto rischio su file protetti"),
@@ -217,7 +231,7 @@ def valuta(nome, ingresso, livello="irreversibili", cwd=""):
 # azioni per cui "sì, sempre" non si può dire (troppo gravi o troppo larghe): si chiede ogni volta
 SEMPRE_VIETATO = ("modificare i dischi", "modificare il registro", "cambiare impostazioni di sicurezza",
                   "spegnere o riavviare", "cancellare dei dati in modo definitivo", "disinstallare",
-                  "cambiare servizi", "scartare modifiche", "inviare un'email", "modificare un file di sistema",
+                  "cambiare servizi", "scartare modifiche", "eliminare qualcosa su GitHub", "inviare un'email", "modificare un file di sistema",
                   "eseguire un comando ad alto rischio", "usare ")
 
 
