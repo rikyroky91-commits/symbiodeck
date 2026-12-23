@@ -28,6 +28,7 @@ FILE_BASE = (
     "config.json",
     "jarvis.json",
     "abitudini.json",
+    "partite.json",
     "modello-locale.json",
     "jarvis-dati/fatti.json",
     "jarvis-dati/lezioni.json",

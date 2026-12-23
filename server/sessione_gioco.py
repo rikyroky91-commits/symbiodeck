@@ -12,6 +12,7 @@ PROCESSI_ESCLUSI = frozenset({
     "startmenuexperiencehost.exe", "applicationframehost.exe", "taskmgr.exe",
     "python.exe", "pythonw.exe", "javaw.exe",
 })
+CONFERMA = 10           # secondi di FPS prima di dire "è partito un gioco" (automazioni e tablet)
 MAX_CAMPIONI_FPS = 14_400  # ~4 ore a 1 campione/s
 
 
@@ -75,6 +76,7 @@ class TracciatoreGioco:
                     "gpu_temp_max": None,
                     "cpu_temp_max": None,
                     "gpu_watt_max": None,
+                    "somme": {},
                 }
             s["ultimo_attivo"] = adesso
             if len(s["fps"]) < MAX_CAMPIONI_FPS:
@@ -94,11 +96,24 @@ class TracciatoreGioco:
                     v = float(val)
                     if s[chiave_dst] is None or v > s[chiave_dst]:
                         s[chiave_dst] = v
+            for chiave, val in (("gpu_temp_media", gpu.get("temp")), ("cpu_temp_media", cpu.get("temp")),
+                                ("gpu_watt_medi", gpu.get("watt")), ("cpu_watt_medi", cpu.get("watt"))):
+                if val is not None:
+                    somma, n = s["somme"].get(chiave, (0.0, 0))
+                    s["somme"][chiave] = (somma + float(val), n + 1)
             return None
 
         if self._attiva is not None and adesso - self._attiva["ultimo_attivo"] >= self.fine_pausa:
             return self.chiudi()
         return None
+
+    def in_corso(self):
+        """Il gioco di adesso ({"nome", "processo"}) o None. Resta durante un alt-tab breve (`fine_pausa`)."""
+        s = self._attiva
+        if not s or s["ultimo_attivo"] - s["inizio"] < CONFERMA:
+            return None
+        return {"nome": s["nomi"].most_common(1)[0][0] if s["nomi"] else "Gioco",
+                "processo": s["processi"].most_common(1)[0][0] if s["processi"] else ""}
 
     def chiudi(self):
         """Chiude la sessione in corso (se valida, ritorna il riepilogo e aggiorna self.ultimo)."""
@@ -126,6 +141,7 @@ class TracciatoreGioco:
             "cpu_temp_max": round(s["cpu_temp_max"], 1) if s["cpu_temp_max"] is not None else None,
             "gpu_watt_max": round(s["gpu_watt_max"], 1) if s["gpu_watt_max"] is not None else None,
         }
+        riepilogo.update({k: round(somma / n, 1) for k, (somma, n) in s["somme"].items()})
         self.ultimo = riepilogo
         return riepilogo
 

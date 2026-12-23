@@ -2818,6 +2818,31 @@ schermo spento.
   2026-12-20 (`KeyguardBouncer onFullyShown when view was null`); col flusso bloccato il tablet ritrova il PC con
   l'abbinamento UDP e ricrea la simbiosi ogni 10 s.
 
+## Piano di upgrade, primo giro: punti 1-4, 16, 17 e 18 (2026-12-23)
+Richieste dell'utente: «serve una revisione del progetto e un upgrade generale a tutto», «mancano miglioramenti delle
+funzionalità», «attua i miglioramenti» (piano in 28 punti nella memoria condivisa).
+- **1. Privilegi** (`server/avvio_normale.py`): il pannello resta amministratore per le mani di Holo Desk, ma quello che apre
+  (app, giochi, siti, file, Holo Start) e Jarvis, se lo avvia lui, partono con il token di Esplora risorse, cioè senza
+  privilegi. Se Windows rifiuta: le app passano da `explorer.exe`; Jarvis parte come prima e il registro lo dice. L'attività
+  «Pannello PC - Jarvis» (Jarvis da amministratore, scelta a parte) non cambia.
+- **2. Guardia** (`guardia.py`): ora chiedono conferma anche `rm` dentro cicli, `bash -c`, `xargs` e `find -exec/-delete`,
+  `robocopy /MIR /PURGE /MOVE`, `rsync --delete`, `gh … delete`, `git -C cartella push`. Spegnere le conferme via
+  `/jarvis/impostazioni` è ad alto rischio: serve il tocco.
+- **3. Chiave del PC**: dietro il pannello Jarvis vedeva sempre 127.0.0.1 e la accettava dalla rete; ora conta
+  l'indirizzo vero (`X-Jarvis-Da`).
+- **4. CI**: OpenCV fra le dipendenze di test, `test_jarvis_riapri` solo su Windows. `Symbiodeck.exe` e il programma di
+  installazione si allegano alla release solo con i test verdi (l'APK si allega a mano prima: quello non è bloccato).
+- **16. Automazioni** (`server/automazioni.py`, pagina `/automazioni` dalle impostazioni sul PC): parte o finisce un gioco, orario,
+  temperatura, risveglio del PC, telefono che esce o torna (ping all'IP di casa, 10 minuti di silenzio). Fanno i passi delle
+  scorciatoie, si creano solo dal PC, non possono rispondere «sì» a Jarvis e ripartono al massimo ogni 60 s.
+- **17. Tablet nel gioco**: dopo 10 s di gioco FPS in grande e scorciatoie di quel gioco; a fine partita torna il pannello di
+  sempre. Un tocco sugli FPS cambia vista; si spegne dalla pagina. L'app Android non cambia.
+- **18. Storico delle partite** (`server/storico_gioco.py`, `server/partite.json`, fuori da git e nel backup): FPS, 1% low,
+  temperature e watt; un «segno» confronta prima e dopo una modifica. Spegnendo o sospendendo il PC la partita in corso si salva.
+- **Provato**: test nuovi `test_upgrade_sicurezza.py` e `test_upgrade_gioco.py`, suite completa sul PC, pagina e vista di gioco nel
+  browser a 960x600 con dati finti. **Non provato**: avvio senza privilegi dal pannello elevato, un gioco vero, Alexa, il
+  telefono, il tablet vero (WebView 88). La pagina `/automazioni` è solo in italiano, come `/moduli`.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

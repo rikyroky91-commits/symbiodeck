@@ -86,6 +86,18 @@ header { display: flex; align-items: center; gap: 16px; height: 42px; flex: none
 .l-fps::before { background: var(--fps); } .l-cpu::before { background: var(--cpu); } .l-gpu::before { background: var(--gpu); }
 .legenda .l-dx { margin-left: auto; } .legenda .l-dx::before { display: none; }
 
+/* ---------------- vista di gioco: FPS in grande, app nascoste (torna da sola a fine partita) */
+.in-gioco .metriche { grid-template-columns: .62fr 2fr .62fr; }
+.in-gioco .griglia.app { display: none; }
+.in-gioco #fps-ora { font-size: 190px; }
+.in-gioco .fps.vuoto #fps-ora { font-size: 110px; }
+.in-gioco .fps .righe .num { font-size: 34px; }
+.in-gioco .fps .righe.due { text-align: center; }
+.in-gioco .cpu .righe, .in-gioco .gpu .righe { grid-template-columns: 1fr; gap: 2px; }
+.in-gioco .cpu .righe > div, .in-gioco .gpu .righe > div { flex-direction: row; justify-content: space-between; align-items: baseline; }
+.in-gioco .testa .sotto { max-width: 74%; }
+.in-gioco .scorciatoie .tessera { height: 66px; }
+
 /* ---------------- comandi */
 .comandi { flex: none; display: flex; flex-direction: column; gap: 8px; }
 .griglia { display: grid; gap: 8px; grid-template-columns: repeat(var(--colonne, 6), 1fr); }
