@@ -475,10 +475,16 @@ class Sentinella:
         if not ID.match(id_ or ""):
             return None
         c = self.cartella / sottocartella(id_)
-        try:
-            ev = json.loads((c / "evento.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
+        for prova in range(10):
+            try:
+                ev = json.loads((c / "evento.json").read_text(encoding="utf-8"))
+                break
+            except PermissionError:         # Windows: _scrivi_evento lo sta sostituendo proprio adesso
+                if prova == 9:
+                    return None
+                time.sleep(0.02)
+            except (OSError, ValueError):
+                return None
         file = sorted(p.name for p in c.iterdir() if NOME.match(p.name))
         ev["foto"] = "foto.jpg" in file
         ev["video"] = "clip.mp4" in file

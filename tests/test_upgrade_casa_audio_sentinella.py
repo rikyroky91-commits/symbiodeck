@@ -220,6 +220,23 @@ def test_evento_aggiornato_mentre_una_pagina_lo_legge(tmp_path):
     assert s.evento(id_)["cosa"] == "persona"
 
 
+def test_evento_leggibile_mentre_si_aggiorna(tmp_path):
+    """Durante la sostituzione di evento.json l'evento spariva per un istante dall'elenco."""
+    import threading
+    s, _ = _sentinella(tmp_path)
+    id_, fine = _id(8), []
+    s.ricevi_file(id_, "foto.jpg", JPEG)
+
+    def scrive():
+        for i in range(150):
+            s._scrivi_evento(id_, {"giro": i})
+        fine.append(1)
+    threading.Thread(target=scrive).start()
+    while not fine:
+        assert s.evento(id_) is not None
+    assert s.evento(id_)["giro"] == 149
+
+
 def _id_di(s):
     return s.elenco(1)[0]["id"] if s.elenco(1) else ""
 
@@ -263,12 +280,13 @@ def test_decodifica_del_modello():
     pytest.importorskip("cv2")
     uscite = []
     for passo in riconosci.PASSI:
-        n = -(-riconosci.LATO // passo)
+        n = riconosci.LATO // passo
         uscite += [np.zeros((1, n * n, 80), np.float32), np.zeros((1, n * n, 32), np.float32)]
     cella = 6 * 13 + 6                       # passo 32, al centro del quadro
     uscite[4][0, cella, 0], uscite[4][0, cella + 1, 0], uscite[4][0, 0, 16] = .9, .8, .6
     uscite[5][0, :, [2, 10, 18, 26]] = 20    # distanza 2 passi per lato
     trovati = riconosci.decodifica(uscite)
+    assert riconosci.decodifica(uscite[::2] + uscite[1::2]) == trovati       # l'ordine vero con OpenCV 5
     assert [(k, round(f, 2)) for k, f, _ in trovati] == [(0, .9), (0, .8), (16, .6)] or [(k, round(f, 2)) for k, f, _ in trovati] == [(0, .9), (16, .6)]
     x1, y1, x2, y2 = trovati[0][2]
     assert abs(x2 - x1 - 128) < 1 and abs(y2 - y1 - 128) < 1 and abs((x1 + x2) / 2 - 207.5) < 1
