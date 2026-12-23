@@ -8,3 +8,5 @@ cryptography>=42
 pillow>=10.0
 mss>=9.0
 psutil>=5.9
+# le mani di Holo Desk (server/holodesk_processo.py): senza, il loro test viene saltato
+opencv-python-headless>=4.8

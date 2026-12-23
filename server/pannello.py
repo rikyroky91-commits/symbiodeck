@@ -55,6 +55,7 @@ import modello_locale
 import rileva
 import risveglio
 import sequenze
+import avvio_normale
 import sessione_gioco
 import uso_app
 from rivatuner import RivaTuner
@@ -1204,7 +1205,7 @@ def apri_sul_monitor(voce):
         return
     prima = set(finestre_principali())
     davanti = user32.GetForegroundWindow()
-    os.startfile(voce["target"])
+    avvio_normale.apri(voce["target"])
     log("apro sul secondo monitor", voce["nome"])
     if not area:
         return
@@ -2530,7 +2531,7 @@ class Gestore(BaseHTTPRequestHandler):
             voce = next((a for a in cfg["app"] if a["id"] == d.get("id")), None)
             if not voce:
                 raise ValueError("app non configurata")
-            os.startfile(voce["target"])
+            avvio_normale.apri(voce["target"])
             log("apro", voce["nome"])
             self._abitudine("apri:" + voce["nome"])
             return {"ok": True}
@@ -2538,7 +2539,7 @@ class Gestore(BaseHTTPRequestHandler):
             voce = next((a for a in getattr(self.server, "app_auto", []) if a["id"] == d.get("id")), None)
             if not voce:
                 raise ValueError("app non più tra le più usate")
-            os.startfile(voce["target"])
+            avvio_normale.apri(voce["target"])
             log("apro", voce["nome"], "(più usate)")
             self._abitudine("apri:" + voce["nome"])
             return {"ok": True}
@@ -2675,13 +2676,13 @@ def esegui_sequenza(cfg, casa, testo, da="scorciatoia"):
 
     def apri(nome):
         if re.match(r"^https?://", nome, re.I):
-            os.startfile(nome)
+            avvio_normale.apri(nome)
             return
         voce = next((a for a in cfg["app"] if a["nome"].lower() == nome.lower()), None) \
             or next((a for a in cfg["app"] if nome.lower() in a["nome"].lower()), None)
         if not voce:
             raise ValueError(f"nella griglia non c'è un'app che si chiama {nome}")
-        os.startfile(voce["target"])
+        avvio_normale.apri(voce["target"])
 
     def scrivi(t):
         from jarvis import tastiera
@@ -2818,8 +2819,9 @@ def custode_jarvis(cfg, controlla=True):
             continue
         inizio = time.time()
         try:
-            p = subprocess.Popen([sys.executable, "-m", "jarvis"], cwd=str(QUI), creationflags=SENZA_FINESTRA,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # il pannello è amministratore per le mani: Jarvis e Claude Code non devono ereditarlo
+            p = avvio_normale.avvia([sys.executable, "-m", "jarvis"], cwd=str(QUI), avviso=lambda t: log("jarvis:", t),
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             log("jarvis avviato, pid", p.pid)
             codice = p.wait()
             log("jarvis terminato, codice", codice)

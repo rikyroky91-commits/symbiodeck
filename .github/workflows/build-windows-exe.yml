@@ -7,7 +7,12 @@ on:
       - "v*"
 
 jobs:
+  # con i test rossi Symbiodeck.exe e il programma di installazione non arrivano nella release
+  test:
+    uses: ./.github/workflows/ci.yml
+
   build-windows:
+    needs: test
     runs-on: windows-latest
     permissions:
       contents: write

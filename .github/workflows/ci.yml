@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_call:        # build-windows-exe.yml la richiama prima di allegare i programmi a una release
   push:
     branches: [ main ]
   pull_request:

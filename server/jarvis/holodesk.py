@@ -893,7 +893,8 @@ class GestoreHoloDesk:
             return {"ok": False, "errore": "File o cartella non trovati."}
         try:
             if sys.platform == "win32":
-                os.startfile(str(p))  # noqa: S606
+                import avvio_normale
+                avvio_normale.apri(str(p))
             return {"ok": True, "aperto": str(p)}
         except Exception as e:
             return {"ok": False, "errore": str(e)}

@@ -96,6 +96,7 @@ def _browser_predefinito() -> str | None:
 def esegui(voce: str) -> bool:
     if sys.platform != "win32":
         return False
+    import avvio_normale                            # le app non ereditano i privilegi del pannello
     VK_LWIN, VK_D, VK_E = 0x5B, 0x44, 0x45
     if voce == "desktop":
         _tasti(VK_LWIN, VK_D)
@@ -108,11 +109,11 @@ def esegui(voce: str) -> bool:
     elif voce == "browser":
         exe = _browser_predefinito()
         if exe and os.path.isfile(exe):
-            subprocess.Popen([exe], close_fds=True)
+            avvio_normale.apri(exe)
         else:
-            os.startfile("https://www.google.com")
+            avvio_normale.apri("https://www.google.com")
     elif voce == "impostazioni":
-        os.startfile("ms-settings:")
+        avvio_normale.apri("ms-settings:")
     else:
         return False
     return True
