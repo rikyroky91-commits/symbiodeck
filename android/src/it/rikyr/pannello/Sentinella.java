@@ -196,6 +196,9 @@ final class Sentinella {
     private final Object slotGesto = new Object();
     private byte[] gestoDaMandare;                  // solo l'ultimo: se il PC è lento i fotogrammi si saltano
     private int rotGesto;
+    private boolean gestoDiretta;                   // il fotogramma nello slot è per la vista in diretta
+    private volatile long direttaFino = 0;          // qualcuno guarda la diretta dal PC (PC spento: scade)
+    private long ultimaDiretta = 0;
     private Thread invioGesti;
     private volatile String urlGesti = null;        // l'indirizzo che ha risposto l'ultima volta (USB o rete)
     private volatile boolean pcGestiOk = true;
@@ -393,6 +396,8 @@ final class Sentinella {
             calma(1500);
             avvisaAscoltatori();
         }
+        // vista in diretta (2026-12-23): solo a sentinella accesa e finché qualcuno guarda (server/sentinella.py)
+        direttaFino = s.optBoolean("diretta", false) ? SystemClock.elapsedRealtime() + 3000 : 0;
         JSONObject g = s.optJSONObject("gesti");
         boolean voluti = g != null && g.optBoolean("attivi", false);
         ultronOgniMs = voluti && g.optBoolean("ultron", false) ? Math.max(1000, g.optInt("ogni_ms", 5000)) : 0;
@@ -700,7 +705,8 @@ final class Sentinella {
         int ogni = ultronOgniMs;
         if (ogni > 0 && ora - ultimoGesto >= ogni && gestiAttivi()) svegliaGesti(ora, 150);   // Ultron: chi sta fermo
         boolean gesto = gestiAttivi() && ora < gestiSvegliFino && ora - ultimoGesto >= ritmoGesti && slotGestoLibero();
-        if (!analisi && !codifica && !serveJpeg && !gesto) return;
+        boolean diretta = attiva && ora < direttaFino && ora - ultimaDiretta >= 400 && slotGestoLibero();
+        if (!analisi && !codifica && !serveJpeg && !gesto && !diretta) return;
         int w = im.getWidth(), hh = im.getHeight();
         if (luma == null || luma.length != w * hh) {
             luma = new byte[w * hh];
@@ -714,12 +720,16 @@ final class Sentinella {
             ultimaAnalisi = ora;
             analizza(luma, w, hh, ora);
         }
-        if (!codifica && !serveJpeg && !gesto) return;
+        if (!codifica && !serveJpeg && !gesto && !diretta) return;
         elabora(im, w, hh);
         if (gesto) {
             ultimoGesto = ora;
             byte[] j = jpeg(w, hh, 70);
-            if (j != null) mandaGesto(j, rotazione());
+            if (j != null) mandaGesto(j, rotazione(), false);
+        } else if (diretta) {
+            ultimaDiretta = ora;
+            byte[] j = jpeg(w, hh, 60);
+            if (j != null) mandaGesto(j, rotazione(), true);
         }
         if (codifica) {
             ultimoCodificato = ora;
@@ -1373,10 +1383,11 @@ final class Sentinella {
         synchronized (slotGesto) { return gestoDaMandare == null; }
     }
 
-    private void mandaGesto(byte[] jpeg, int rot) {
+    private void mandaGesto(byte[] jpeg, int rot, boolean diretta) {
         synchronized (slotGesto) {
             gestoDaMandare = jpeg;
             rotGesto = rot;
+            gestoDiretta = diretta;
             slotGesto.notifyAll();
             if (invioGesti == null) {
                 invioGesti = new Thread(new Runnable() { @Override public void run() { cicloGesti(); } }, "gesti-invio");
@@ -1390,15 +1401,18 @@ final class Sentinella {
         while (true) {
             byte[] j;
             int rot;
+            boolean diretta;
             synchronized (slotGesto) {
                 while (gestoDaMandare == null) {
                     try { slotGesto.wait(); } catch (InterruptedException e) { return; }
                 }
                 j = gestoDaMandare;
                 rot = rotGesto;
+                diretta = gestoDiretta;
             }
-            String risposta = postGesto(j, rot);
+            String risposta = postGesto(j, rot, diretta ? "/api/sentinella/diretta" : "/api/gesti/fotogramma");
             synchronized (slotGesto) { if (gestoDaMandare == j) gestoDaMandare = null; }
+            if (diretta) continue;              // chi guarda lo dice il flusso, qui non serve altro
             long ora = SystemClock.elapsedRealtime();
             if (risposta == null) {
                 if (pcGestiOk) Log.w(TAG, "gesti: il PC non riceve i fotogrammi");
@@ -1422,7 +1436,7 @@ final class Sentinella {
 
     /** Un fotogramma al PC: prima l'indirizzo che ha risposto l'ultima volta (connessione tenuta viva), poi gli altri.
      *  Il corpo della risposta, o null se nessun indirizzo risponde. */
-    private String postGesto(byte[] corpo, int rot) {
+    private String postGesto(byte[] corpo, int rot, String percorso) {
         String coda = "&rot=" + rot + "&davanti=" + (davanti ? 1 : 0);
         List<String> provati = new ArrayList<>();
         if (urlGesti != null) provati.add(urlGesti);
@@ -1435,7 +1449,7 @@ final class Sentinella {
         for (String url : provati) {
             HttpURLConnection c = null;
             try {
-                c = (HttpURLConnection) new URL(url + coda).openConnection();
+                c = (HttpURLConnection) new URL(url.replace("/api/gesti/fotogramma", percorso) + coda).openConnection();
                 c.setConnectTimeout(1500);
                 c.setReadTimeout(4000);
                 c.setDoOutput(true);

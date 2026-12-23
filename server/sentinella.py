@@ -30,6 +30,9 @@ PREDEFINITE = {
     "voce": True,             # Jarvis lo dice a voce
     "notifica_pc": True,      # notifica di Windows sul PC (con la foto; senza nessun modello, zero token)
     "conserva_giorni": 30,    # gli eventi più vecchi si cancellano
+    # per quali movimenti avvisare (riconosci.py): "tutto", "vivi" (persone e animali), "persone". Gli altri si salvano
+    # lo stesso, senza avviso. Senza il riconoscimento installato si avvisa sempre
+    "avvisa_per": "tutto",
     # zone disegnate sulla foto della sentinella (dal 2026-12-11, idea dalle zone e maschere di Frigate, MIT):
     # [{"tipo": "ignora"|"allarme", "punti": [[x, y], ...]}] con x, y da 0 a 1 sulla foto dritta. "ignora": lì il
     # movimento non conta (TV, tende, finestra). "allarme": se ce n'è almeno una, scatta solo un movimento che la tocca
@@ -39,7 +42,10 @@ MAX_ZONE = 8
 MAX_PUNTI = 20
 LIMITI = {"sens_movimento": (1, 10), "sens_rumore": (1, 10), "armamento": (0, 300), "pausa": (5, 600),
           "conserva_giorni": (1, 365)}
-SCELTE = {"schermo": ("attenuato",), "notte": ("auto", "sempre", "mai")}
+AVVISA = {"tutto": None, "vivi": ("persona", "animale"), "persone": ("persona",)}
+DIRETTA_S = 5                   # la diretta resta accesa per questi secondi dopo l'ultima richiesta di chi guarda
+MAX_DIRETTA = 1024 * 1024
+SCELTE = {"schermo": ("attenuato",), "avvisa_per": tuple(AVVISA), "notte": ("auto", "sempre", "mai")}
 
 ID = re.compile(r"^\d{8}-\d{6}-(movimento|rumore|ferma)-[0-9a-f]{4}$")
 NOME = re.compile(r"^(foto|clip-\d{2})\.jpg$|^audio\.wav$|^clip\.mp4$")
@@ -217,7 +223,35 @@ class Sentinella:
         self.non_visti = 0
         self.cambiato = None                # chiamata quando cambia qualcosa che il flusso deve mandare subito
         self.su_stato = None                # chiamata (stato) quando il tablet accende/spegne o arma la sentinella
+        self.guarda = None                  # riconosci.Riconoscitore.guarda: file -> {"cosa", "fiducia"} o None
+        self.diretta_fino = 0.0             # qualcuno sta guardando la diretta fino a qui
+        self.quadro = None                  # (jpeg, quando): solo l'ultimo, in memoria, mai su disco
         self._conta_non_visti()
+
+    # ------------------------------------------------------------ vista in diretta (2026-12-23)
+    def diretta(self, chi=""):
+        """L'ultimo fotogramma della diretta, chiedendo al tablet di continuare. (jpeg, None) o (None, perché no)."""
+        adesso, t = time.time(), self.stato_tablet()
+        if not t or not t.get("attiva"):
+            self.quadro = None
+            return None, "la sentinella è spenta" if t else "il tablet non si fa sentire"
+        nuova = adesso >= self.diretta_fino
+        self.diretta_fino = adesso + DIRETTA_S
+        if nuova:
+            self.quadro = None
+            self.log("sentinella: diretta aperta da", chi or "?")
+            self._cambiato()                # al tablet subito
+        q = self.quadro
+        return (q[0], None) if q and adesso - q[1] < 4 else (None, "in attesa del tablet")
+
+    def ricevi_diretta(self, dati):
+        """Un fotogramma dal tablet. Se nessuno guarda si butta e gli si dice di smettere."""
+        if len(dati) > MAX_DIRETTA or not _jpeg(dati):
+            raise ValueError("fotogramma non valido")
+        adesso = time.time()
+        guardata = adesso < self.diretta_fino
+        self.quadro = (dati, adesso) if guardata else None
+        return {"attivi": guardata}
 
     # ------------------------------------------------------------ impostazioni e comandi
     def impostazioni(self):
@@ -296,6 +330,10 @@ class Sentinella:
         """La parte del flusso del pannello (ogni secondo) che riguarda la sentinella: impostazioni per il tablet,
         comando in corso, stato del tablet e ultimo evento (per l'avviso sulla pagina)."""
         d = {"imp": self.impostazioni(), "non_visti": self.non_visti}
+        if time.time() < self.diretta_fino:
+            d["diretta"] = True
+        elif self.quadro:
+            self.quadro = None              # nessuno guarda più: via dalla memoria
         c = self.comando
         if c and time.time() - c["t"] < COMANDO_VALIDO:
             d["comando"] = {"id": c["id"], "attiva": c["attiva"]}
@@ -364,13 +402,72 @@ class Sentinella:
             self.log("sentinella: evento", id_, f"valore {valore}", f"(arrivato {ev['ritardo']} s dopo)"
                      if ev["ritardo"] > 5 else "")
             self._cambiato()
-            if self.avvisa:
-                threading.Thread(target=self._avvisa, args=(dict(ev),), daemon=True, name="sentinella-avviso").start()
+            threading.Thread(target=self._avvisa, args=(dict(ev),), daemon=True, name="sentinella-avviso").start()
+        elif nome == "clip.mp4" and tipo_id == "movimento" and self.guarda:
+            threading.Thread(target=self._riguarda, args=(id_,), daemon=True, name="sentinella-clip").start()
         return {"ok": True, "nuovo": nuovo}
+
+    def _riconosci(self, id_, nome):
+        """Guarda un file dell'evento e scrive "cosa" in evento.json. None se non si può dire."""
+        f = self.file(id_, nome)
+        visto = self.guarda(f) if f and self.guarda else None
+        if visto:
+            self._scrivi_evento(id_, visto)
+            self.log("sentinella:", id_, "->", visto["cosa"], visto.get("fiducia") or "")
+        return visto
+
+    def _scrivi_evento(self, id_, nuovi):
+        with self.blocco:
+            f = self.cartella / sottocartella(id_) / "evento.json"
+            try:
+                ev = dict(json.loads(f.read_text(encoding="utf-8")), **nuovi)
+                tmp = f.with_suffix(".tmp")
+                tmp.write_text(json.dumps(ev, ensure_ascii=False), encoding="utf-8")
+                for prova in range(20):
+                    try:
+                        tmp.replace(f)
+                        break
+                    except PermissionError:         # Windows: una pagina lo sta leggendo proprio adesso
+                        if prova == 19:
+                            raise
+                        time.sleep(0.05)
+            except (OSError, ValueError) as e:      # evento cancellato nel frattempo
+                self.log("sentinella: evento non aggiornato:", repr(e))
+                return
+        if self.ultimo_evento and self.ultimo_evento.get("id") == id_:
+            self.ultimo_evento = ev
+            self._cambiato()
+
+    def _da_avvisare(self, ev):
+        """Movimenti di cose che non interessano: si salvano senza avviso. Nel dubbio si avvisa."""
+        volute = AVVISA[self.impostazioni()["avvisa_per"]]
+        return ev.get("tipo") != "movimento" or volute is None or not ev.get("cosa") or ev["cosa"] in volute
+
+    def _riguarda(self, id_):
+        """La clip è arrivata: se nella foto non c'era nessuno si cerca anche lì, e se serve si avvisa adesso."""
+        try:
+            prima = self.evento(id_) or {}
+            if prima.get("cosa") == "persona":
+                return
+            visto = self.guarda(self.file(id_, "clip.mp4"))
+            if not visto or visto["cosa"] in ("altro", prima.get("cosa")):
+                return
+            self._scrivi_evento(id_, visto)
+            ev = dict(prima, **visto)
+            if self.avvisa and not self._da_avvisare(prima) and self._da_avvisare(ev):
+                self.avvisa(ev)
+        except Exception as e:
+            self.log("sentinella: clip non guardata:", repr(e))
 
     def _avvisa(self, ev):
         try:
-            self.avvisa(ev)
+            if ev["tipo"] == "movimento":
+                ev.update(self._riconosci(ev["id"], "foto.jpg") or {})
+            if not self._da_avvisare(ev):
+                self.log("sentinella: niente avviso,", ev.get("cosa"))
+                return
+            if self.avvisa:
+                self.avvisa(ev)
         except Exception as e:
             self.log("sentinella: avviso non riuscito:", repr(e))
 
@@ -497,5 +594,6 @@ def descrivi(ev):
     if ev.get("tipo") == "ferma":
         return ("che la sentinella del tablet si è fermata: era accesa ma il tablet non si fa sentire "
                 f"dalle {time.strftime('%H:%M', time.localtime((ev.get('ora') or time.time()) - (ev.get('valore') or 0)))}")
-    cosa = "un movimento davanti al tablet" if ev.get("tipo") == "movimento" else "un rumore vicino al tablet"
+    vista = {"persona": "una persona davanti al tablet", "animale": "un animale davanti al tablet"}.get(ev.get("cosa"))
+    cosa = vista or "un movimento davanti al tablet" if ev.get("tipo") == "movimento" else "un rumore vicino al tablet"
     return f"{cosa} alle {time.strftime('%H:%M', time.localtime(ev.get('ora') or time.time()))}"

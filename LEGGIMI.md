@@ -2843,6 +2843,25 @@ funzionalità», «attua i miglioramenti» (piano in 28 punti nella memoria cond
   browser a 960x600 con dati finti. **Non provato**: avvio senza privilegi dal pannello elevato, un gioco vero, Alexa, il
   telefono, il tablet vero (WebView 88). La pagina `/automazioni` è solo in italiano, come `/moduli`.
 
+## Piano di upgrade, secondo giro: punti 19, 21 e 22 (2026-12-23)
+Richiesta dell'utente: «lavori ai prossimi».
+- **19. Audio** (`server/audio_pc.py`, pulsante 🎚 sul tablet): uscita del PC (cuffie, casse, TV), volume e muto di ogni app.
+  Core Audio con comtypes; l'uscita predefinita passa da `IPolicyConfig`, non documentata da Microsoft. A voce, senza modelli
+  (`jarvis/audio_voce.py`): «metti l'audio sulle cuffie», «volume di Discord al 30», «muta Firefox». Il nome di ogni uscita si
+  sceglie in `/automazioni`; le uscite finte (Oculus, Steam) non contano come «cuffie». `GET/POST /api/audio`.
+- **21. Casa**: la finestra 🏠 mostra lo stato vero delle luci, la luminosità, le stanze e le scene. Le stanze si scrivono in
+  `/automazioni` e valgono anche a voce («spegni le luci della camera»). Una scena salva le luci come sono; si avvia dal
+  tablet, a voce («attiva la scena film») o come passo (`alexa:scena:Film`); tenendola premuta si cancella. Amazon si rilegge
+  al massimo ogni 8 s. `/api/casa/luci`, `/api/casa/scena`.
+- **22. Sentinella** (`server/riconosci.py`): dice se nella foto o nella clip c'è una persona, un animale o altro, sul PC (NanoDet di
+  OpenCV Zoo, Apache-2.0). Il modello (3,8 MB) si installa dalle impostazioni e si controlla con l'impronta; «avvisa per»
+  sceglie quali movimenti notificare, gli altri si salvano in silenzio. Senza modello, o nel dubbio, avvisa sempre.
+  **Diretta** da PC e telefono (stesse chiavi del pannello): solo a sentinella accesa e finché qualcuno guarda, circa 2
+  fotogrammi al secondo, solo in memoria. Serve l'app Android nuova (`Sentinella.java`), da pubblicare.
+- **Provato**: `test_upgrade_casa_audio_sentinella.py`, suite completa, lettura e scrittura (a valori uguali) dell'audio sul PC vero,
+  finestre nel browser con dati finti, app Android compilata. **Non provato**: cambio di uscita su un dispositivo diverso, luci
+  vere, frasi dal microfono, modello vero (non scaricato), diretta dal tablet vero.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e

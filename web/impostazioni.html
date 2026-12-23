@@ -195,11 +195,15 @@
     <h2>🛡 Sentinella <small>il tablet sorveglia con la telecamera davanti e il microfono · foto e clip video restano su questo PC, nel Desktop, cartella Sentinella</small></h2>
     <div class="barra"><span id="sn-stato" style="min-width:320px">…</span>
       <button id="sn-accendi" class="primario">Attiva</button>
+      <button id="sn-diretta">Guarda in diretta</button>
       <span>armamento</span><input id="sn-armamento" type="number" min="0" max="300" style="width:70px"> s
       <span>pausa tra eventi</span><input id="sn-pausa" type="number" min="5" max="600" style="width:70px"> s
       <span>conserva</span><input id="sn-giorni" type="number" min="1" max="365" style="width:70px"> giorni</div>
     <p class="nota">Sensibilità, movimento/rumore e schermo si cambiano dal tablet (pulsante 🛡). A voce: "Jarvis, attiva la sentinella",
       "spegni la sentinella", "com'è la sentinella?". Col visore addosso il microfono del tablet resta spento: guarda solo la telecamera.</p>
+    <img id="sn-vivo" alt="" style="display:none;width:100%;max-width:640px;border-radius:8px;background:#000;margin-top:8px">
+    <div class="barra"><span>avvisa per</span><select id="sn-avvisa"><option value="tutto">ogni movimento</option><option value="vivi">persone e animali</option><option value="persone">solo persone</option></select>
+      <button id="sn-installa" style="display:none">Installa il riconoscimento (3,8 MB)</button><span id="sn-riconosce" class="nota"></span></div>
     <div id="sn-eventi" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px"></div>
     <h3 style="margin:14px 0 6px">Zone</h3>
     <p class="nota">Disegnale sull'ultima foto della sentinella, un clic per punto. <b style="color:#ff5468">Ignora</b>: lì il movimento non conta
@@ -946,9 +950,14 @@
         : !t.armata ? "Si attiva fra " + t.armamento + " s" : "Sorveglia" + (t.rumore ? " (telecamera e microfono)" : " (solo telecamera: " + (t.perche_rumore || "microfono spento") + ")") + (t.notte ? " · notte" : "");
       $("sn-accendi").textContent = attiva ? "Spegni" : "Attiva";
       if (document.activeElement.tagName !== "INPUT") {
+        $("sn-avvisa").value = d.imp.avvisa_per || "tutto";
         $("sn-armamento").value = d.imp.armamento; $("sn-pausa").value = d.imp.pausa; $("sn-giorni").value = d.imp.conserva_giorni;
       }
-      var firma = d.eventi.map(function (e) { return e.id + e.clip.length + e.audio + e.video; }).join();
+      var ric = d.riconoscimento;
+      $("sn-installa").style.display = ric && !ric.pronto ? "" : "none";
+      $("sn-avvisa").disabled = !(ric && ric.pronto);
+      if (ric && ric.errore) $("sn-riconosce").textContent = ric.errore;
+      var firma = d.eventi.map(function (e) { return e.id + e.clip.length + e.audio + e.video + e.cosa; }).join();
       if (firma === ultimi) return;
       ultimi = firma;
       var box = $("sn-eventi");
@@ -965,7 +974,7 @@
           a.appendChild(img);
         }
         var d0 = new Date(ev.ora * 1000), s = document.createElement("span");
-        s.textContent = (ev.tipo === "movimento" ? "Movimento" : "Rumore") + " · " + d0.toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+        s.textContent = (ev.cosa === "persona" ? "Persona" : ev.cosa === "animale" ? "Animale" : ev.tipo === "movimento" ? "Movimento" : "Rumore") + " · " + d0.toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
           + (ev.video ? " · video" : " · " + ev.clip.length + " fotogrammi" + (ev.audio ? " · audio" : ""));
         a.appendChild(s);
         box.appendChild(a);
@@ -977,6 +986,30 @@
       if (!r.tablet_collegato) $("sn-stato").textContent = "Il tablet non è collegato";
       setTimeout(carica, 1500);
     });
+  };
+  $("sn-avvisa").onchange = function () { api("/api/sentinella/impostazioni", { avvisa_per: this.value }).then(carica); };
+  $("sn-installa").onclick = function () {
+    var b = this;
+    b.disabled = true; $("sn-riconosce").textContent = "Scarico…";
+    api("/api/pc/sentinella/riconoscimento", {}).then(function () { $("sn-riconosce").textContent = "Pronto"; b.disabled = false; carica(); },
+      function (e) { $("sn-riconosce").textContent = e.message; b.disabled = false; });
+  };
+  var vivo = false;
+  function quadroVivo() {
+    if (!vivo) return;
+    fetch("/api/sentinella/diretta", { headers: { "X-Token": token } }).then(function (r) {
+      if (!r.ok) return r.json().then(function (j) { $("sn-riconosce").textContent = j.errore; });
+      return r.blob().then(function (b) {
+        var im = $("sn-vivo"), vecchio = im.src;
+        im.src = URL.createObjectURL(b); im.style.display = "block"; $("sn-riconosce").textContent = "";
+        if (vecchio) URL.revokeObjectURL(vecchio);
+      });
+    }).catch(function () {}).then(function () { setTimeout(quadroVivo, 500); });
+  }
+  $("sn-diretta").onclick = function () {
+    vivo = !vivo;
+    this.textContent = vivo ? "Chiudi la diretta" : "Guarda in diretta";
+    if (vivo) quadroVivo(); else { $("sn-vivo").style.display = "none"; $("sn-riconosce").textContent = ""; }
   };
   [["sn-armamento", "armamento"], ["sn-pausa", "pausa"], ["sn-giorni", "conserva_giorni"]].forEach(function (c) {
     $(c[0]).onchange = function () { var o = {}; o[c[1]] = Number(this.value); api("/api/sentinella/impostazioni", o).then(carica); };

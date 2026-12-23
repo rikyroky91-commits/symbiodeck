@@ -46,6 +46,9 @@ def capisci(testo):
         resto = re.sub(r"^(\w+)re\b", lambda v: _IMPERATIVO.get(v[0], v[0]), resto)
         return resto if len(resto) >= 3 else None
     t = _DIETRO.sub("", _DAVANTI.sub("", t, count=1)).strip(" .!?,")
+    m = _SCENA.match(t)              # una scena salvata dal tablet: il nome può contenere "gioco" o "tv"
+    if m:
+        return "scena:" + (m[1] or m[2]).strip()
     if _DEL_PC.search(t) or _SUL_PC.search(t):
         return None
     if not (_COMANDO.match(t) or _PERCENTO.match(t)):
@@ -87,6 +90,9 @@ def racconta_casa(d):
         if ignoti and not certi:
             frase += " Alexa non mi dice lo stato, quindi non posso verificarlo."
         return frase
+    if d.get("scena"):
+        rimaste = d.get("non_cambiati") or []
+        return f"Scena {d['scena']} attiva." + (f" Non ha risposto: {_nomi(rimaste)}." if rimaste else "")
     if d.get("routine"):
         return f"Fatto, ho avviato la routine {d['routine']}."
     # comando scritto all'Echo: arriva, ma lo stato non torna indietro
@@ -127,6 +133,7 @@ _ANNUNCIO = re.compile(r"^(?:annuncia|fai un annuncio|annuncio)\s+(?:a tutti\s+|
                        r"(?:che\s+)?(.{3,})$"
                        r"|^(?:di'|dì|dici|di) a tutti(?: in casa)?\s+(?:che\s+)?(.{3,})$")
 _ROUTINE = re.compile(r"^(?:avvia|fai partire|lancia|esegui|attiva)\s+(?:la\s+)?routine\s+(.{2,})$")
+_SCENA = re.compile(r"^(?:avvia|attiva|metti|imposta|accendi)\s+(?:la\s+)?scena\s+(.{2,30})$|^scena\s+(.{2,30})$")
 _MUSICA = re.compile(r"^(?:(metti in pausa|pausa|ferma|stoppa|stop|riprendi|fai ripartire|rimetti)\s+(?:la\s+)?musica"
                      r"|(prossima|salta(?: la)?|cambia(?: la)?)\s+canzone|canzone\s+(successiva|precedente))$")
 _ALEXA_PIU = re.compile(r"^(?:che tempo (?:fa|farà|fara)|com'è il tempo|che tempo c'è|previsioni(?: del tempo)?|"
