@@ -263,12 +263,13 @@ def test_decodifica_del_modello():
     pytest.importorskip("cv2")
     uscite = []
     for passo in riconosci.PASSI:
-        n = -(-riconosci.LATO // passo)
+        n = riconosci.LATO // passo
         uscite += [np.zeros((1, n * n, 80), np.float32), np.zeros((1, n * n, 32), np.float32)]
     cella = 6 * 13 + 6                       # passo 32, al centro del quadro
     uscite[4][0, cella, 0], uscite[4][0, cella + 1, 0], uscite[4][0, 0, 16] = .9, .8, .6
     uscite[5][0, :, [2, 10, 18, 26]] = 20    # distanza 2 passi per lato
     trovati = riconosci.decodifica(uscite)
+    assert riconosci.decodifica(uscite[::2] + uscite[1::2]) == trovati       # l'ordine vero con OpenCV 5
     assert [(k, round(f, 2)) for k, f, _ in trovati] == [(0, .9), (0, .8), (16, .6)] or [(k, round(f, 2)) for k, f, _ in trovati] == [(0, .9), (16, .6)]
     x1, y1, x2, y2 = trovati[0][2]
     assert abs(x2 - x1 - 128) < 1 and abs(y2 - y1 - 128) < 1 and abs((x1 + x2) / 2 - 207.5) < 1

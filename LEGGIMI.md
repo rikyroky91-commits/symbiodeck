@@ -2859,8 +2859,11 @@ Richiesta dell'utente: «lavori ai prossimi».
   **Diretta** da PC e telefono (stesse chiavi del pannello): solo a sentinella accesa e finché qualcuno guarda, circa 2
   fotogrammi al secondo, solo in memoria. Serve l'app Android nuova (`Sentinella.java`), da pubblicare.
 - **Provato**: `test_upgrade_casa_audio_sentinella.py`, suite completa, lettura e scrittura (a valori uguali) dell'audio sul PC vero,
-  finestre nel browser con dati finti, app Android compilata. **Non provato**: cambio di uscita su un dispositivo diverso, luci
-  vere, frasi dal microfono, modello vero (non scaricato), diretta dal tablet vero.
+  finestre nel browser con dati finti, app Android compilata, lettura dello stato delle luci vere. **Non provato**: cambio di
+  uscita su un dispositivo diverso, comandi alle luci vere, frasi dal microfono, diretta dal tablet vero.
+- **Modello vero** (stesso giorno): con OpenCV 5 le uscite arrivano in un altro ordine e la decodifica falliva (la sentinella
+  avvisava sempre); ora si abbinano per forma. Una foto di persona dà 0,74, gli sfondi astratti di Windows fino a 0,58:
+  la soglia resta 0,45, meglio un avviso in più. 25 ms a foto. Animali e foto della sentinella vere non provati.
 
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,

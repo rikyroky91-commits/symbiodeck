@@ -14,7 +14,7 @@ CARTELLA = Path(__file__).resolve().parent / "holodesk-modelli"
 NOME = "object_detection_nanodet_2022nov.onnx"
 SHA256 = "4b82da9944b88577175ee23a459dce2e26e6e4be573def65b1055dc2d9720186"
 URL = "https://github.com/opencv/opencv_zoo/raw/main/models/object_detection_nanodet/" + NOME
-LATO, PASSI, REG = 416, (8, 16, 32, 64), 7
+LATO, PASSI, REG = 416, (8, 16, 32), 7
 SOGLIA = 0.45
 PERSONA, ANIMALI = 0, range(14, 24)          # classi di COCO: 0 persona, 14-23 dall'uccello alla giraffa
 
@@ -33,9 +33,11 @@ def decodifica(uscite, soglia=SOGLIA):
     import cv2
     import numpy as np
     riquadri, punteggi = [], []
-    for passo, classi, distanze in zip(PASSI, uscite[::2], uscite[1::2]):
-        n = -(-LATO // passo)
-        classi, distanze = classi.reshape(n * n, -1), distanze.reshape(-1, REG + 1)
+    # OpenCV 5 dà prima tutte le classi e poi tutte le distanze, altre versioni le alternano: si abbinano per forma
+    per_forma = {u.shape[-2:]: u for u in uscite}
+    for passo in PASSI:
+        n = LATO // passo
+        classi, distanze = per_forma[(n * n, 80)].reshape(n * n, 80), per_forma[(n * n, 4 * (REG + 1))].reshape(-1, REG + 1)
         e = np.exp(distanze - distanze.max(axis=1, keepdims=True))
         d = ((e / e.sum(axis=1, keepdims=True)) @ np.arange(REG + 1)).reshape(-1, 4) * passo
         xx, yy = np.meshgrid(np.arange(n) * passo, np.arange(n) * passo)
