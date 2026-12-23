@@ -220,6 +220,23 @@ def test_evento_aggiornato_mentre_una_pagina_lo_legge(tmp_path):
     assert s.evento(id_)["cosa"] == "persona"
 
 
+def test_evento_leggibile_mentre_si_aggiorna(tmp_path):
+    """Durante la sostituzione di evento.json l'evento spariva per un istante dall'elenco."""
+    import threading
+    s, _ = _sentinella(tmp_path)
+    id_, fine = _id(8), []
+    s.ricevi_file(id_, "foto.jpg", JPEG)
+
+    def scrive():
+        for i in range(150):
+            s._scrivi_evento(id_, {"giro": i})
+        fine.append(1)
+    threading.Thread(target=scrive).start()
+    while not fine:
+        assert s.evento(id_) is not None
+    assert s.evento(id_)["giro"] == 149
+
+
 def _id_di(s):
     return s.elenco(1)[0]["id"] if s.elenco(1) else ""
 
