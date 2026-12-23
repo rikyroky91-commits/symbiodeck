@@ -22,6 +22,7 @@
       <button data-media="volume_down" aria-label="Volume giù">🔉</button>
       <button data-media="volume_mute" aria-label="Muto">🔇</button>
       <button data-media="volume_up" aria-label="Volume su">🔊</button>
+      <button id="audio" aria-label="Volume delle app e uscita audio">🎚</button>
     </div>
     <button id="casa" class="casa-btn" aria-label="Luci e TV di casa">🏠</button>
     <button id="sentinella" class="sentinella-btn" aria-label="Sentinella">🛡<span id="sentinella-n" class="conta nascosto"></span></button>
@@ -108,6 +109,7 @@
     <div class="testa-finestra"><strong>🛡 Sentinella</strong><button class="chiudi">✕</button></div>
     <div class="s-riga">
       <div class="s-stato" id="s-stato">—</div>
+      <button id="s-diretta" class="s-piccolo nascosto">Guarda in diretta</button>
       <button id="s-accendi" class="primario">Attiva</button>
     </div>
     <div class="s-nota">Il tablet sorveglia con la telecamera davanti e il microfono e avvisa quando vede un movimento o sente un rumore.
@@ -145,9 +147,25 @@
     <div class="s-nota">Verde: il Portal è collegato e la sessione è potenziata. Giallo: acceso, in attesa che il Portal avvii
       Remote Play. Rosso: spento o chiuso. "!": c'è un problema (si legge qui sopra; "Ripara rete" rimette la rete com'era).</div>
   </div>
+  <div class="finestra" id="finestra-audio">
+    <div class="testa-finestra"><strong>Audio del PC</strong><button class="chiudi">✕</button></div>
+    <div class="scorre">
+      <div id="au-uscite" class="au-uscite"></div>
+      <div id="au-volumi"></div>
+    </div>
+  </div>
+  <div class="finestra" id="finestra-diretta">
+    <div class="testa-finestra"><strong>🛡 Vista in diretta</strong><button class="chiudi">✕</button></div>
+    <img id="d-foto" class="e-foto" alt="">
+    <div class="s-nota" id="d-stato"></div>
+  </div>
   <div class="finestra" id="finestra-casa">
     <div class="testa-finestra"><strong>Casa</strong><span id="casa-stato" class="casa-stato"></span><button class="chiudi">✕</button></div>
-    <div class="casa-griglia" id="casa-pulsanti"></div>
+    <div class="scorre">
+      <div class="casa-griglia" id="casa-pulsanti"></div>
+      <div id="casa-scene" class="casa-scene"></div>
+      <div id="casa-luci"></div>
+    </div>
     <div class="riga-cerca"><input type="text" id="casa-testo" maxlength="200" placeholder="Di' ad Alexa… es. accendi la luce in cucina"
       autocomplete="off" enterkeyhint="send"><button id="casa-invia" class="primario" type="button">Invia</button></div>
     <div class="s-nota">I comandi passano da Alexa come se glieli dicessi a voce: usa i nomi di luci e TV che hai nell'app

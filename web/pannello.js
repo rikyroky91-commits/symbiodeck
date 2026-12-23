@@ -423,7 +423,167 @@
       return false;
     });
   }
-  $("casa").onclick = function () { costruisciCasa(); apriFinestra("finestra-casa"); };
+  // stato vero delle luci, luminosità, stanze e scene (casa.py, 2026-12-23)
+  var luciTocco = 0, luciGiro = null, luciFirma = "";
+  function eli(tag, classe, scritta) {
+    var e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (scritta !== undefined) e.textContent = scritta;
+    return e;
+  }
+  function leggiLuci(aggiorna) {
+    return api("/api/casa/luci" + (aggiorna ? "?aggiorna=1" : "")).then(function (d) {
+      if (Date.now() - luciTocco > 2000) disegnaLuci(d);
+    }, function (e) { $("casa-luci").innerHTML = ""; luciFirma = ""; $("casa-luci").appendChild(eli("div", "s-nota", e.message)); });
+  }
+  function cambiaLuci(richieste, b) {
+    luciTocco = Date.now();
+    return api("/api/casa/luci", { luci: richieste }).then(function (r) {
+      if (r.non_cambiati.length) avviso("Non ha risposto: " + r.non_cambiati.join(", "));
+      if (b) lampeggia(b, true);
+      luciTocco = 0;
+      leggiLuci(false);
+      setTimeout(function () { leggiLuci(true); }, 2500);     // quello che dicono davvero le lampadine
+    }, function (e) { luciTocco = 0; avviso(e.message); leggiLuci(true); });
+  }
+  function rigaLuce(a) {
+    var r = eli("div", "riga-regola" + (a.raggiungibile ? "" : " lontano"));
+    r.appendChild(eli("span", "nome-r", a.nome + (a.raggiungibile ? "" : " · non raggiungibile")));
+    if (a.regola) {
+      var c = eli("input"), v = eli("span", "valore", a.luminosita === null ? "—" : a.luminosita + "%");
+      c.type = "range"; c.min = 1; c.max = 100; c.value = a.luminosita || 1; c.disabled = !a.raggiungibile;
+      c.setAttribute("aria-label", "Luminosità " + a.nome);
+      c.oninput = function () { luciTocco = Date.now(); v.textContent = c.value + "%"; };
+      c.onchange = function () { cambiaLuci([{ id: a.id, op: "luminosita", valore: Number(c.value) }]); };
+      r.appendChild(c); r.appendChild(v);
+    }
+    var b = eli("button", a.acceso ? "acceso" : "", a.acceso === null ? "Accendi" : a.acceso ? "Accesa" : "Spenta");
+    b.disabled = !a.raggiungibile;
+    b.setAttribute("aria-pressed", a.acceso ? "true" : "false");
+    b.onclick = function () { cambiaLuci([{ id: a.id, op: a.acceso ? "spegni" : "accendi" }]); };
+    r.appendChild(b);
+    return r;
+  }
+  function disegnaLuci(d) {
+    var firma = JSON.stringify([d.luci, d.scene]);
+    if (firma === luciFirma) return;
+    luciFirma = firma;
+    var box = $("casa-luci"), sc = $("casa-scene"), stanza = null;
+    box.innerHTML = ""; sc.innerHTML = "";
+    d.scene.forEach(function (s) {
+      // tenendo premuto compare la domanda; il rilascio non conta, si cancella solo con un altro tocco
+      var b = eli("button", "", "🎬 " + s.nome), tieni, chiede = 0;
+      b.onclick = function () {
+        if (chiede === 1) { chiede = 2; return; }
+        if (chiede === 2) { api("/api/casa/scena", { togli: s.id }).then(disegnaLuci, function (e) { avviso(e.message); }); return; }
+        api("/api/casa/scena", { id: s.id }).then(function () { avviso("Scena " + s.nome); setTimeout(function () { leggiLuci(true); }, 2500); },
+          function (e) { avviso(e.message); });
+      };
+      b.onpointerdown = function () {
+        clearTimeout(tieni);
+        if (!chiede) tieni = setTimeout(function () { chiede = 1; b.textContent = "🗑 Cancella " + s.nome + "?"; }, 800);
+      };
+      b.onpointerup = b.onpointerleave = function () { clearTimeout(tieni); };
+      sc.appendChild(b);
+    });
+    if (d.luci.length) {
+      var salva = eli("button", "", "＋ Salva come scena");
+      salva.onclick = function () {
+        var nome = $("casa-testo").value.trim();
+        if (!nome) { avviso("Scrivi il nome della scena qui sotto, poi premi Salva"); $("casa-testo").focus(); return; }
+        chiudiTastiera();
+        api("/api/casa/scena", { salva: nome }).then(function (n) { $("casa-testo").value = ""; disegnaLuci(n); avviso("Scena salvata: " + nome); },
+          function (e) { avviso(e.message); });
+      };
+      sc.appendChild(salva);
+    }
+    d.luci.forEach(function (a) {
+      if (a.stanza !== stanza) {
+        stanza = a.stanza;
+        var t = eli("div", "titolo-stanza"), tutte = d.luci.filter(function (x) { return x.stanza === a.stanza && x.luce && x.raggiungibile; });
+        t.appendChild(eli("span", "", stanza || "Altre"));
+        if (stanza && tutte.length) {
+          var accese = tutte.some(function (x) { return x.acceso; }), b = eli("button", "", accese ? "Spegni la stanza" : "Accendi la stanza");
+          b.onclick = function () { cambiaLuci(tutte.map(function (x) { return { id: x.id, op: accese ? "spegni" : "accendi" }; })); };
+          t.appendChild(b);
+        }
+        box.appendChild(t);
+      }
+      box.appendChild(rigaLuce(a));
+    });
+  }
+  $("casa").onclick = function () {
+    costruisciCasa(); apriFinestra("finestra-casa");
+    if (!config.casa || !config.casa.pronta) return;
+    leggiLuci(true);
+    clearInterval(luciGiro);
+    luciGiro = setInterval(function () { if (aperta("finestra-casa")) leggiLuci(true); else clearInterval(luciGiro); }, 10000);
+  };
+
+  // ------------------------------------------------------------ audio del PC: uscita e volume delle app (audio_pc.py)
+  var audioTocco = 0, audioGiro = null, audioFirma = "";
+  function leggiAudio() {
+    return api("/api/audio").then(function (d) { if (Date.now() - audioTocco > 1500) disegnaAudio(d); }, function (e) {
+      audioFirma = ""; $("au-uscite").innerHTML = ""; $("au-volumi").innerHTML = "";
+      $("au-volumi").appendChild(eli("div", "s-nota", e.message));
+    });
+  }
+  function cambiaAudio(corpo) {
+    audioTocco = Date.now();
+    return api("/api/audio", corpo).then(function (d) { audioTocco = 0; disegnaAudio(d); if (corpo.uscita) avviso(d.messaggio); },
+      function (e) { audioTocco = 0; audioFirma = ""; avviso(e.message); leggiAudio(); });
+  }
+  function rigaVolume(id, nome, volume, muto) {
+    var r = eli("div", "riga-regola"), c = eli("input"), v = eli("span", "valore", volume + "%"), b = eli("button", muto ? "zitto" : "", muto ? "🔇" : "🔊");
+    r.appendChild(eli("span", "nome-r", nome));
+    c.type = "range"; c.min = 0; c.max = 100; c.value = volume;
+    c.setAttribute("aria-label", "Volume " + nome);
+    c.oninput = function () { audioTocco = Date.now(); v.textContent = c.value + "%"; };
+    c.onchange = function () { cambiaAudio({ app: id, volume: Number(c.value) }); };
+    b.setAttribute("aria-label", "Muto " + nome);
+    b.setAttribute("aria-pressed", muto ? "true" : "false");
+    b.onclick = function () { cambiaAudio({ app: id, muto: !muto }); };
+    r.appendChild(c); r.appendChild(v); r.appendChild(b);
+    return r;
+  }
+  function disegnaAudio(d) {
+    var firma = JSON.stringify([d.uscite, d.app, d.volume, d.muto]);
+    if (firma === audioFirma) return;
+    audioFirma = firma;
+    var u = $("au-uscite"), box = $("au-volumi");
+    u.innerHTML = ""; box.innerHTML = "";
+    d.uscite.forEach(function (x) {
+      if (x.virtuale && !x.scelta && !x.detta) return;       // uscite finte dei programmi di streaming
+      var b = eli("button", x.scelta ? "scelta" : "", (x.scelta ? "✓ " : "") + (x.detta || x.nome));
+      b.onclick = function () { cambiaAudio({ uscita: x.id }); };
+      u.appendChild(b);
+    });
+    if (d.volume !== null) box.appendChild(rigaVolume("", "Tutto il PC", d.volume, d.muto));
+    d.app.forEach(function (a) { box.appendChild(rigaVolume(a.id, a.nome, a.volume, a.muto)); });
+  }
+  $("audio").onclick = function () {
+    apriFinestra("finestra-audio");
+    leggiAudio();
+    clearInterval(audioGiro);
+    audioGiro = setInterval(function () { if (aperta("finestra-audio")) leggiAudio(); else clearInterval(audioGiro); }, 2500);
+  };
+
+  // ------------------------------------------------------------ sentinella in diretta: solo da un altro schermo
+  function quadroDiretta() {
+    if (!aperta("finestra-diretta")) { $("d-foto").removeAttribute("src"); return; }
+    fetch("/api/sentinella/diretta", { headers: { "X-Token": token } }).then(function (r) {
+      if (r.ok) return r.blob().then(function (b) {
+        var vecchio = $("d-foto").src;
+        $("d-foto").src = URL.createObjectURL(b);
+        if (vecchio) URL.revokeObjectURL(vecchio);
+        $("d-stato").textContent = "In diretta";
+      });
+      return r.json().then(function (j) { $("d-stato").textContent = j.errore; });
+    }).catch(function () { $("d-stato").textContent = "Pannello non raggiungibile"; })
+      .then(function () { setTimeout(quadroDiretta, 500); });
+  }
+  $("s-diretta").classList.toggle("nascosto", !!nativo);
+  $("s-diretta").onclick = function () { $("d-stato").textContent = "…"; apriFinestra("finestra-diretta"); quadroDiretta(); };
   $("casa-invia").onclick = function () {
     var t = $("casa-testo").value.trim();
     if (!t) return;
@@ -702,7 +862,7 @@
     var o = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
     return d.toDateString() === oggi.toDateString() ? o : d.getDate() + " " + MESI[d.getMonth()].slice(0, 3) + " " + o;
   }
-  function nomeEvento(ev) { return ev.tipo === "movimento" ? "Movimento" : ev.tipo === "ferma" ? "⚠ Sentinella ferma" : "Rumore"; }
+  function nomeEvento(ev) { return ev.cosa === "persona" ? "Persona" : ev.cosa === "animale" ? "Animale" : ev.tipo === "movimento" ? "Movimento" : ev.tipo === "ferma" ? "⚠ Sentinella ferma" : "Rumore"; }
   function fileEvento(ev, nome) {
     return "/api/sentinella/file?t=" + encodeURIComponent(token) + "&id=" + encodeURIComponent(ev.id) + "&nome=" + nome;
   }

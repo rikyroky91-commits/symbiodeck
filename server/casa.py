@@ -76,6 +76,12 @@ def _semplice(testo):
     return " ".join(re.sub(r"[^\w%' ]+", " ", t).split())
 
 
+def _stanza(nome):
+    """Il nome di una stanza come lo cerca piano_diretto (soggiorno = salone)."""
+    n = _semplice(nome)
+    return _ALTRE_STANZE.get(n, n)
+
+
 def _e_luce(a):
     return a["tipo"] in ("LIGHT", "SWITCH") or (a["tipo"] == "SMARTPLUG" and _LUCE.search(_semplice(a["nome"])))
 
@@ -109,6 +115,15 @@ def piano_diretto(comando, apparecchi):
             esatti.append(a)
         elif radice != nome and re.search(rf"\b{re.escape(radice)}\b", resto):
             simili.append(a)
+    # le stanze scelte dall'utente (impostazioni sul PC): "luci della camera" = le luci messe in Camera, a meno che la
+    # frase non ne nomini una precisa ("la luce della scrivania in camera")
+    in_stanza = [a for a in candidati if a.get("stanza") and _e_luce(a) and a.get("raggiungibile") is not False
+                 and re.search(rf"\b{re.escape(_stanza(a['stanza']))}\b", resto)]
+    if in_stanza:
+        nomi_stanze = {_stanza(a["stanza"]) for a in in_stanza}
+        precisi = [a for a in esatti + simili if _semplice(a["nome"]) not in nomi_stanze]
+        if not precisi and (_LUCE.search(resto) or resto in nomi_stanze):
+            return op, in_stanza, valore
     # "luce di natale 2" è solo quella; "luce di natale" sono la 1 e la 2
     gia = {re.sub(r"\s+\d+$", "", _semplice(a["nome"])) for a in esatti}
     per_nome = esatti + [a for a in simili if re.sub(r"\s+\d+$", "", _semplice(a["nome"])) not in gia]
@@ -124,6 +139,39 @@ def piano_diretto(comando, apparecchi):
         luci = [a for a in candidati if _e_luce(a) and a.get("raggiungibile") is not False]
         return (op, luci, valore) if luci else None
     return None
+
+
+MAX_SCENE = 12
+
+
+def stanze_valide(d):
+    """{id apparecchio: stanza} dalle impostazioni; vuota = nessuna stanza."""
+    if not isinstance(d, dict) or len(d) > 200:
+        raise ValueError("stanze non valide")
+    pulite = {str(k)[:300]: " ".join(str(v or "").split())[:30] for k, v in d.items()}
+    return {k: v for k, v in pulite.items() if v}
+
+
+def richieste_valide(elenco, noti):
+    """[{"id", "op", "valore"}] per gli apparecchi che si possono comandare da qui. noti: {id: apparecchio}."""
+    if not isinstance(elenco, list) or not 1 <= len(elenco) <= 100:
+        raise ValueError("nessuna luce da cambiare")
+    pronte = []
+    for r in elenco:
+        r = r if isinstance(r, dict) else {}
+        a, op = noti.get(r.get("id")), r.get("op")
+        if not a or a.get("tipo") not in TIPI_DIRETTI:
+            raise ValueError("questa luce non c'è più in Alexa")
+        if op not in ("accendi", "spegni", "luminosita"):
+            raise ValueError("comando sconosciuto")
+        if op == "luminosita" and "setBrightness" not in a.get("operazioni", ()):
+            raise ValueError(f"{a['nome']} non regola la luminosità")
+        try:
+            valore = max(1, min(100, int(r.get("valore")))) if op == "luminosita" else None
+        except (TypeError, ValueError):
+            raise ValueError("la luminosità va da 1 a 100") from None
+        pronte.append({"id": a["id"], "op": op, "valore": valore})
+    return pronte
 
 
 def pulsanti_validi(elenco):
@@ -661,6 +709,8 @@ class Casa:
         self._letti_alle = 0.0
         self.errore = None
         self.ultimo = None           # {"comando", "ora", "ok"}
+        self.stanze = dict           # chiamate dal pannello: {id: stanza} e [scene] della configurazione
+        self.scene = list
 
     # ------------------------------------------------------------ libreria e ciclo asyncio
     def installata(self):
@@ -854,6 +904,8 @@ class Casa:
         comando = pulisci_comando(comando)
         if comando.lower().startswith("routine:"):   # pulsante o passo "routine:Buonanotte": una routine di Alexa
             return dict(self.routine(comando[8:], da=da), comando=comando)
+        if comando.lower().startswith("scena:"):     # pulsante o passo "scena:Film": una scena salvata dal tablet
+            return dict(self.esegui_scena(comando[6:], da=da), comando=comando)
         routine = self._routine_uguale(comando)
         if routine:
             return dict(self.routine(routine, da=da), comando=comando)
@@ -896,11 +948,86 @@ class Casa:
         self._apparecchi = (time.time(), elenco)
         return elenco
 
+    # ------------------------------------------------------------ luci dal tablet, stanze e scene (2026-12-23)
+    def _con_stanze(self, elenco):
+        stanze = self.stanze() or {}
+        return [dict(a, stanza=stanze.get(a["id"], "")) for a in elenco]
+
+    def luci(self, aggiorna=False):
+        """Quello che si vede nella finestra Casa: stato vero, luminosità e stanza. Rilegge al massimo ogni 8 s, così
+        una finestra lasciata aperta non riempie Amazon di richieste."""
+        cache = getattr(self, "_apparecchi", None)
+        elenco = self.apparecchi(aggiorna=bool(aggiorna and (not cache or time.time() - cache[0] >= 8)))
+        luci = [{"id": a["id"], "nome": a["nome"], "acceso": a.get("acceso"), "stanza": a["stanza"], "luce": bool(_e_luce(a)),
+                 "raggiungibile": a.get("raggiungibile") is not False, "luminosita": a.get("luminosita"),
+                 "regola": "setBrightness" in a.get("operazioni", ())}
+                for a in self._con_stanze(elenco) if a.get("tipo") in TIPI_DIRETTI and a.get("nome")]
+        luci.sort(key=lambda a: (not a["stanza"], a["stanza"].lower(), not a["luce"], a["nome"].lower()))
+        return {"luci": luci, "scene": [{"id": s["id"], "nome": s["nome"]} for s in self.scene() or []],
+                "letto": self._apparecchi[0]}
+
+    def cambia_luci(self, richieste, da="tablet"):
+        """Accende, spegne o regola gli apparecchi scelti. Lo stato vero lo rilegge chi chiama dopo un paio di secondi."""
+        noti = {a["id"]: a for a in self.apparecchi()}
+        pronte = richieste_valide(richieste, noti)
+        esito = self._chiama("imposta", richieste=pronte)
+        fatti, errori = set(esito.get("fatti") or []), esito.get("errori") or {}
+        for r in pronte:
+            if r["id"] in fatti:                     # intanto si mostra quello chiesto
+                a = noti[r["id"]]
+                a["acceso"] = r["op"] != "spegni"
+                if r["op"] == "luminosita":
+                    a["luminosita"] = r["valore"]
+        self.ultimo = {"comando": f"{len(pronte)} luci dal tablet", "ora": time.time(), "ok": bool(fatti)}
+        self.log(f"casa ({da}): " + ", ".join(f"{noti[r['id']]['nome']} {r['op']} {r['valore'] or ''}".strip() for r in pronte)
+                 + (f"; errori: {errori}" if errori else ""))
+        # la prossima lettura dev'essere vera, non quella di prima del comando
+        self._apparecchi = (time.time() - 8, self._apparecchi[1])
+        if not fatti:
+            raise ValueError("Alexa non ha cambiato niente: "
+                             + ("; ".join(f"{noti[i]['nome'] if i in noti else i}: {m}" for i, m in errori.items()) or "nessuna risposta"))
+        return {"ok": True, "fatti": [noti[i]["nome"] for i in fatti if i in noti],
+                "non_cambiati": [noti[r["id"]]["nome"] for r in pronte if r["id"] not in fatti]}
+
+    def nuova_scena(self, nome, scene):
+        """Le luci come sono adesso, con un nome. Restituisce l'elenco nuovo (chi chiama lo salva)."""
+        nome = " ".join(str(nome or "").split())[:30]
+        if len(nome) < 2:
+            raise ValueError("dai un nome alla scena")
+        stati = []
+        for a in self.apparecchi(aggiorna=True):
+            if a.get("tipo") not in TIPI_DIRETTI or not _e_luce(a) or a.get("acceso") is None or a.get("raggiungibile") is False:
+                continue
+            if a["acceso"] and "setBrightness" in a.get("operazioni", ()) and a.get("luminosita"):
+                stati.append({"id": a["id"], "op": "luminosita", "valore": a["luminosita"]})
+            else:
+                stati.append({"id": a["id"], "op": "accendi" if a["acceso"] else "spegni", "valore": None})
+        if not stati:
+            raise ValueError("Alexa non dice lo stato di nessuna luce")
+        altre = [s for s in scene or [] if _semplice(s["nome"]) != _semplice(nome)]
+        if len(altre) >= MAX_SCENE:
+            raise ValueError(f"al massimo {MAX_SCENE} scene")
+        return altre + [{"id": f"s{int(time.time() * 1000)}", "nome": nome, "stati": stati}]
+
+    def esegui_scena(self, nome, da="pannello"):
+        """Una scena per id o per nome. Le luci tolte da Alexa nel frattempo si saltano."""
+        voluta = _semplice(nome)
+        s = next((x for x in self.scene() or [] if x["id"] == str(nome).strip() or _semplice(x["nome"]) == voluta), None)
+        if not s:
+            raise ValueError(f"nessuna scena si chiama \"{str(nome).strip()[:40]}\"")
+        noti = {a["id"]: a for a in self.apparecchi()}
+        stati = [r for r in s["stati"] if r["id"] in noti]
+        # chi va regolato si accende anche: la luminosità da sola non accende tutte le lampadine
+        accese = [{"id": r["id"], "op": "accendi"} for r in stati if r["op"] == "luminosita"]
+        if accese:
+            self.cambia_luci(accese, da)
+        return dict(self.cambia_luci(stati, da), scena=s["nome"])
+
     def _diretto(self, comando, da):
         """"spegni tutte le luci", "accendi salone e cucina", "luce del salone al 30%": gli apparecchi giusti si
         comandano direttamente e poi si rilegge lo stato. None se la frase non è per loro (va ad Alexa come testo)."""
         try:
-            elenco = self.apparecchi()
+            elenco = self._con_stanze(self.apparecchi())
         except ValueError as e:
             self.log("casa: apparecchi non letti, mando il testo:", e)
             return None

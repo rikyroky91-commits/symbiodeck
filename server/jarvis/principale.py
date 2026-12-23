@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, bacchetta, casa_voce, chi_parla, diario, fine_turno, gemini, istantanei, lezioni, \
+from . import annulla, audio, audio_voce, bacchetta, casa_voce, chi_parla, diario, fine_turno, gemini, istantanei, lezioni, \
     llm_locale, memoria, muse, note_app, profili, schede, tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale, SintesiMaschile
@@ -1004,6 +1004,14 @@ class Jarvis:
         self.di(frase_rapporto(stato_pannello()))
         self._torna_libero()
 
+    def comanda_audio(self, corpo):
+        """"Jarvis, metti l'audio sulle cuffie", "volume di Discord al 30": lo fa il pannello (server/audio_pc.py)."""
+        log("audio (locale):", json.dumps(corpo, ensure_ascii=False)[:120])
+        self.evento(azione="Audio del PC")
+        ok, dettaglio = audio_voce.manda(corpo, token_pannello()[0])
+        self.di(f"{dettaglio}." if ok else f"Non ci sono riuscito: {dettaglio}.")
+        self._torna_libero()
+
     def comanda_casa(self, comando, dire=True):
         """"Jarvis, spegni le luci del soggiorno": il comando va ad Alexa attraverso il pannello (server/casa.py)."""
         log("casa (locale):", comando)
@@ -1815,6 +1823,11 @@ class Jarvis:
             return True
         if getattr(self, "ultron_attiva", False) and ultron.VEDI.match(t):
             threading.Thread(target=self.vedi, daemon=True).start()
+            return True
+        # volume delle app e uscita audio del PC: prima di Alexa, che si prenderebbe "metti l'audio sulla tv"
+        suono = audio_voce.capisci(t)
+        if suono:
+            threading.Thread(target=self.comanda_audio, args=(suono,), daemon=True).start()
             return True
         # luci e TV di casa: dritte ad Alexa, senza nessun modello (anche in modalità privata: la frase va solo ad
         # Amazon, come se l'avessi detta all'Echo)

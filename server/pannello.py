@@ -53,9 +53,11 @@ import lhm
 import lingue
 import modello_locale
 import rileva
+import riconosci
 import risveglio
 import sequenze
 import automazioni
+import audio_pc
 import avvio_normale
 import sessione_gioco
 import storico_gioco
@@ -1795,6 +1797,8 @@ class Gestore(BaseHTTPRequestHandler):
         c = getattr(self.server, "casa", None)
         if c is None:
             c = self.server.casa = casa_alexa.Casa(QUI, log)
+        c.stanze = lambda: self.server.cfg.get("casa_stanze") or {}
+        c.scene = lambda: self.server.cfg.get("casa_scene") or []
         return c
 
     def holodesk(self):
@@ -2038,8 +2042,18 @@ class Gestore(BaseHTTPRequestHandler):
                                     "wol": schede_per_tablet(self.client_address[0]),
                                     "casa": self.casa().per_pannello(cfg),
                                     "versione": self.server.campionatore.versione_config})
+        if u.path == "/api/audio":
+            try:
+                return self.manda(200, audio_pc.stato(cfg.get("audio_nomi")))
+            except ValueError as e:
+                return self.manda(503, {"errore": str(e)})
         if u.path == "/api/elenco-app":
             return self.manda(200, catalogo())
+        if u.path == "/api/casa/luci":
+            try:
+                return self.manda(200, self.casa().luci(aggiorna=(q.get("aggiorna") or [""])[0] == "1"))
+            except ValueError as e:
+                return self.manda(503, {"errore": str(e)})
         if u.path == "/api/casa":
             s = self.casa().stato(aggiorna=livello == "pc" and (q.get("aggiorna") or [""])[0] == "1")
             return self.manda(200, dict(s, pulsanti=casa_alexa.pulsanti(cfg)))
@@ -2054,7 +2068,9 @@ class Gestore(BaseHTTPRequestHandler):
                 quanti = max(1, min(200, int((q.get("quanti") or ["60"])[0])))
             except ValueError:
                 quanti = 60
+            ric = getattr(self.server, "riconosci", None)
             return self.manda(200, {"imp": s.impostazioni(), "tablet": s.stato_tablet(), "non_visti": s.non_visti,
+                                    "riconoscimento": ric.stato() if ric else None,
                                     "eventi": s.elenco(quanti)})
         if u.path == "/api/gesti":
             return self.manda(200, self.server.gesti.stato())
@@ -2068,6 +2084,11 @@ class Gestore(BaseHTTPRequestHandler):
             if not f:
                 return self.manda(404, {"errore": "nessun fotogramma"})
             return self.manda(200, f[0], "image/jpeg", {"X-Rotazione": str(int(f[1]) % 360)})
+        if u.path == "/api/sentinella/diretta":
+            jpeg, perche = self.server.sentinella.diretta(self.client_address[0])
+            if jpeg:
+                return self.manda(200, jpeg, "image/jpeg", {"Cache-Control": "no-store"})
+            return self.manda(503, {"errore": perche})
         if u.path == "/api/sentinella/file":
             f = self.server.sentinella.file((q.get("id") or [""])[0], (q.get("nome") or [""])[0])
             if not f:
@@ -2285,6 +2306,8 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(401, {"errore": "token mancante o sbagliato"})
         if u.path == "/api/sentinella/file":
             return self.file_sentinella(q)
+        if u.path == "/api/sentinella/diretta":
+            return self.diretta_sentinella()
         if u.path == "/api/gesti/fotogramma":
             return self.fotogramma_gesti(q)
         try:
@@ -2315,6 +2338,12 @@ class Gestore(BaseHTTPRequestHandler):
                 else:
                     st.segna(dati.get("testo"))
                 return self.manda(200, {"storico": st.per_pagina()})
+            if u.path == "/api/audio":   # dal tablet o da Jarvis: uscita, volume e muto di un'app o di tutto il PC
+                return self.manda(200, audio_pc.comanda(dati, self.server.cfg.get("audio_nomi")))
+            if livello == "pc" and u.path == "/api/pc/audio/nomi":
+                self.server.cfg["audio_nomi"] = audio_pc.pulisci_nomi(dati.get("nomi"))
+                salva_config(self.server.cfg)
+                return self.manda(200, {"nomi": self.server.cfg["audio_nomi"]})
             if u.path == "/api/abitudini/accetta":
                 return self.manda(200, self.accetta_abitudine(dati, livello))
             if u.path == "/api/abitudini/rifiuta":
@@ -2322,6 +2351,14 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, {"ok": True})
             if u.path == "/api/casa":   # dal tablet, da Jarvis o dalle impostazioni: un comando ad Alexa
                 return self.manda(200, self.comando_casa(dati))
+            if u.path == "/api/casa/luci":   # dal tablet: accendi, spegni, luminosità
+                return self.manda(200, self.casa().cambia_luci(dati.get("luci")))
+            if u.path == "/api/casa/scena":
+                return self.manda(200, self.scena_casa(dati))
+            if livello == "pc" and u.path == "/api/pc/casa/stanze":
+                self.server.cfg["casa_stanze"] = casa_alexa.stanze_valide(dati.get("stanze"))
+                salva_config(self.server.cfg)
+                return self.manda(200, self.casa().luci())
             if u.path == "/api/casa/azione":   # liste, sveglie, sensori, annunci, routine, musica (casa.py)
                 return self.manda(200, self.casa().azione(dati))
             if livello == "pc" and u.path == "/api/pc/casa/accedi":
@@ -2332,6 +2369,8 @@ class Gestore(BaseHTTPRequestHandler):
                 return self.manda(200, self.casa().esci())
             if livello == "pc" and u.path == "/api/pc/casa/dispositivo":
                 return self.manda(200, self.casa().scegli_dispositivo(dati.get("nome")))
+            if livello == "pc" and u.path == "/api/pc/sentinella/riconoscimento":   # scarica il modello (3,8 MB)
+                return self.manda(200, self.server.riconosci.installa())
             if u.path.startswith("/api/sentinella/"):
                 return self.api_sentinella(u.path, dati)
             if u.path == "/api/ultron":   # da Jarvis ("attiva modalità Ultron") o dalle impostazioni
@@ -2550,6 +2589,17 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(200, s.riassunto())
         return self.manda(404, {"errore": "non trovato"})
 
+    def diretta_sentinella(self):
+        """Un fotogramma della diretta dal tablet: resta in memoria finché qualcuno guarda."""
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 2**20:
+            self.close_connection = True
+            return self.manda(413, {"errore": "fotogramma troppo grande"})
+        try:
+            return self.manda(200, self.server.sentinella.ricevi_diretta(self.rfile.read(n) if n else b""))
+        except ValueError as e:
+            return self.manda(400, {"errore": str(e)})
+
     def file_sentinella(self, q):
         """Un file di un evento della sentinella (foto, fotogramma, audio), corpo grezzo."""
         n = int(self.headers.get("Content-Length") or 0)
@@ -2649,6 +2699,17 @@ class Gestore(BaseHTTPRequestHandler):
                 raise ValueError("azione di Jarvis sconosciuta")
             return {"ok": True, "riaperto": riapri_jarvis()}
         raise ValueError("azione sconosciuta")
+
+    def scena_casa(self, d):
+        """{"id"} la avvia, {"salva": nome} salva le luci come sono adesso, {"togli": id} la cancella."""
+        cfg, casa = self.server.cfg, self.casa()
+        if d.get("salva") or d.get("togli"):
+            scene = cfg.get("casa_scene") or []
+            cfg["casa_scene"] = casa.nuova_scena(d["salva"], scene) if d.get("salva") else \
+                [s for s in scene if s["id"] != d["togli"]]
+            salva_config(cfg)
+            return casa.luci()
+        return casa.esegui_scena(d.get("id") or "", da="tablet")
 
     def comando_casa(self, d):
         """{"id": "c2"} (un pulsante della finestra Casa) oppure {"comando": "spegni la tv"}."""
@@ -3016,7 +3077,8 @@ def notifica_sentinella(ev, foto=None):
     """La notifica di Windows di un evento della sentinella: testo fisso, nessun modello."""
     tipo = ev.get("tipo")
     titolo = ("⚠ Sentinella ferma" if tipo == "ferma" else
-              "🛡 Sentinella: " + ("movimento" if tipo == "movimento" else "rumore"))
+              "🛡 Sentinella: " + (ev.get("cosa") if ev.get("cosa") in ("persona", "animale") else
+                                  "movimento" if tipo == "movimento" else "rumore"))
     testo = descrivi_sentinella(ev)
     testo = testo[0].upper() + testo[1:]
     if ev.get("ritardo", 0) > 120:
@@ -3649,6 +3711,8 @@ def main():
     srv.cfg = cfg
     srv.campionatore = camp
     srv.sentinella = SENTINELLA
+    srv.riconosci = riconosci.Riconoscitore(log=log)
+    SENTINELLA.guarda = srv.riconosci.guarda
     srv.gesti = gesti
     srv_pronto["srv"] = srv
     srv.casa = casa_alexa.Casa(QUI, log)
