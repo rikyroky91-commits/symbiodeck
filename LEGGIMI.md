@@ -2865,11 +2865,17 @@ Richiesta dell'utente: «lavori ai prossimi».
   avvisava sempre); ora si abbinano per forma. Una foto di persona dà 0,74, gli sfondi astratti di Windows fino a 0,58:
   la soglia resta 0,45, meglio un avviso in più. 25 ms a foto. Animali e foto della sentinella vere non provati.
 
+- **App 1.18.0** (codice 31, 2026-12-24): manda la vista in diretta. Installata sul tablet vero, si avvia e si ricollega al PC;
+  **non provata** la diretta, perché la sentinella era spenta. `--installa` si è fermato durante il riavvio: appena il tablet
+  torna, `carica.py` fa `adb root` e taglia il comando in attesa. In quel caso mancano gli ultimi passaggi dello script
+  (schermata iniziale, permessi, Doze): si ripetono a mano. La chiave di firma buona è solo nella cartella principale: in un
+  worktree lo script ne crea una nuova e l'APK non si installerebbe come aggiornamento.
+
 ## Pubblicazione su GitHub
 Ogni miglioramento si pubblica su https://github.com/rikyroky91-commits/symbiodeck (`main`): LEGGIMI aggiornato,
 controllo che nel diff non ci siano segreti (config.json, chiave di firma, build e log restano fuori), commit e
 push. Se cambia l'app del tablet: nuova versione in `costruisci.py`, APK generico (`--generico`) e release
-`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.17.1 (2026-12-20, il tablet riaccende davvero lo schermo quando si accende il PC); app iPhone/Watch: `jarvis-ios-N`.
+`vX.Y.Z` con `PannelloPC.apk`. Ultima release: v1.18.0 (2026-12-24, vista in diretta della sentinella); app iPhone/Watch: `jarvis-ios-N`.
 La release si crea con l'APK già allegato (`gh release create vX.Y.Z PannelloPC.apk`): il tag fa partire la
 compilazione di `Symbiodeck.exe` e `Symbiodeck-Setup.exe`, che si aggiungono alla stessa release. Senza APK il flusso si
 ferma, perché README e configurazione guidata mandano a «latest» per scaricarlo.
