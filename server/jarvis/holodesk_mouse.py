@@ -11,6 +11,9 @@ click in modo preciso e si sposta o resta premuto», «deve funzionare come un m
   - due clic vicini entro 1 s = **doppio clic** nello STESSO punto del primo (apre cartelle e file);
   - ti sposti di più = **trascina**: col dito vero di Windows (scorre pagine e liste) o col mouse
     su file, cartelle, schede e barre del titolo (li sposta), a seconda di cosa c'è sotto;
+  - **scorrere un elenco** (Esplora file, chat, elenchi dei siti), come su un tablet: su o giù subito = scorre; di
+    lato, o fermo 0,6 s («PRESO») e poi dove vuoi = prende la voce e la sposta. Prima la prendeva sempre
+    (2026-12-25: «come faccio a scorrere giu con le mani?»);
   - tieni fermo 1 s = **tasto destro**.
   Misurato dal vivo il 2026-12-19: un pizzico «da clic» sposta la mano fino a 0,34 palmi (200-500 px sullo
   schermo): con la soglia in pixel ogni clic diventava un trascinamento.
@@ -75,6 +78,7 @@ _SWP_NOZORDER = 0x0004
 _SWP_NOACTIVATE = 0x0010
 
 EXPLORER = {"CabinetWClass", "ExploreWClass", "Progman", "WorkerW"}
+SCRIVANIA = {"Progman", "WorkerW"}      # il desktop non scorre: trascinare sposta sempre le icone
 
 
 def _dimensione_schermo() -> tuple[int, int]:
@@ -224,6 +228,17 @@ class _DriverReale:
     def rotella(self, delta: int) -> None:
         if _user32 is not None and delta:
             _user32.mouse_event(_MOUSEEVENTF_WHEEL, 0, 0, int(delta) & 0xFFFFFFFF, 0)
+
+    def pixel_per_scatto(self) -> float:
+        """Quanti pixel scorre Esplora file con uno scatto di rotella (120), nelle coordinate di questo processo.
+        Misurato il 2026-12-25: circa 100 pixel al 100%, con le 3 righe per scatto di serie."""
+        try:
+            righe = ctypes.c_uint(3)
+            _user32.SystemParametersInfoW(0x0068, 0, ctypes.byref(righe), 0)      # SPI_GETWHEELSCROLLLINES
+            quante = righe.value if 1 <= righe.value <= 20 else 3
+            return 100.0 * quante / 3 * max(96, _user32.GetDpiForSystem()) / 96
+        except (AttributeError, OSError):
+            return 100.0
 
     def zoom_ctrl(self, passi: int) -> None:
         if _user32 is None or not passi:
@@ -386,7 +401,13 @@ class MouseManiVR:
     DISTANZA_DUE_DITA = 260     # pixel tra le due dita virtuali all'inizio di un pinch a due mani («dita»)
     PASSI_ZOOM = 6              # passi di Ctrl+rotella per raddoppio (logaritmico) della distanza tra le mani
     ASPETTO_CAMERA = 16 / 9     # l'inquadratura analizzata è 640×360
-    TRASCINA_COL_MOUSE = {"ListItem", "TreeItem", "DataItem", "TitleBar", "TabItem", "HeaderItem"}
+    TRASCINA_COL_MOUSE = {"TitleBar", "TabItem", "HeaderItem", "ScrollBar"}       # sempre, in ogni direzione
+    VOCI_ELENCO = {"ListItem", "TreeItem", "DataItem"}      # su o giù scorre, di lato o dopo una sosta si prende
+    PRENDI_VOCE_S = 0.6         # fermo così a lungo prima di muoversi = prende la voce invece di scorrere
+    MOSSO_PALMI = 0.15          # quanto si deve spostare la mano per non essere più «ferma»
+    DESTRO_FERMA_S = 0.2        # il tasto destro aspetta che la mano sia ferma da così: chi sta partendo vuole trascinare
+    SCATTO_ROTELLA = 20         # un sesto di scatto: fluido, e accettato da Esplora file
+    GUADAGNO_ROTELLA = 1.5      # l'elenco scorre una volta e mezza la strada della mano: meno bracciate
 
     def __init__(self, driver=None, orologio=time.monotonic, margine: float = 0.30, deadzone_px: float = 2.0):
         self.driver = driver or _DriverReale()
@@ -452,6 +473,9 @@ class MouseManiVR:
         self._t_giu = 0.0
         self._libero = 0
         self._bers_giu = None
+        self._sosta = (0.0, 0.0, 0.0)   # dove e da quando la mano è ferma, durante il pizzico
+        self._sosta_max = 0.0           # la sosta più lunga di questo pizzico
+        self._rot_y, self._rot_resto = None, 0.0
         self._tap_t = 0.0
         self._tap_xy = (0.0, 0.0)
         self._tap_rect = None
@@ -592,6 +616,23 @@ class MouseManiVR:
             elif fase in ("su", "annulla"):
                 self.driver.sinistra_su()
             self._ultimo_xy_inviato = (x, y)
+        elif self._drag_tipo == "rotella":
+            # il puntatore resta sull'elenco (la rotella va alla finestra sotto il puntatore), il contenuto segue la mano
+            fermo = self._dentro(*self._c0)
+            if fase == "giu":
+                self.driver.sposta(*fermo)
+                self._rot_y, self._rot_resto = None, 0.0
+            elif fase == "muovi":
+                if self._rot_y is not None:
+                    px = getattr(self.driver, "pixel_per_scatto", lambda: 100.0)()
+                    self._rot_resto += (self._c[1] - self._rot_y) * 120 / max(1.0, px) * self.GUADAGNO_ROTELLA
+                    # scatti tutti uguali: con taglie diverse Esplora file perde fino a un quarto della strada (misurato)
+                    d = self.SCATTO_ROTELLA if self._rot_resto > 0 else -self.SCATTO_ROTELLA
+                    while abs(self._rot_resto) >= self.SCATTO_ROTELLA:
+                        self._rot_resto -= d
+                        self.driver.rotella(d)
+                self._rot_y = self._c[1]
+            self._ultimo_xy_inviato = fermo
 
     def _solleva_tutto(self, annulla: bool = False) -> None:
         fase = "annulla" if annulla else "su"
@@ -1129,23 +1170,46 @@ class MouseManiVR:
         self._drag_tipo = ""
         self._libero = 0
         self._bers_giu = bers
+        self._sosta, self._sosta_max = (*self._cam0, t), 0.0
+        if (bers is None and self.bersagli is not None and not getattr(self.driver, "virtuale", False)
+                and self._classe_sotto() in EXPLORER):
+            self.bersagli.richiedi(px, py)      # con Maverick spento nessuno l'ha letto: serve per scorrere o spostare
         self._giu = True
         self._segna_hud("PRESA", 0.4)
 
-    def _tipo_trascinamento(self) -> str:
-        """Dito vero (scorre pagine e liste) o mouse (sposta file, cartelle, schede, finestre) secondo cosa c'è
-        sotto: è qui che la mira assistita «traduce» il gesto."""
-        if not getattr(self.driver, "tocco_pronto", False):
-            return "mouse"
-        b = self._bers_giu or {}
-        if b.get("tipo") in self.TRASCINA_COL_MOUSE:
-            return "mouse"
+    def _classe_sotto(self) -> str:
         try:
-            if self.driver.classe_finestra(*self._dentro(*self._c0)) in EXPLORER:
-                return "mouse"          # desktop ed Esplora file: trascinare sposta le icone
+            return self.driver.classe_finestra(*self._dentro(*self._c0)) or ""
         except Exception:
-            pass
-        return "tocco"
+            return ""
+
+    def _scorribile(self) -> tuple[bool, str]:
+        """(sotto c'è una voce che si può sia scorrere sia prendere, classe della finestra)."""
+        b = self._bers_giu
+        classe = self._classe_sotto()
+        if b is None and self.bersagli is not None and classe in EXPLORER:
+            b = self._bers_giu = self.bersagli.ultimo(*self._c0, eta_max=2.0, dist_max=2.0)
+        b = b or {}
+        tipo, zona = b.get("tipo") or "", b.get("zona", "elenco")
+        if tipo in self.TRASCINA_COL_MOUSE or zona in ("barra", "titolo") or classe in SCRIVANIA:
+            return False, classe
+        # in Esplora file fuori dall'elenco (titolo, comandi, percorso) resta il trascinamento di sempre
+        return (zona == "elenco" if classe in EXPLORER else tipo in self.VOCI_ELENCO), classe
+
+    def _tipo_trascinamento(self, dx: float = 1.0, dy: float = 0.0, ferma_s: float = 0.0) -> str:
+        """Dito vero (scorre pagine e liste), rotella (scorre Esplora file, dove il dito vero non serve) o mouse (sposta
+        file, cartelle, schede, finestre) secondo cosa c'è sotto e come parte la mano: è qui che la mira assistita
+        «traduce» il gesto. dx, dy = spostamento della mano; ferma_s = quanto è rimasta ferma prima di muoversi."""
+        dito = bool(getattr(self.driver, "tocco_pronto", False))
+        voce, classe = self._scorribile()
+        if voce:
+            if ferma_s >= self.PRENDI_VOCE_S or abs(dy) < 1.2 * abs(dx):
+                return "mouse"
+            return "rotella" if classe in EXPLORER or not dito else "tocco"
+        b = self._bers_giu or {}
+        if classe in EXPLORER or b.get("tipo") in self.TRASCINA_COL_MOUSE or b.get("zona") in ("barra", "titolo"):
+            return "mouse"
+        return "tocco" if dito else "mouse"
 
     def _passo_giu(self, m0, altra, t) -> None:
         if self.menu is not None:
@@ -1167,15 +1231,23 @@ class MouseManiVR:
             self._libero = 0
             cur = m0.get("cursore") or [0.5, 0.5]
             # in altezze dell'inquadratura, come il palmo: di lato il fotogramma è 16:9
-            palmi = (math.hypot((float(cur[0]) - self._cam0[0]) * self.ASPETTO_CAMERA, float(cur[1]) - self._cam0[1])
-                     / max(0.02, self._palmo0))
+            dx, dy = (float(cur[0]) - self._cam0[0]) * self.ASPETTO_CAMERA, float(cur[1]) - self._cam0[1]
+            palmi = math.hypot(dx, dy) / max(0.02, self._palmo0)
+            # la sosta si misura da dove la mano si è fermata, non dal pizzico: chiudendo le dita la mano si sposta sempre
+            sx, sy, da = self._sosta
+            if (math.hypot((float(cur[0]) - sx) * self.ASPETTO_CAMERA, float(cur[1]) - sy)
+                    > self.MOSSO_PALMI * max(0.02, self._palmo0)):
+                self._sosta = (float(cur[0]), float(cur[1]), t)
+            else:
+                self._sosta_max = max(self._sosta_max, t - da)
             attesa = self.PRENDI_PAGINA_S if getattr(self.driver, "virtuale", False) else self.TIENI_DESTRO_S
             self._tenuta = 0.0 if self._drag_tipo else min(1.0, max(0.0, (t - self._t_giu - 0.2) / (attesa - 0.2)))
             if not self._drag_tipo:
                 if palmi > self.SOGLIA_PALMI:
-                    self._drag_tipo = self._tipo_trascinamento()
+                    self._drag_tipo = self._tipo_trascinamento(dx, dy, self._sosta_max)
                     self._drag("giu")
-                    self._segna_hud("TRASCINA", 0.5)
+                    scorre = self._drag_tipo == "rotella" or (self._drag_tipo == "tocco" and abs(dy) > abs(dx))
+                    self._segna_hud("SCORRI" if scorre else "TRASCINA", 0.5)
                 elif getattr(self.driver, "virtuale", False) and t - self._t_giu >= self.PRENDI_PAGINA_S:
                     # sulla pagina il tasto destro non serve: la presa tenuta ferma «prende» (come la pressione
                     # lunga di un tablet) e poi la mano porta la cartella dove vuoi (2026-12-20: le prese ferme
@@ -1184,7 +1256,7 @@ class MouseManiVR:
                     self._drag("giu")
                     self._segna_hud("PRESO", 0.6)
                     return
-                elif t - self._t_giu >= self.TIENI_DESTRO_S:
+                elif t - self._t_giu >= self.TIENI_DESTRO_S and t - self._sosta[2] >= self.DESTRO_FERMA_S:
                     x, y = self._dentro(*self._c0)
                     self.driver.sposta(x, y)
                     self.driver.clic_destro()
@@ -1194,6 +1266,8 @@ class MouseManiVR:
                     self._segna_hud("CLIC DESTRO", 0.8)
                     return
                 else:
+                    if self._sosta_max >= self.PRENDI_VOCE_S and self._scorribile()[0]:
+                        self._segna_hud("PRESO", 0.3)
                     return              # presa ferma: il punto resta bloccato
             self._precisa(m0, t)
             rx, ry = self._schermo_f(*cur, segui=False)

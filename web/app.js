@@ -530,7 +530,8 @@
   var GESTI = [
     ["🖐️", "Muovi la mano", "Il cursore la segue. Vicino a un pulsante rallenta: diventa più preciso."],
     ["🤏", "Pizzica e lascia", "Pollice e indice uniti per un istante: è il clic. Due volte di fila: doppio clic."],
-    ["🤏", "Pizzica, tieni e muovi", "Trascini file, finestre e pagine. Riapri le dita per lasciare."],
+    ["🤏↕︎", "Pizzica e alza la mano: scorri", "La pagina scende, come col dito sul telefono. Abbassa la mano per risalire. Vale anche in Esplora file."],
+    ["🤏", "Pizzica, tieni e muovi", "Trascini file e finestre. In un elenco parti di lato, oppure tieni fermo un attimo prima di muoverti. Riapri le dita per lasciare."],
     ["✊", "Pugno fermo su una finestra", "La prendi e la sposti. Portala su un bordo per agganciarla a metà schermo."],
     ["✌️", "Vittoria tenuta ferma", "Apre il menu attorno alla mano: Start, finestre, tastiera, Jarvis e altro."],
     ["🤏🤏", "Due pizzichi insieme", "Allontanali o avvicinali per ingrandire e rimpicciolire."]

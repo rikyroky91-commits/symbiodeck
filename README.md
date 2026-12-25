@@ -193,7 +193,8 @@ comes from Meta Quest and Apple Vision Pro.
 |---|---|
 | Move your hand | Moves the pointer. Slow down and it gets more precise |
 | Pinch and release | Click. Twice in a row: double click |
-| Pinch, hold and move | Drag files, panels and pages |
+| Pinch and raise your hand | Scrolls down, like a finger on a phone. Lower it to go back up. In File Explorer too |
+| Pinch, hold and move | Drag files and panels. In a list start sideways, or hold still for a moment before moving |
 | Still fist on a window | Grab it and move it. At the side edge it snaps to half the screen, at the top it fills it |
 | Two hands pinching | Move them apart to zoom in, together to zoom out |
 | Victory sign, held still | Opens the menu around your hand |

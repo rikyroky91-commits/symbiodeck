@@ -189,6 +189,7 @@ button { cursor: pointer; }
   box-shadow: 0 16px 42px rgba(0,0,0,.6);
 }
 .tutorial.mostra { display: block; }
+.tutorial { max-height: calc(100vh - 88px); overflow-y: auto; }
 .tutorial h3 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
 .tut-passi { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .tut-passi li {

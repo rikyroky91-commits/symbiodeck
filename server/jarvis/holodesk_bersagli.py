@@ -21,6 +21,8 @@ TIPI_CLICCABILI = {
     "TreeItemControl", "TabItemControl", "CheckBoxControl", "RadioButtonControl", "ComboBoxControl",
     "EditControl", "DataItemControl", "HeaderItemControl", "TitleBarControl",
 }
+ZONE = {"ScrollBarControl": "barra", "TitleBarControl": "titolo", "ListControl": "elenco", "TreeControl": "elenco",
+        "DataGridControl": "elenco", "TableControl": "elenco"}
 RAGGIO_ANELLO = 22          # pixel logici attorno al punto dove si cerca un bersaglio se sotto non c'è niente
 
 
@@ -115,8 +117,26 @@ class LettoreBersagli:
             c = c.GetParentControl()
         return None
 
+    def _zona(self, auto, x: float, y: float) -> str:
+        """Di che cosa fa parte il punto: "barra" (di scorrimento), "titolo", "elenco" o "". In Esplora file il nome di un
+        file è una casella di testo dentro una voce, e la barra del titolo è troppo larga per essere un bersaglio
+        (misurato il 2026-12-25): il solo tipo del bersaglio non basta a decidere se un trascinamento scorre."""
+        f = self._fattore
+        c = auto.ControlFromPoint(int(x * f), int(y * f))
+        for _ in range(5):
+            if c is None:
+                break
+            z = ZONE.get(c.ControlTypeName)
+            if z:
+                return z
+            c = c.GetParentControl()
+        return ""
+
     def _cerca(self, auto, q) -> dict:
         x, y = q
+        zona = self._zona(auto, x, y)
+        if zona == "barra":         # niente mira: attirava il pizzico sul file più vicino
+            return {"q": (x, y), "t": time.monotonic(), "rect": None, "nome": "", "tipo": "ScrollBar", "zona": zona}
         trovati = []
         ris = self._cliccabile(auto, x, y)
         if ris:
@@ -128,7 +148,7 @@ class LettoreBersagli:
                 r2 = self._cliccabile(auto, px, py)
                 if r2:
                     trovati.append((distanza_rett(x, y, r2[1]), r2))
-        base = {"q": (x, y), "t": time.monotonic(), "rect": None, "nome": "", "tipo": ""}
+        base = {"q": (x, y), "t": time.monotonic(), "rect": None, "nome": "", "tipo": "", "zona": zona}
         if not trovati:
             return base
         _, (c, rect) = min(trovati, key=lambda v: v[0])

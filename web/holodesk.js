@@ -987,6 +987,7 @@
       if (d.sc && !pannelloDrag && !pannelloResize && !(fileDrag && fileDrag.via) && !pinch && !d.range) {
         d.sc.scrollTop -= (y - d.y);
         d.sc.scrollLeft -= (x - d.x);
+        if (Math.abs(y - d.y0) > 60) segnaTutorial("scorri");
       }
       d.x = x; d.y = y;
       evPuntatore("pointermove", d.el, x, y, id, 1);

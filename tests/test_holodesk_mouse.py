@@ -165,6 +165,88 @@ def test_trascinare_su_esplora_file_usa_il_mouse():
     assert drv.di("su")
 
 
+class _Sotto:
+    """Quello che la mira legge sotto il pizzico, quando glielo si chiede."""
+    def __init__(self, tipo="Edit", zona="elenco"):
+        self.b, self.chieste, self.pronta = {"rect": None, "nome": "", "tipo": tipo, "zona": zona}, [], False
+
+    def richiedi(self, x, y):
+        self.chieste.append((x, y))
+        self.pronta = True
+
+    def ultimo(self, x=None, y=None, eta_max=0.6, dist_max=60.0):
+        return dict(self.b) if self.pronta else None
+
+
+def _tira(mv, x=0.5, y=0.5, fermo=3, passi=12, x0=0.5, y0=0.7):
+    """Punta in (x0, y0), pizzica, resta fermo `fermo` fotogrammi e porta la mano in (x, y), poi lascia."""
+    t = _passi(mv, 1.0, 10, x=x0, y=y0, palmo=0.1)
+    t = _passi(mv, t, fermo, x=x0, y=y0, pinch=True, palmo=0.1)
+    for k in range(1, passi + 1):
+        q = k / passi
+        t = _passi(mv, t, 1, x=x0 + (x - x0) * q, y=y0 + (y - y0) * q, pinch=True, palmo=0.1)
+    vista = mv.stato()["azione"]
+    _passi(mv, t, 3, x=x, y=y, palmo=0.1)
+    return vista
+
+
+def test_in_esplora_file_alzare_la_mano_scorre_giu():
+    """2026-12-25, «come faccio a scorrere giu con le mani?»: in Esplora file il gesto spostava i file."""
+    for sotto in (None, _Sotto("Edit"), _Sotto("ListItem"), _Sotto("TreeItem")):
+        drv, mv = _motore(classe="CabinetWClass")
+        mv.bersagli = sotto
+        assert _tira(mv, y=0.4) == "SCORRI"
+        giri = [e[1] for e in drv.di("rotella")]
+        assert giri and sum(giri) < -120 and all(g < 0 for g in giri), giri      # mano su = si scende
+        assert {abs(g) for g in giri} == {20}, "con scatti di taglie diverse Esplora file perde strada"
+        assert not drv.di("giu") and not drv.tocchi() and not drv.di("clic")     # nessun file preso
+    drv, mv = _motore(classe="CabinetWClass")
+    _tira(mv, y=0.9, y0=0.5)
+    assert sum(e[1] for e in drv.di("rotella")) > 120                            # mano giù = si risale
+
+
+def test_in_esplora_file_di_lato_o_dopo_una_sosta_si_sposta_il_file():
+    drv, mv = _motore(classe="CabinetWClass")
+    _tira(mv, x=0.7, y=0.7)
+    assert drv.di("giu") and drv.di("su") and not drv.di("rotella")
+    drv, mv = _motore(classe="CabinetWClass")
+    _tira(mv, y=0.4, fermo=24)                       # fermo 0,8 s («PRESO»), poi in alto
+    assert drv.di("giu") and drv.di("su") and not drv.di("rotella") and not drv.di("destro")
+
+
+def test_la_sosta_vale_anche_se_chiudendo_le_dita_la_mano_si_e_spostata():
+    drv, mv = _motore(classe="CabinetWClass")
+    t = _passi(mv, 1.0, 10, y=0.7, palmo=0.1)
+    t = _passi(mv, t, 2, y=0.7, pinch=True, palmo=0.1)
+    t = _passi(mv, t, 22, y=0.74, pinch=True, palmo=0.1)          # 0,4 palmi per il pizzico, poi fermo 0,7 s
+    assert mv.stato()["azione"] == "PRESO"
+    for k in range(12):                                            # parte piano, a cavallo del secondo
+        t = _passi(mv, t, 1, y=0.74 - 0.02 * k, pinch=True, palmo=0.1)
+    assert not drv.di("destro"), "chi sta partendo non vuole il tasto destro"
+    assert drv.di("giu") and not drv.di("rotella")
+
+
+def test_titolo_schede_e_barre_si_trascinano_anche_con_maverick_spento():
+    for tipo, zona in (("", "titolo"), ("TabItem", "elenco"), ("ScrollBar", "barra"), ("Button", "")):
+        drv, mv = _motore(classe="CabinetWClass")
+        mv.bersagli = sotto = _Sotto(tipo, zona)
+        assert not mv.assistito
+        _tira(mv, y=0.4)
+        assert len(sotto.chieste) == 1, "si legge una volta, al pizzico"
+        assert drv.di("giu") and not drv.di("rotella"), (tipo, zona)
+    drv, mv = _motore(classe="Progman")              # desktop: le icone si spostano sempre
+    _tira(mv, y=0.4)
+    assert drv.di("giu") and not drv.di("rotella")
+
+
+def test_su_una_pagina_scorre_il_dito_vero():
+    drv, mv = _motore(classe="Chrome_WidgetWin_1")
+    mv.bersagli = sotto = _Sotto()
+    assert _tira(mv, y=0.4) == "SCORRI"
+    assert drv.tocchi("giu") and drv.tocchi("muovi")[-1][3] < drv.tocchi("giu")[0][3] and not drv.di("rotella")
+    assert not sotto.chieste, "fuori da Esplora file con Maverick spento non si interroga la finestra"
+
+
 def test_doppio_clic_nello_stesso_punto():
     drv, mv = _motore()
     t = _passi(mv, 1.0, 10)

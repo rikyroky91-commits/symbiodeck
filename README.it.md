@@ -193,7 +193,8 @@ che tu lo prema. L'idea viene dai visori Meta Quest e Apple Vision Pro.
 |---|---|
 | Muovi la mano | Sposta il puntatore. Quando rallenti diventa più preciso |
 | Pizzica e lascia | Clic. Due volte di fila: doppio clic |
-| Pizzica, tieni e muovi | Trascina file, pannelli e pagine |
+| Pizzica e alza la mano | Scorre in giù, come il dito sul telefono. Abbassandola risale. Anche in Esplora file |
+| Pizzica, tieni e muovi | Trascina file e pannelli. In un elenco parti di lato, o tieni fermo un attimo prima di muoverti |
 | Pugno fermo su una finestra | La prendi e la sposti. Sul bordo si aggancia a metà schermo, in alto lo riempie |
 | Due mani in pizzico | Allontanale per ingrandire, avvicinale per rimpicciolire |
 | Vittoria tenuta ferma | Apre il menu attorno alla mano |

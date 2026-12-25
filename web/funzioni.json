@@ -635,7 +635,7 @@
    "breve": "Tutto Windows diventa un monitor touch: muovi la mano davanti alla webcam e pizzichi per cliccare.",
    "passi": [
     "Accendi Touch OS e mettiti dove la webcam vede bene la mano.",
-    "Il cursore segue la mano. Pollice e indice uniti: clic. Tienili uniti e muoviti: trascini.",
+    "Il cursore segue la mano. Pollice e indice uniti: clic. Tienili uniti e alza la mano: scorri in giù.",
     "Con il pugno fermo su una finestra la sposti. Esc due volte per uscire."
    ],
    "frasi": [],
@@ -651,7 +651,9 @@
     "touch os",
     "touch",
     "mani",
-    "webcam"
+    "webcam",
+    "scorrere con le mani",
+    "scroll"
    ],
    "foto": "clip/touch-os.gif",
    "base": true,
@@ -661,7 +663,7 @@
     "breve": "All of Windows becomes a touch screen: move your hand in front of the webcam and pinch to click.",
     "passi": [
      "Turn on Touch OS and sit where the webcam sees your hand well.",
-     "The pointer follows your hand. Thumb and index together: click. Keep them together and move: drag.",
+     "The pointer follows your hand. Thumb and index together: click. Keep them together and raise your hand: scroll down.",
      "A still fist on a window moves it. Esc twice to leave."
     ],
     "serve": [

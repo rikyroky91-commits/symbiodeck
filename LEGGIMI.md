@@ -2914,3 +2914,21 @@ pannello vero, nessun errore; chiave Gemini vera: `trova.da_gemini` 12 su 12 su 
 Maverick intero con `gemini-4-live` su una pagina nascosta: 4 compiti su 4 dopo le correzioni (11-29 s, quasi tutto attesa
 di Gemini). **Non provato**: Maverick sullo schermo vero e Touch OS con le mani (il PC era in uso), le risposte di Jarvis
 (accesso di Claude scaduto: lo rinnova l'utente), la voce al microfono.
+
+## Scorrere con le mani, anche in Esplora file (2026-12-25, notte)
+
+Richiesta: «come faccio a scorrere giu con le mani?», poi «Sì, aggiungilo». Sulle pagine il gesto c'era già ma nell'app non era
+scritto; in Esplora file il pizzico prendeva sempre il file.
+
+- **Pizzica e alza la mano = scorre in giù**, abbassandola risale, come il dito sul telefono. In un elenco (Esplora file, voci
+  di altri programmi): su o giù subito = scorre; di lato, o fermo 0,6 s («PRESO») e poi dove vuoi = prende la voce e la sposta.
+- In Esplora file si usa la rotella, un sesto di scatto per volta (`SCATTO_ROTELLA`): misurato, con scatti di taglie diverse
+  perde fino a un quarto della strada; tutti uguali, no.
+- Titolo, schede, comandi e barre di scorrimento si trascinano come prima: `holodesk_bersagli._zona` dice di cosa fa parte il
+  punto. In Esplora file si legge al momento del pizzico anche con Maverick spento (6-60 ms). Sul desktop le icone si spostano sempre.
+- La sosta si misura da dove la mano si ferma, non dal pizzico (chiudendo le dita si sposta sempre un po'); il tasto destro non
+  parte più se la mano sta già partendo.
+- App: «Pizzica e alza la mano: scorri» tra i gesti e nei primi passi di Holo Desk, in sette lingue.
+
+**Provato**: gesto intero (mano simulata) su un Esplora file vero, finestra fuori schermo con 300 file finti: l'elenco fa 1,1-1,25
+volte la strada della mano nei due versi, nessun file preso. **Non provato**: con una mano vera davanti alla webcam.
