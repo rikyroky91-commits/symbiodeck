@@ -29,7 +29,7 @@ def _condizione(uia, tipi):
     return uia.CreateAndCondition(uia.CreatePropertyCondition(_FUORI, False), cond)
 
 
-def _leggi_ora(hwnd, tipi, massimo):
+def _leggi_ora(hwnd, tipi, massimo, vivi=False):
     import uiautomation
     from uiautomation import uiautomation as interno
     with uiautomation.UIAutomationInitializerInThread():
@@ -37,7 +37,8 @@ def _leggi_ora(hwnd, tipi, massimo):
         richiesta = uia.CreateCacheRequest()
         for p in (_NOME, _TIPO, _RETTANGOLO, _ATTIVO, _PASSWORD, _VALORE):
             richiesta.AddProperty(p)
-        richiesta.AutomationElementMode = 0      # niente riferimenti vivi agli elementi: solo i valori
+        # di solito niente riferimenti vivi agli elementi, solo i valori; per premerne uno servono (vivi=True)
+        richiesta.AutomationElementMode = 1 if vivi else 0
         radice = uia.ElementFromHandle(int(hwnd))
         trovati = radice.FindAllBuildCache(_DISCENDENTI, _condizione(uia, tipi), richiesta)
         out = []
@@ -55,7 +56,8 @@ def _leggi_ora(hwnd, tipi, massimo):
                     continue
                 out.append({"nome": nome, "tipo": TIPI.get(e.CachedControlType, "CustomControl"), "valore": valore,
                             "x": r.left + w // 2, "y": r.top + h // 2, "larghezza": w, "altezza": h,
-                            "attivo": bool(e.CachedIsEnabled), "password": password})
+                            "attivo": bool(e.CachedIsEnabled), "password": password,
+                            **({"elemento": e} if vivi else {})})
             except Exception:
                 continue
         return out

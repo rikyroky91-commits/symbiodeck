@@ -2964,3 +2964,23 @@ bloccato (l'app ha riavviato il debug USB da sola) e il Wi-Fi era rimasto giù d
 
 **Provato sul tablet vero**: la guardia sopravvive a due riavvii di adbd e riaccende la carica da sola. **Non provato**: lo sblocco di
 adb dal PC durante un blocco vero (non si riproduce a comando).
+
+## «Vai su Reddit a cercare Samsung DeX»: tre minuti a vuoto (2026-12-25, notte)
+
+Richiesta: «sta facendo un loop di azioni con poco senso». Dal registro: Whisper ha scritto «Avrei credito a cercare Samsung DeX» e
+poi «Averreddit», quindi il comando istantaneo non è scattato; la voce ha affidato all'esecutore una ricerca molto più larga
+(«esperienze degli utenti, problemi…»); l'esecutore ha aperto quattro pagine e riletto Firefox con `controlli`, da 8 a 29 secondi l'una;
+intanto Jarvis ripeteva «ancora un attimo: sto guardando lo schermo».
+
+- **Nomi dei siti sentiti male** (`siti.correggi_ascolto`): si corregge il testo, solo dove la parola italiana non ci può stare.
+  Suggerire i nomi a Whisper è stato provato e scartato: «GitHub» diventava «YouTube».
+- **«Vai su X a cercare Y»** apre subito i risultati, senza modelli. **«Ti ho detto Reddit»** entro 90 secondi rifà lì la ricerca di
+  prima e ferma il lavoro sbagliato.
+- **`controlli` legge in blocco** (`_raccogli_in_blocco`): 0,15 s invece di 3,1 sulla stessa pagina, al massimo 6 s; vale anche per
+  `usa_controllo`.
+- **Freno** (`Sguardi`): dal quarto sguardo di fila senza agire l'esecutore si sente dire di concludere.
+- **Voce**: lo stesso aggiornamento al massimo una volta al minuto. `persona.md` ed `esecutore.md`: fare quello che è stato chiesto,
+  non di più, e non riaprire la stessa pagina in altre versioni.
+
+**Provato**: le frasi vere del registro fino all'indirizzo aperto (browser finto); lettura e clic su una finestra vera di Edge.
+**Non provato**: la voce vera dell'utente dopo la correzione; la lettura in blocco sul Firefox dell'utente; un compito lungo su Reddit.

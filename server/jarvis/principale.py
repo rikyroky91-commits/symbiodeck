@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from . import annulla, audio, audio_voce, bacchetta, casa_voce, chi_parla, consapevolezza, diario, fine_turno, gemini, istantanei, lezioni, \
-    llm_locale, memoria, muse, note_app, profili, schede, tastiera, ultron, visore
+    llm_locale, memoria, muse, note_app, profili, schede, siti, tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale, SintesiMaschile
 from .esecutore import cartella_lavoro_valida, claude_valido, trova_claude
@@ -339,6 +339,10 @@ def aggiorna_modelli(imp):
     return bool(da_fare)
 
 
+ANCORA = "Ancora un attimo: "
+RIPETI_AGGIORNAMENTO_S = 60
+
+
 def frase_dall_azione(azione, detti=()):
     """L'aggiornamento composto sul PC dall'ultima azione dell'esecutore (trame.descrivi_azione): subito, senza
     modelli. Le descrizioni dei comandi le scrive Claude, spesso in inglese: non si leggono."""
@@ -370,7 +374,7 @@ def frase_dall_azione(azione, detti=()):
         frase = "Ci sto ancora ragionando."
     if frase in detti:
         frase = {"Ci sto ancora ragionando.": "Sto ancora pensando a come farlo.",
-                 "Ci sto lavorando.": "Sono ancora al lavoro."}.get(frase, "Ancora un attimo: " + frase[0].lower() + frase[1:])
+                 "Ci sto lavorando.": "Sono ancora al lavoro."}.get(frase, ANCORA + frase[0].lower() + frase[1:])
     return frase
 
 
@@ -1722,6 +1726,10 @@ class Jarvis:
                     testo = self._trascrivi_frase(dato)
                     log("capito", f"({time.time() - t0:.1f}s{', anticipato' if isinstance(dato, tuple) else ''}):",
                         testo)
+                    corretto = siti.correggi_ascolto(testo)     # «Averreddit» → «vai su Reddit»
+                    if corretto != testo:
+                        log("nome di sito sentito male:", repr(testo), "->", repr(corretto))
+                        testo = corretto
                     if tipo == "voce_seguito" and self.imp.get("filtro_contesto", True) \
                             and not self._per_jarvis(testo):
                         log("frase della stanza, non per Jarvis:", repr(testo))
@@ -1970,6 +1978,10 @@ class Jarvis:
                 log("comandi istantanei:", repr(e))
                 passi = None
             if passi:
+                if istantanei.sito_ribadito(testo):      # «ti ho detto Reddit»: il lavoro partito prima era sbagliato
+                    self.claude.interrompi()
+                    self.claude.ferma_lavoro()
+                    self._butta_frasi_in_coda("correzione ascolto")
                 threading.Thread(target=self._esegui_istantaneo, args=(passi,), daemon=True).start()
                 return True
         if _SESSIONE_GIOCO.match(t):
@@ -2372,6 +2384,11 @@ class Jarvis:
             if not nuove and ora - max(self._agg_ultimo, self.inizio_turno) < 45:
                 continue                                       # niente di nuovo da dire: si aspetta
             frase = self._frase_aggiornamento(nuove)
+            # la stessa cosa detta ogni 20 secondi («ancora un attimo: sto guardando lo schermo», sette volte in tre
+            # minuti il 2026-12-25) sembra un giro a vuoto: ripetuta al massimo una volta al minuto
+            if (frase in self.detti or frase.startswith(ANCORA)) and ora - self.fine_parlato < RIPETI_AGGIORNAMENTO_S:
+                self._agg_ultimo = time.time()
+                continue
             ancora = self.claude.occupato or self.claude.lavora_in_sottofondo()
             if frase and ancora and self.stato in ("lavoro", "riposo", "seguito") and not self.uscita.parla:
                 self.detti.append(frase)

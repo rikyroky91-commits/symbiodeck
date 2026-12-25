@@ -16,7 +16,8 @@ eseguono in pochi millisecondi, senza rete né chiavi, passando dalla stessa gua
     digita <testo> | scrivi testualmente <testo>
     apri <app>                          → solo se l'app è nel menu Start (o un alias noto)
     apri YouTube | vai su Gmail         → il sito, se è tra quelli conosciuti (siti.py)
-    cerca <cosa> su YouTube | apri Amazon e cerca <cosa> → la pagina dei risultati, senza passare dal modello
+    cerca <cosa> su YouTube | apri Amazon e cerca <cosa> | vai su Reddit a cercare <cosa> → la pagina dei risultati
+    ti ho detto Reddit | ti ho detto: vai su Reddit   → la ricerca di prima (entro 90 s), ma su quel sito
 
 Tutto il resto, anche una frase che sembra simile («apri le impostazioni e attiva il Bluetooth», «scrivi una mail a
 Marco»), restituisce None e va al modello come prima.
@@ -224,6 +225,10 @@ def capisci(testo, ultimo_scorrimento=None, adesso=None, browser=False, app_esis
         combinazione = tasti_detti(m.group("tasti"))
         return [("tasti", {"combinazione": combinazione})] if combinazione else None
 
+    trovata = siti.capisci_ricerca(testo)      # «cerca le ricette della carbonara su YouTube»
+    if trovata:
+        return [_ricerca(*trovata)]
+
     m = _APRI.match(t) or _VAI_SU.match(t)
     if m:
         # «apri la calcolatrice», «apri il blocco note»: l'articolo non fa parte del nome dell'app (provato il
@@ -235,10 +240,26 @@ def capisci(testo, ultimo_scorrimento=None, adesso=None, browser=False, app_esis
         url = siti.pagina(nome) or url_detto(nome)
         if url:
             return [("apri_url", {"url": url})]
-    trovata = siti.capisci_ricerca(testo)      # «cerca le ricette della carbonara su YouTube»
-    if trovata:
-        return [("apri_url", {"url": siti.ricerca(*trovata), "detto": f"{trovata[0]} su {trovata[1]}"})]
     return None
+
+
+def _ricerca(cosa, sito):
+    return ("apri_url", {"url": siti.ricerca(cosa, sito), "detto": f"{cosa} su {sito}"})
+
+
+FINESTRA_CORREZIONE = 90.0
+_COSA_CERCATA = re.compile(r"\bcerca(?:re|mi|rmi)? (?P<cosa>.+?)(?: (?:su|in) [\w' ]{1,24})?[ .!?]*$", re.I)
+_TI_HO_DETTO = re.compile(r"^(?:(?:no|ma)\W+)*(?:ti )?(?:ho|avevo) detto(?: di)?\W+(?P<resto>.+)$", re.I)
+
+
+def sito_ribadito(testo):
+    """«Ti ho detto: vai su Reddit», «ho detto Reddit» → "reddit"; None se non è una correzione con un sito."""
+    m = _TI_HO_DETTO.match(" ".join(str(testo or "").split()))
+    if not m:
+        return None
+    resto = re.sub(r"^(?:vai|andare|apri|cerca(?:re|lo)?|entra(?:re)?) (?:(?:su|in) )?|^su ", "", pulisci(m.group("resto")))
+    sito = siti.conosciuto(resto)
+    return sito if sito and siti.SITI[sito][1] else None
 
 
 def descrivi(passi) -> str:
@@ -268,6 +289,7 @@ class Istantanei:
         self._ora = ora
         self._processo_davanti = processo_davanti
         self.ultimo_scorrimento = None
+        self.ultima_cosa = None             # (quando, cosa) dell'ultima ricerca chiesta, anche a un modello
 
     def _mod(self):
         if self._schermo is None:
@@ -292,6 +314,12 @@ class Istantanei:
 
     def capisci(self, testo):
         t = pulisci(testo)
+        sito, prima = sito_ribadito(testo), self.ultima_cosa
+        if sito and prima and 0 <= self._ora() - prima[0] <= FINESTRA_CORREZIONE:
+            return [_ricerca(prima[1], sito)]
+        cercata = _COSA_CERCATA.search(str(testo or ""))
+        if cercata and len(cercata.group("cosa")) <= 80:
+            self.ultima_cosa = (self._ora(), cercata.group("cosa").strip(" «»\""))
         browser = self._browser() if re.search(r"indietro|avanti|ricarica|aggiorna|scheda|pagina", t) else False
         return capisci(testo, self.ultimo_scorrimento, self._ora(), browser=browser,
                        app_esiste=self._app_esiste if t.startswith(("apri", "avvia", "lancia", "fai partire", "vai")) else

@@ -93,8 +93,39 @@ def ricerca(cosa, dove="google"):
                              else urllib.parse.quote(q, safe=""))
 
 
+# Come Whisper scrive «Reddit» in mezzo a una frase italiana (registro del 2026-12-25: «vai su Reddit a cercare Samsung
+# DeX» → «Avrei credito a cercare Samsung DeX», «vai su Reddit» → «Averreddit»; con voce sintetica «su reddita cercare»,
+# «su redditi»). Suggerire i nomi dei siti a Whisper peggiora («GitHub» diventava «YouTube», provato): si corregge il
+# testo, solo dove in italiano la parola vera non ci può stare («su reddito» senza articolo, «avrei credito a cercare»).
+_REDDIT = r"(?:redd?it[aoie]?|red ?dit|red ?it|credito)"
+_SENTITI = [
+    (re.compile(rf"^(?:avrei|avere|verrei|vorrei|andrei) (?:su )?{_REDDIT} (?=(?:a|e|per) cerca)", re.I), "vai su Reddit "),
+    (re.compile(r"\ba?ver+e?i? ?r?eddit\b", re.I), "vai su Reddit"),
+    (re.compile(r"\bsu ?redd?it ?a cerca", re.I), "su Reddit a cerca"),
+    (re.compile(rf"(?<=\bvai su ){_REDDIT}(?= (?:a|e|per) cerca|[ .!,]*$)", re.I), "Reddit"),
+    (re.compile(rf"(?<=\bapri ){_REDDIT}(?= (?:a|e|per) cerca|[ .!,]*$)", re.I), "Reddit"),
+    (re.compile(r"^(cerca\w* .+ su )redd?it[aoie]?(?=[ .!]*$)", re.I), r"\1Reddit"),
+]
+_VAI_STORPIATO = re.compile(r"^(?:dai|bai|bye|mai|fai|va|vado) su (?P<resto>.+)$", re.I)
+
+
+def correggi_ascolto(testo) -> str:
+    """La frase con i nomi dei siti sentiti male rimessi a posto; identica se non c'è niente da correggere."""
+    s = " ".join(str(testo or "").split())
+    nuovo = s
+    m = _VAI_STORPIATO.match(nuovo)
+    if m:
+        parole = m.group("resto").split()
+        if any(conosciuto(" ".join(parole[:n])) for n in (1, 2)) or re.match(rf"{_REDDIT}\b", m.group("resto"), re.I):
+            nuovo = "vai su " + m.group("resto")
+    for regola, giusto in _SENTITI:
+        nuovo = regola.sub(giusto, nuovo, count=1)
+    return str(testo or "") if nuovo == s else nuovo[:1].upper() + nuovo[1:]
+
+
 _CERCA = re.compile(
-    r"^(?:(?:apri|vai su) (?P<prima>[\w' ]{2,24}?) e )?(?:cerca(?:mi|re)?|fammi una ricerca (?:di|su)|ricerca) "
+    r"^(?:(?:apri|entra (?:su|in)|(?:vai|andare|torna) (?:su|a|sul sito)) (?P<prima>[\w' ]{1,24}?)(?:,? (?:e|ed|a|per)|,) )?"
+    r"(?:cerca(?:mi|re)?|fammi una ricerca (?:di|su)|ricerca) "
     r"(?P<cosa>.+?)(?: (?:su|in|dentro|tramite|con) (?P<dopo>[\w' ]{1,24}))?$")
 # «cerca» che non è una ricerca sul web: file, note, posta, impostazioni di Windows, la pagina aperta
 _NON_WEB = re.compile(r"\b(?:file|cartell\w*|document\w*|pc|computer|disco|desktop|download\w*|pagina|email|mail|post\w|"

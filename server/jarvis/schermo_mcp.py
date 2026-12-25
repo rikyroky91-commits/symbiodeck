@@ -136,6 +136,35 @@ def _lato_schermo(predefinito=LATO_MASSIMO):
     return predefinito
 
 
+class Sguardi:
+    """Quante volte di fila si guarda senza fare niente. Il 2026-12-25 «vai su Reddit a cercare Samsung DeX» è diventato
+    tre minuti di screenshot, controlli e scorrimenti sulla stessa pagina: dopo un po' lo si dice all'esecutore, che
+    conclude con quello che ha invece di continuare a guardare. Conta solo nel server MCP (l'esecutore): il pilota ha già
+    la sua guardia (guardia_piano.py)."""
+    SOGLIA = 4
+    PAUSA_S = 90.0            # fermo così a lungo: è un altro compito, si ricomincia
+
+    def __init__(self, ora=time.monotonic):
+        self.attivo, self._ora, self._n, self._quando = False, ora, 0, 0.0
+
+    def agito(self):
+        self._n = 0
+
+    def nota(self) -> str:
+        """Conta uno sguardo; dalla soglia in poi restituisce la riga da aggiungere alla risposta."""
+        ora = self._ora()
+        self._n = self._n + 1 if ora - self._quando <= self.PAUSA_S else 1
+        self._quando = ora
+        if not self.attivo or self._n < self.SOGLIA:
+            return ""
+        return (f"\n[Hai guardato {self._n} volte di fila senza agire. Se la pagina o la finestra chiesta è già aperta il "
+                "compito è finito: fermati e rispondi con quello che hai visto. Se no fai un'azione diversa o chiedi "
+                "all'utente. Non aprire altre pagine per rileggere le stesse cose.]")
+
+
+_sguardi = Sguardi()
+
+
 def _notifica_overlay(payload: dict):
     """Invia un messaggio UDP non bloccante a sovrimpressione.py (se configurato)."""
     try:
@@ -428,7 +457,7 @@ def screenshot(schermo: int = 1, x0: int = -1, y0: int = -1, x1: int = -1, y1: i
         zona = {"left": rx0, "top": ry0, "width": max(8, rx1 - rx0), "height": max(8, ry1 - ry0)}
     jpeg, w, h, _ = _cattura_jpeg(zona, lato_max=_lato_schermo(LATO_MASSIMO), qualita=80)
     return [Image(data=jpeg, format="jpeg"),
-            f"Immagine {w}x{h}: usa queste coordinate per cliccare."]
+            f"Immagine {w}x{h}: usa queste coordinate per cliccare." + _sguardi.nota()]
 
 
 def _vero(x, y):
@@ -731,6 +760,7 @@ def clic(x: int, y: int, pulsante: str = "sinistro", doppio: bool = False, guard
     """Clic nel punto (x, y) dell'ultimo screenshot. pulsante: sinistro, destro o centrale.
     Con guarda=True (predefinito) restituisce subito lo screenshot aggiornato."""
     _notifica_overlay({"tipo": "stato", "testo": f"Clic ({x}, {y})", "attivita": "clicca"})
+    _sguardi.agito()
     esito = _clic_interno(x, y, pulsante=pulsante, doppio=doppio)
     return _risposta_con_guarda(esito, guarda)
 
@@ -932,7 +962,7 @@ def scorri(x: int, y: int, scatti: int = -3, guarda: bool = True):
     """Rotellina del mouse sopra (x, y): scatti negativi = giù, positivi = su."""
     _notifica_overlay({"tipo": "stato", "testo": f"Scorro ({scatti})", "attivita": "clicca"})
     esito = _scorri_interno(x, y, scatti=scatti)
-    return _risposta_con_guarda(esito, guarda)
+    return _risposta_con_guarda(esito + _sguardi.nota(), guarda)
 
 
 # ---------------------------------------------------------------- tastiera
@@ -1166,6 +1196,7 @@ def scrivi(testo: str, guarda: bool = True):
                 raise ValueError("scrittura in campo password annullata dall'utente")
     else:
         _notifica_overlay({"tipo": "stato", "testo": f"Scrivo: {sicurezza.oscura(testo)[:30]}", "attivita": "scrive"})
+    _sguardi.agito()
     esito = _scrivi_veloce(testo)
     controllo = "" if in_password else _controlla_scritto(testo)
     if controllo:
@@ -1269,6 +1300,7 @@ def _tasti_interno(combinazione: str, durata_ms: int = 0) -> str:
 def tasti(combinazione: str, durata_ms: int = 0, guarda: bool = True):
     """Preme una combinazione (es. "ctrl+s", "enter", "d"). Con `durata_ms > 0` tiene premuto fino a 3000 ms."""
     _notifica_overlay({"tipo": "stato", "testo": f"Tasti: {combinazione}", "attivita": "scrive"})
+    _sguardi.agito()
     esito = _tasti_interno(combinazione, durata_ms=durata_ms)
     return _risposta_con_guarda(esito, guarda)
 
@@ -1926,10 +1958,10 @@ def _finestra_uia(titolo):
 
 
 def _chromium(finestra):
-    """La finestra è di Chrome, Edge o di un'app Electron (classe Chrome_WidgetWin_*)?"""
+    """La finestra è di Chrome, Edge, di un'app Electron (classe Chrome_WidgetWin_*) o di Firefox?"""
     try:
         radice, _t = _finestra_uia(finestra)
-        return str(radice.ClassName or "").startswith("Chrome_WidgetWin")
+        return str(radice.ClassName or "").startswith(("Chrome_WidgetWin", "MozillaWindowClass"))
     except Exception:
         return False
 
@@ -1979,30 +2011,63 @@ def _raccogli(finestra, cerca, massimo, secondi=None):
     return titolo, trovati
 
 
+SECONDI_CONTROLLI = 6.0      # oltre, uno screenshot dice di più
+
+
+def _raccogli_in_blocco(finestra, cerca, massimo, vivi=False):
+    """Come _raccogli ma con una domanda sola per tutta la finestra (controlli_veloci): su una pagina web 0,14 s invece
+    di 3,1 (misurato il 2026-12-25; sul Firefox dell'utente la visita ne impiegava da 8 a 29). None se non si può."""
+    from . import controlli_veloci
+    hwnd = _finestra_da_leggere(finestra)
+    if vivi:
+        try:
+            letti = controlli_veloci._leggi_ora(hwnd, tuple(controlli_veloci.TIPI), controlli_veloci.MASSIMO, vivi=True)
+        except Exception:     # noqa: BLE001  (qualsiasi guaio COM: si torna alla visita)
+            return None
+    else:
+        letti = controlli_veloci.leggi(hwnd, secondi=SECONDI_CONTROLLI, testi=True)
+    if letti is None:
+        return None
+    ago, crea = cerca.lower(), (_uia().Control.CreateControlFromElement if vivi else (lambda e: e))
+    return [(crea(c.get("elemento")), c["tipo"], c["nome"][:80], c["valore"], c["attivo"]) for c in letti
+            if (c["nome"] or c["valore"]) and (not ago or ago in c["nome"].lower() or ago in c["valore"].lower())
+            ][:max(10, min(massimo, 400))]
+
+
 @server.tool()
 def controlli(finestra: str = "", cerca: str = "", massimo: int = 150) -> str:
     """Legge come testo i controlli di una finestra (quella davanti, o la prima il cui titolo contiene `finestra`):
-    pulsanti, campi, caselle, voci di elenco e di menu, con un numero, il tipo, il nome e il valore. Con `cerca`
+    pulsanti, campi, caselle, link, voci di elenco e di menu, con un numero, il tipo, il nome e il valore. Con `cerca`
     tiene solo quelli il cui nome o valore contiene quel testo. Poi usa_controllo(numero, ...)."""
     auto = _uia()
     with auto.UIAutomationInitializerInThread():
-        titolo, trovati = _raccogli(finestra, cerca, massimo)
+        titolo, blocco = _finestra_uia(finestra)[1], True
+        trovati = _raccogli_in_blocco(finestra, cerca, massimo)
+        if trovati is None or (not trovati and not cerca and not _chromium(finestra)):
+            blocco = False
+            titolo, trovati = _raccogli(finestra, cerca, massimo, SECONDI_CONTROLLI)
         if not trovati and _chromium(finestra):
-            # Chrome, Edge ed Electron (Discord, VS Code, Spotify) costruiscono l'albero dell'accessibilità solo
-            # quando un programma lo chiede: alla prima lettura è vuoto, dopo un attimo c'è (dal 2026-12-11,
+            # Chrome, Edge, Firefox ed Electron (Discord, VS Code, Spotify) costruiscono l'albero dell'accessibilità
+            # solo quando un programma lo chiede: alla prima lettura è vuoto, dopo un attimo c'è (dal 2026-12-11,
             # come la lettura della pagina di Windows-MCP, MIT). Si aspetta un secondo e si rilegge una volta.
             time.sleep(1.0)
-            titolo, trovati = _raccogli(finestra, cerca, massimo)
-    _inventario.update(finestra=finestra or titolo, cerca=cerca, massimo=massimo,
+            if blocco:
+                trovati = _raccogli_in_blocco(finestra, cerca, massimo) or []
+            else:
+                titolo, trovati = _raccogli(finestra, cerca, massimo, SECONDI_CONTROLLI)
+    _inventario.update(finestra=finestra or titolo, cerca=cerca, massimo=massimo, blocco=blocco,
                        nomi=[(t[1], t[2]) for t in trovati])
+    nota = _sguardi.nota()
+    if not trovati and cerca:
+        return f"{titolo}: niente con «{cerca[:60]}» tra i controlli visibili.{nota}"
     if not trovati:
         return (f"{titolo}: nessun controllo leggibile (gioco, app Electron/Chrome o finestra vuota). "
-                "Usa screenshot e clic.")
+                f"Usa screenshot e clic.{nota}")
     righe = [f"Finestra: {titolo}"]
     for i, (_c, tipo, nome, valore, attivo) in enumerate(trovati, 1):
         righe.append(f"{i}. {tipo.replace('Control', '')} «{nome}»" + (f" = «{valore}»" if valore else "")
                      + ("" if attivo else " (disattivato)"))
-    return "\n".join(righe)
+    return "\n".join(righe) + nota
 
 
 def _usa_controllo_interno(numero: int, azione: str = "clic", testo: str = "") -> str:
@@ -2011,7 +2076,11 @@ def _usa_controllo_interno(numero: int, azione: str = "clic", testo: str = "") -
         raise ValueError(f"numero {numero} non valido: rileggi la finestra con controlli")
     auto = _uia()
     with auto.UIAutomationInitializerInThread():
-        _titolo, trovati = _raccogli(_inventario["finestra"], _inventario["cerca"], _inventario["massimo"])
+        dove = (_inventario["finestra"], _inventario["cerca"], _inventario["massimo"])
+        # riletto nello stesso modo, se no i numeri non corrispondono
+        trovati = (_raccogli_in_blocco(*dove, vivi=True) if _inventario.get("blocco") else None)
+        if trovati is None:
+            trovati = _raccogli(*dove, SECONDI_CONTROLLI)[1]
         if len(trovati) < numero or (trovati[numero - 1][1], trovati[numero - 1][2]) != nomi[numero - 1]:
             raise ValueError("la finestra è cambiata dall'ultima lettura: richiama controlli e riprova")
         c = trovati[numero - 1][0]
@@ -2061,6 +2130,7 @@ def usa_controllo(numero: int, azione: str = "clic", testo: str = "", guarda: bo
     espandi. Con guarda=True restituisce subito la lista aggiornata dei controlli (o lo screenshot se non leggibili)."""
     _notifica_overlay({"tipo": "stato", "testo": f"Controllo #{numero} ({azione})",
                        "attivita": "scrive" if azione == "scrivi" else "clicca"})
+    _sguardi.agito()
     esito = _usa_controllo_interno(numero, azione=azione, testo=testo)
     if not guarda:
         return esito
@@ -2099,4 +2169,5 @@ def annulla_azione() -> str:
 
 
 if __name__ == "__main__":
+    _sguardi.attivo = True
     server.run("stdio")
