@@ -98,5 +98,53 @@ def test_schiarisce_solo_al_buio():
     assert 85 < schiarisci(buia).mean() < 105
 
 
+def _giro(monkeypatch, cartella, analizza, quanti=6):
+    """Il ciclo vero della webcam (GestoreHoloDesk._loop_webcam) con una webcam finta e un riconoscimento a scelta."""
+    import holodesk_processo
+    from jarvis import holodesk
+    g = holodesk.GestoreHoloDesk(cartella)
+    visti = []
+
+    class Tracker:
+        soglie = None
+
+        def analizza(self, _frame, specchia=True, ora=None):
+            visti.append(g.webcam_errore)
+            if len(visti) >= quanti:
+                g._stop_evt.set()
+            return analizza(len(visti))
+    monkeypatch.setattr(holodesk_processo, "TrackerMani", Tracker)
+    # come dal vivo: Holo Desk acceso, il disegno sopra Windows riceve un pacchetto a ogni fotogramma (qui è finto)
+    g.holodesk_attivo, g._usa_webcam_reale, g._overlay_proc = True, True, type("P", (), {"poll": lambda s: None})()
+    monkeypatch.setattr(g, "_ferma_overlay_proc", lambda: None)
+    monkeypatch.setattr(g, "_udp_sock", type("U", (), {"sendto": lambda s, *a: g.pacchetti.append(a)})())
+    g.pacchetti = []
+    g._stop_evt.clear()
+    g._loop_webcam()
+    return g, visti
+
+
+VUOTO = {"mani": [], "swipe": "", "ms": 5.0, "modelli_pronti": True}
+
+
+def test_il_giro_della_webcam_parte_senza_errori(banco, monkeypatch, tmp_path):
+    banco["caps"] = {"Webcam vera": Cap(luce=20, contrasto=4)}
+    g, visti = _giro(monkeypatch, tmp_path, lambda n: dict(VUOTO))
+    assert set(visti) == {""} and g.webcam_errore == ""        # il 25/12 il primo fotogramma dava AttributeError
+    assert len(g.pacchetti) == len(visti)
+    assert banco["caps"]["Webcam vera"].chiusa                  # finito il giro, la webcam si spegne
+
+
+def test_un_fotogramma_storto_non_lascia_il_messaggio(banco, monkeypatch, tmp_path):
+    banco["caps"] = {"Webcam vera": Cap()}
+
+    def analizza(n):
+        if n == 2:
+            raise RuntimeError("storto")
+        return dict(VUOTO)
+    g, visti = _giro(monkeypatch, tmp_path, analizza)
+    assert "storto" in visti[2] and visti[3] == "" and g.webcam_errore == ""
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

@@ -248,6 +248,7 @@ class GestoreHoloDesk:
         self.demo_attiva = False
         self.ultimo_snapshot_jpeg: bytes = b""
         self.ultimo_frame_jpeg: bytes = b""
+        self._ultimo_frame = None
         self.ultimo_frame_ts = 0.0
         self.fps_webcam = 0.0
         self.webcam_attiva_nome = ""
@@ -605,7 +606,10 @@ class GestoreHoloDesk:
                         or SOGLIE_PIZZICO
                     ris = self._tracker.analizza(frame, specchia=True, ora=self._orologio())
                     self._applica_mani(ris)
-                    errori = 0
+                    if errori:                          # è passato: il messaggio non resta scritto
+                        errori = 0
+                        with self._blocco:
+                            self.webcam_errore = ""
                 except Exception as e:      # noqa: BLE001
                     errori += 1
                     self.mouse_vr.ferma()
