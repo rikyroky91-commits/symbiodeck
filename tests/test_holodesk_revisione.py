@@ -235,7 +235,7 @@ def test_calibrazione_zona_mano():
     hd2.azzera_calibrazione()
     m = hd2.mouse_vr.margine
     assert hd2.mouse_vr.zona == (m, 1 - m, m, 1 - m) and not (cartella / "holodesk-zona.json").exists()
-    assert hd2.mouse_vr.k_palmi == 4.0
+    assert hd2.mouse_vr.k_palmi == hd2.mouse_vr.K_PALMI
     hd.ferma_holodesk()
 
 

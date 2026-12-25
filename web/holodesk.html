@@ -30,7 +30,8 @@
     <button id="btn-mouse-vr" class="pillola" title="Mouse VR con le mani: sposta il cursore reale, clic, doppio clic, drag&drop file/cartelle, tasto destro, scroll e pinch-zoom">🖱️ Mouse Mani</button>
     <button id="btn-touch-os" class="pillola" title="Overlay trasparente click-through su TUTTO Windows (come un monitor touch con la webcam). Esc×2 per uscire.">🖥️ Touch OS</button>
     <button id="btn-zoom-modo" class="pillola" title="Pizzico a due mani: Zoom (Ctrl+rotella, va ovunque), Dita (due dita vere di Windows: zoom e rotazione nelle app touch) o Finestra (ridimensiona la finestra attiva)">Due mani: Zoom</button>
-    <button id="btn-calibra" class="pillola" title="Calibra: per 5 secondi muovi la mano fin dove ti è comodo, quella zona diventa tutto lo schermo">🎯 Calibra</button>
+    <button id="btn-calibra" class="pillola" title="Calibra: porta la mano ai quattro angoli e fai cinque pizzichi; Holo Desk si adatta alla tua mano">🎯 Calibra</button>
+    <button id="btn-mani" class="pillola" title="Scelte delle mani: precisione, ampiezza, clic a sosta, pugno, mano che punta">✋ Mani</button>
     <button id="btn-sfondo" class="pillola" title="Alterna visibilità webcam (piena / scura)">Sfondo</button>
     <button id="btn-3d" class="pillola si-blu" title="Mostra/nascondi Nucleo 3D">3D</button>
     <button id="btn-facelock" class="pillola" title="Face Lock opzionale (richiede PIN)">🔒 Face Lock</button>
@@ -260,8 +261,9 @@
   <aside id="tutorial" class="tutorial">
     <h3><span>Tutorial VR Holo Desk &amp; Maverick</span><button id="tut-chiudi" class="hp-chiudi">×</button></h3>
     <ul class="tut-passi" id="tut-passi">
-      <li data-step="sposta"><span>1.</span> <b>Pizzico (pollice+indice)</b>: chiudi e riapri senza spostare la mano = <b>clic</b> (preciso, dove puntavi prima di pizzicare); due clic = <b>doppio clic</b>; pizzica e sposta la mano = <b>trascina / scorri</b>; tieni fermo 1 s = <b>tasto destro</b>. <b>V</b> (indice e medio alzati) ferma mezzo secondo = <b>menu</b> (Desktop, Start, Finestre, Esplora file, Browser, Impostazioni): punta la voce e pizzica. Qui dentro apre <b>Holo Start</b>.</li>
-      <li data-step="mouse"><span>2.</span> Con la pagina davanti le mani toccano solo Holo Desk. <b>🖥️ Touch OS</b> (o 🖱️ Mouse Mani) le porta su <b>tutto Windows</b>.</li>
+      <li data-step="sposta"><span>1.</span> <b>Pizzico (pollice+indice)</b>: chiudi e riapri senza spostare la mano = <b>clic</b> (preciso, dove puntavi prima di pizzicare); due clic = <b>doppio clic</b>; pizzica e sposta la mano = <b>trascina / scorri</b>; tieni fermo 1 s = <b>tasto destro</b>. <b>V</b> (indice e medio alzati) ferma mezzo secondo = <b>menu</b> (Desktop, Start, Finestre, Esplora file, Browser, Impostazioni, Tastiera, Jarvis): punta la voce e pizzica. Qui dentro apre <b>Holo Start</b>.</li>
+      <li data-step="precisione"><span>•</span> <b>Rallenta per mirare</b>: a mano lenta il puntatore fa meno strada, così centri anche i pulsanti piccoli. L'anello si stringe mentre chiudi le dita.</li>
+      <li data-step="mouse"><span>2.</span> Con la pagina davanti le mani toccano solo Holo Desk; davanti a un'altra finestra comandano <b>tutto Windows</b> (sempre, con <b>🖥️ Touch OS</b>). Lì il <b>pugno</b> fermo prende una finestra: spostala e apri la mano per lasciarla, sui bordi si aggancia a mezzo schermo.</li>
       <li data-step="3d"><span>3.</span> <b>Due mani in pizzico</b>: allontana/avvicina per lo <b>zoom</b> dove punti (pulsante «Due mani» per le dita vere o per ridimensionare la finestra).</li>
       <li data-step="maverick"><span>4.</span> Usa <b>Maverick / Turbo</b> per comandi e finestre per nome.</li>
       <li data-step="annulla"><span>5.</span> Premi <b>↶ Annulla</b> dopo uno spostamento di file o pannelli.</li>
@@ -285,6 +287,7 @@
 
   <div id="avviso-hd" class="avviso-hd"></div>
 </div>
+<script src="/mani.js"></script>
 <script src="/holodesk.js"></script>
 <script src="/holodesk-start.js"></script>
 </body>

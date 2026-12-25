@@ -31,8 +31,10 @@ VOCI = [
     {"id": "esplora", "nome": "Esplora file"},
     {"id": "browser", "nome": "Browser"},
     {"id": "impostazioni", "nome": "Impostazioni"},
+    {"id": "tastiera", "nome": "Tastiera"},         # senza, con le sole mani non si poteva scrivere (2026-12-25)
+    {"id": "jarvis", "nome": "Jarvis"},             # comincia ad ascoltare, come «Hey Jarvis»
 ]
-RAGGIO = 150            # pixel logici dal centro alle voci
+RAGGIO = 168            # pixel logici dal centro alle voci
 RAGGIO_VOCE = 58        # pixel logici: dentro questo cerchio la voce è puntata
 TENUTA_S = 0.5          # V ferma per aprire
 DURATA_MAX_S = 8.0
@@ -114,13 +116,17 @@ def esegui(voce: str) -> bool:
             avvio_normale.apri("https://www.google.com")
     elif voce == "impostazioni":
         avvio_normale.apri("ms-settings:")
+    elif voce == "tastiera":
+        from jarvis.holodesk_sistema import tastiera_touch
+        return tastiera_touch()
     else:
         return False
     return True
 
 
 # ── disegno (overlay di Touch OS, processo DPI-aware: pixel veri) ───────────
-COLORI = [(53, 200, 255), (120, 150, 255), (255, 120, 170), (255, 196, 84), (61, 220, 151), (178, 132, 255)]
+COLORI = [(53, 200, 255), (120, 150, 255), (255, 120, 170), (255, 196, 84), (61, 220, 151), (178, 132, 255),
+          (140, 220, 255), (255, 150, 90)]
 
 
 def _font(nome: str, px: int):
@@ -135,6 +141,7 @@ def _icona(d, voce: str, cx: float, cy: float, s: float, col) -> None:
     """Icone vettoriali disegnate a mano (le emoji a colori in Pillow non sono affidabili)."""
     w = max(2, int(s * 0.09))
     c = (*col, 255)
+    _icona_nuove(d, voce, cx, cy, s, c, w)
     if voce == "desktop":                          # monitor
         d.rounded_rectangle([cx - s * .42, cy - s * .32, cx + s * .42, cy + s * .2], radius=s * .06, outline=c, width=w)
         d.line([cx, cy + s * .2, cx, cy + s * .34], fill=c, width=w)
@@ -169,6 +176,20 @@ def _icona(d, voce: str, cx: float, cy: float, s: float, col) -> None:
                     cy + r * 1.55 * math.sin(a)], fill=c, width=int(w * 1.8))
         d.ellipse([cx - r * 1.2, cy - r * 1.2, cx + r * 1.2, cy + r * 1.2], fill=(18, 22, 32, 255), outline=c, width=w)
         d.ellipse([cx - r * .45, cy - r * .45, cx + r * .45, cy + r * .45], outline=c, width=w)
+
+
+def _icona_nuove(d, voce: str, cx: float, cy: float, s: float, c, w: int) -> None:
+    if voce == "tastiera":
+        d.rounded_rectangle([cx - s * .44, cy - s * .28, cx + s * .44, cy + s * .28], radius=s * .07, outline=c, width=w)
+        for dy in (-.12, .02):
+            for dx in (-.28, -.14, 0, .14, .28):
+                d.rectangle([cx + s * (dx - .035), cy + s * (dy - .03), cx + s * (dx + .035), cy + s * (dy + .03)], fill=c)
+        d.line([cx - s * .18, cy + s * .16, cx + s * .18, cy + s * .16], fill=c, width=w)
+    elif voce == "jarvis":                         # microfono
+        d.rounded_rectangle([cx - s * .13, cy - s * .36, cx + s * .13, cy + s * .06], radius=s * .13, fill=c)
+        d.arc([cx - s * .24, cy - s * .20, cx + s * .24, cy + s * .20], 0, 180, fill=c, width=w)
+        d.line([cx, cy + s * .20, cx, cy + s * .34], fill=c, width=w)
+        d.line([cx - s * .14, cy + s * .35, cx + s * .14, cy + s * .35], fill=c, width=w)
 
 
 def disegna_menu(scala_px: float, sel: int | None, apertura: float = 1.0):

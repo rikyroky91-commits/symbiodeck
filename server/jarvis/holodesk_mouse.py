@@ -7,9 +7,9 @@ click in modo preciso e si sposta o resta premuto», «deve funzionare come un m
   che copre lo schermo segue la mano oltre i bordi e si regola con «Calibra».
 - **Pizzico (pollice + indice)**: il punto si blocca dov'era la mano ~0,1 s PRIMA del pizzico (chiudendo le dita la
   mano si sposta) e non parte niente finché non si capisce cosa vuoi:
-  - riapri senza esserti spostato di mezzo palmo = **clic** in quel punto, comunque sia durato il pizzico;
+  - riapri senza esserti spostato di due terzi di palmo = **clic** in quel punto, comunque sia durato il pizzico;
   - due clic vicini entro 1 s = **doppio clic** nello STESSO punto del primo (apre cartelle e file);
-  - ti sposti di più di mezzo palmo = **trascina**: col dito vero di Windows (scorre pagine e liste) o col mouse
+  - ti sposti di più = **trascina**: col dito vero di Windows (scorre pagine e liste) o col mouse
     su file, cartelle, schede e barre del titolo (li sposta), a seconda di cosa c'è sotto;
   - tieni fermo 1 s = **tasto destro**.
   Misurato dal vivo il 2026-12-19: un pizzico «da clic» sposta la mano fino a 0,34 palmi (200-500 px sullo
@@ -18,6 +18,12 @@ click in modo preciso e si sposta o resta premuto», «deve funzionare come un m
   «Dita» usa due dita vere di Windows (pinch e rotazione nelle app touch), «finestra» ridimensiona la finestra.
 - **Zona che segue la mano e la sua grandezza**: la parte d'inquadratura che copre lo schermo è grande
   `k_palmi` palmi (più vicino alla camera = zona più grande, stessa precisione) e si sposta con la mano oltre i bordi.
+- **Precisione quando rallenti** (2026-12-25): a mano lenta il puntatore fa meno strada della mano, così si centrano i
+  pulsanti piccoli; correndo torna uno a uno e recupera la differenza poco per volta. Idea di PRISM (S. Frees, G. D.
+  Kessler, «Precise and Rapid Interaction through Scaled Manipulation», IEEE VR 2005).
+- **Pugno** fermo su una finestra: la prende; muovi la mano e aprila per lasciarla (bordi = mezzo schermo, in alto =
+  schermo intero). Solo su Windows, non sulla pagina (holodesk_presa.py).
+- **Clic a sosta** (facoltativo): puntatore fermo = clic, per chi non riesce a pizzicare bene.
 - `vittoria` (V: indice + medio) tenuta 0,5 s: menu rapido (holodesk_menu.py); pollice + medio: tasto destro.
 - **Mira assistita** (con Maverick acceso): UI Automation dice cosa c'è sotto il puntatore; il tocco va al centro del
   pulsante o della voce più vicina (vedi holodesk_bersagli.py).
@@ -194,7 +200,11 @@ class _DriverReale:
         _user32.mouse_event(_MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
         _user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
 
+    ascolta = None              # funzione: Jarvis comincia ad ascoltare (la mette holodesk.py)
+
     def esegui_menu(self, voce: str) -> bool:
+        if voce == "jarvis":
+            return bool(self.ascolta and self.ascolta())
         from jarvis.holodesk_menu import esegui
         return esegui(voce)
 
@@ -234,6 +244,14 @@ class _DriverReale:
         buf = ctypes.create_unicode_buffer(128)
         _user32.GetClassNameW(h, buf, 128)
         return buf.value
+
+    @property
+    def presa(self):
+        """Il pugno che sposta le finestre (holodesk_presa.py)."""
+        if getattr(self, "_presa", None) is None:
+            from jarvis.holodesk_presa import PresaFinestra
+            self._presa = PresaFinestra()
+        return self._presa
 
     def pagina_davanti(self) -> bool:
         """In primo piano c'è Holo Desk: la sua pagina (titolo con «Holo Desk») o l'app «Symbiodeck» che la contiene
@@ -352,7 +370,10 @@ class MouseManiVR:
 
     FRAME_CONFERMA = 2          # fotogrammi di pizzico prima di appoggiare il dito (un fotogramma ballerino non tocca)
     RIAVVOLGI_S = 0.10          # il dito va dove era la mano così tanto prima dell'inizio del pizzico
-    SOGLIA_PALMI = 0.5          # spostamento della mano (in palmi) oltre il quale il pizzico diventa trascinamento
+    # spostamento della mano (in palmi veri) oltre il quale il pizzico diventa trascinamento. Un pizzico «da clic» sposta
+    # la mano fino a 0,34 palmi misurati alla vecchia maniera, che di lato sono 0,6 veri
+    SOGLIA_PALMI = 0.65
+    K_PALMI = 3.5               # quanti palmi di braccio per tutto lo schermo, di serie (era 4: ora la mira fine è a parte)
     TIENI_DESTRO_S = 1.0        # pizzico tenuto fermo così a lungo = tasto destro
     PRENDI_PAGINA_S = 0.45      # sulla pagina di Holo Desk: pizzico fermo così a lungo = prendi (poi trascini)
     VELOCITA_MAX = 2.5          # schermi al secondo: più veloce = mano che si sposta, non un pizzico voluto
@@ -367,17 +388,33 @@ class MouseManiVR:
     ASPETTO_CAMERA = 16 / 9     # l'inquadratura analizzata è 640×360
     TRASCINA_COL_MOUSE = {"ListItem", "TreeItem", "DataItem", "TitleBar", "TabItem", "HeaderItem"}
 
-    def __init__(self, driver=None, orologio=time.monotonic, margine: float = 0.30, deadzone_px: float = 3.0):
+    def __init__(self, driver=None, orologio=time.monotonic, margine: float = 0.30, deadzone_px: float = 2.0):
         self.driver = driver or _DriverReale()
         self._orologio = orologio
         # di serie una zona al centro grande il 40% dell'inquadratura; «Calibra» la adatta al braccio dell'utente
         self.margine = max(0.0, min(0.40, float(margine)))
         self.deadzone_px = max(0.0, float(deadzone_px))
         self.zona = (self.margine, 1.0 - self.margine, self.margine, 1.0 - self.margine)
+        self._casa = (0.5, 0.5)         # centro della zona di serie o calibrata: ci si torna muovendosi in fretta
         self.modalita_zoom = "zoom"     # "zoom" (Ctrl+rotella) | "dita" (due dita vere) | "finestra" (ridimensiona)
-        self.k_palmi = 4.0              # larghezza della zona in palmi (la regola «Calibra»)
+        self.k_palmi = self.K_PALMI     # larghezza della zona in palmi (la regola «Calibra»)
         self._palmo: float | None = None
         self.sensibilita = 1.0
+        # scelte dell'utente (holodesk.py le salva): vedi `imposta_scelte`
+        self.precisione = 0.6           # 0 = puntatore sempre uno a uno, 0,85 = rallenta molto nei movimenti fini
+        self.sosta_s = 0.0              # clic a sosta: secondi col puntatore fermo (0 = spento)
+        self.pugno_finestre = True      # il pugno prende e sposta le finestre
+        self.mano = "auto"              # quale mano punta: "auto", "destra", "sinistra"
+        self.soglie_pizzico = None      # (chiuso, aperto) di chi usa, da «Calibra»; None = quelle di serie
+
+        self._cam_prec: tuple[float, float, float] | None = None       # (x, y, t) della mano nel fotogramma prima
+        self._vel_palmi = 0.0
+        self._chiusura = 0.0            # quanto sono vicine pollice e indice (1 = pizzico): l'anello si stringe
+        self._tenuta = 0.0              # quanto manca al tasto destro o al clic a sosta (0..1)
+        self._sosta_xy = None
+        self._sosta_t = 0.0
+        self._pugno: dict | None = None
+        self.aggancio: tuple | None = None      # riquadro (0..1) dove andrà la finestra se la lasci adesso
 
         self.attivo = False             # Mouse Mani / Touch OS: tutto Windows
         self.pagina = False             # Holo Desk aperto: solo quando la sua pagina è in primo piano
@@ -446,8 +483,39 @@ class MouseManiVR:
             c = (y0 + y1) / 2
             y0, y1 = max(0.0, c - 0.04), min(1.0, c + 0.04)
         self.zona = (round(x0, 4), round(x1, 4), round(y0, 4), round(y1, 4))
+        self._casa = ((x0 + x1) / 2, (y0 + y1) / 2)
         self._sx = self._sy = None
+        self._cam_prec = None
         return self.zona
+
+    def imposta_scelte(self, scelte: dict) -> dict:
+        """Le scelte dell'utente, con i limiti; le chiavi sconosciute o sbagliate si ignorano. Restituisce tutte."""
+        for k, lo, hi in (("precisione", 0.0, 0.85), ("sosta_s", 0.0, 3.0), ("k_palmi", 2.0, 9.0)):
+            try:
+                if k in scelte:
+                    v = max(lo, min(hi, float(scelte[k])))
+                    setattr(self, k, 0.0 if k == "sosta_s" and v < 0.5 else v)
+            except (TypeError, ValueError):
+                pass
+        if isinstance(scelte.get("pugno_finestre"), bool):
+            self.pugno_finestre = scelte["pugno_finestre"]
+        if scelte.get("mano") in ("auto", "destra", "sinistra"):
+            self.mano = scelte["mano"]
+        if scelte.get("modalita_zoom") in ("zoom", "dita", "finestra"):
+            self.modalita_zoom = scelte["modalita_zoom"]
+        sp = scelte.get("soglie_pizzico", self.soglie_pizzico)
+        try:
+            a, b = (float(v) for v in sp)
+            self.soglie_pizzico = (a, b) if 0.08 <= a < b <= 1.2 else None
+        except (TypeError, ValueError):
+            self.soglie_pizzico = None
+        return self.scelte()
+
+    def scelte(self) -> dict:
+        return {"precisione": round(self.precisione, 2), "sosta_s": round(self.sosta_s, 2),
+                "k_palmi": round(self.k_palmi, 3), "pugno_finestre": self.pugno_finestre, "mano": self.mano,
+                "modalita_zoom": self.modalita_zoom,
+                "soglie_pizzico": [round(v, 3) for v in self.soglie_pizzico] if self.soglie_pizzico else None}
 
     def _pagina_visibile(self, t: float) -> bool:
         a = self.area_pagina
@@ -528,6 +596,7 @@ class MouseManiVR:
             self._contatti([(0, a[0], a[1], fase), (1, b[0], b[1], fase)])
         elif self._giu and self._drag_tipo:
             self._drag(fase)
+        self._lascia_finestra(aggancia=False)
         self._drag_tipo = ""
         self._giu = False
         self._due = None
@@ -549,6 +618,9 @@ class MouseManiVR:
             self._storia = []
             self._scroll_y_prec = None
             self._destro_inviato = False
+            self._cam_prec = None
+            self._sosta_xy = None
+            self._tenuta = self._chiusura = 0.0
             self.zoom_barra = None
             self.puntatori = []
             self.azione_hud = ""
@@ -595,6 +667,8 @@ class MouseManiVR:
             # «pagina»: coordinate in frazioni della pagina di Holo Desk (DriverPagina), se no dello schermo
             "spazio": "pagina" if getattr(self.driver, "virtuale", False) else "schermo",
             "menu": self._stato_menu(ora),
+            "scelte": self.scelte(),
+            "aggancio": list(self.aggancio) if self.aggancio else None,
             "bersaglio": None if not b or not b.get("rect") else {
                 "nome": b.get("nome", ""), "tipo": b.get("tipo", ""),
                 "rect": [round(b["rect"][0] / sw, 4), round(b["rect"][1] / sh, 4),
@@ -680,7 +754,7 @@ class MouseManiVR:
             except Exception:
                 protetta = False
         if not attivo or self.pausa_pilota or protetta:
-            if self._giu or self._due or self.puntatori:
+            if self._giu or self._due or self._pugno or self.puntatori:
                 self.ferma()
             if self.pausa_pilota and attivo:
                 self._segna_hud("MAVERICK AL LAVORO", 0.5)
@@ -694,8 +768,13 @@ class MouseManiVR:
         per_slot = {}
         for i, m in enumerate(mani or []):
             per_slot.setdefault(m.get("slot", i), m)
+        if len(per_slot) > 1:
+            # chi passa dietro ha la mano molto più piccola: non deve rubare il puntatore né fare lo zoom
+            grande = max(float(m.get("palmo_scala") or 0) for m in per_slot.values())
+            per_slot = {k: m for k, m in per_slot.items()
+                        if k == self._prim or float(m.get("palmo_scala") or grande) >= 0.5 * grande}
         if self._prim not in per_slot:
-            if self._prim is not None and (self._giu or self.fase == "due"):
+            if self._prim is not None and (self._giu or self._pugno or self.fase == "due"):
                 self._persa += 1
                 if self._persa < self.PERSA_FRAME:       # un buco del tracker non solleva il dito
                     self._tieni_vivi()
@@ -706,6 +785,9 @@ class MouseManiVR:
             self._prim = None
             self._onset_t = None
             self._sx = self._sy = None
+            self._cam_prec = None
+            self._sosta_xy = None
+            self._tenuta = self._chiusura = 0.0
             if not per_slot:
                 self.puntatori = []
                 self.fase = "libero"
@@ -718,7 +800,9 @@ class MouseManiVR:
                 return self.stato()
             # la mano che punta: quella che pizzica, se no quella più a destra (di solito la mano buona)
             pizz = [s for s, m in per_slot.items() if m.get("pizzico")]
-            self._prim = pizz[0] if pizz else max(per_slot, key=lambda s: (per_slot[s].get("cursore") or [0])[0])
+            scelta = [s for s, m in per_slot.items() if m.get("lato") == self.mano]
+            self._prim = (scelta[0] if scelta else pizz[0] if pizz
+                          else max(per_slot, key=lambda s: (per_slot[s].get("cursore") or [0])[0]))
         self._persa = 0
         m0 = per_slot[self._prim]
         altra = next((m for s, m in per_slot.items() if s != self._prim), None)
@@ -737,12 +821,17 @@ class MouseManiVR:
             self._passo_due(m0, altra, t)
         elif self._giu:
             self._passo_giu(m0, altra, t)
+        elif self._pugno and self._pugno["preso"]:
+            self._passo_pugno(m0, t)
         elif self.fase == "aspetta":
             self._passo_puntatore(m0, t)
             if not m0.get("pizzico") and not (altra and altra.get("pizzico")):
                 self.fase = "libero"
         else:
             self._passo_libero(m0, altra, t)
+        d = m0.get("dist_pizzico")
+        chiuso = (self.soglie_pizzico or (0.28, 0.46))[0]
+        self._chiusura = 1.0 if self._giu else 0.0 if d is None else max(0.0, min(1.0, 1 - (float(d) - chiuso) / 0.5))
         self._aggiorna_puntatori(altra)
         return self.stato()
 
@@ -768,6 +857,8 @@ class MouseManiVR:
         self.puntatori = [{"x": round(min(max(p[0] / max(1, sw - 1), 0.0), 1.0), 4),
                            "y": round(min(max(p[1] / max(1, sh - 1), 0.0), 1.0), 4), "contatto": c}
                           for p, c in pts]
+        if self.puntatori:              # quanto manca al pizzico e al clic tenuto: lo disegna l'anello
+            self.puntatori[0].update(chiusura=round(self._chiusura, 2), tenuta=round(self._tenuta, 2))
 
     def _zona_dal_palmo(self, m0) -> None:
         """La zona è larga k_palmi palmi, centrata dov'è adesso: con la mano vicina alla camera la zona cresce e la
@@ -783,21 +874,52 @@ class MouseManiVR:
         w = min(0.95, max(0.10, self.k_palmi * self._palmo / self.ASPETTO_CAMERA))
         h = min(0.95, max(0.10, w * (sh / sw) * self.ASPETTO_CAMERA))
         x0, x1, y0, y1 = self.zona
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        self.zona = (cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2)
+        # si allarga e si stringe attorno alla mano: il punto indicato resta fermo. Attorno al centro della zona, vicino
+        # ai bordi ogni piccola variazione della misura del palmo spostava il puntatore di 10-20 pixel (2026-12-25)
+        nx, ny = (float(v) for v in (m0.get("cursore") or [0.5, 0.5]))
+        fx = min(1.0, max(0.0, (nx - x0) / max(0.02, x1 - x0)))
+        fy = min(1.0, max(0.0, (ny - y0) / max(0.02, y1 - y0)))
+        px, py = min(max(nx, x0), x1), min(max(ny, y0), y1)
+        self.zona = (px - fx * w, px + (1 - fx) * w, py - fy * h, py + (1 - fy) * h)
+
+    LENTO, VELOCE = 0.35, 1.6           # palmi al secondo: sotto il primo precisione piena, sopra il secondo uno a uno
+
+    def _precisa(self, m0, t) -> None:
+        """Rallentando, la zona segue in parte la mano: il puntatore fa meno strada (gain < 1). Correndo la zona torna
+        verso casa, un terzo del movimento per volta, così la differenza si recupera senza vederla."""
+        nx, ny = (float(v) for v in (m0.get("cursore") or [0.5, 0.5]))
+        prec, self._cam_prec = self._cam_prec, (nx, ny, t)
+        if prec is None or not self.precisione or t <= prec[2] or t - prec[2] > 0.3:
+            self._vel_palmi = 0.0 if prec is None else self._vel_palmi
+            return
+        dx, dy, dt = nx - prec[0], ny - prec[1], t - prec[2]
+        vel = math.hypot(dx * self.ASPETTO_CAMERA, dy) / max(0.02, self._palmo or 0.1) / dt
+        self._vel_palmi += min(1.0, dt / 0.06) * (vel - self._vel_palmi)
+        k = min(1.0, max(0.0, (max(vel, self._vel_palmi) - self.LENTO) / (self.VELOCE - self.LENTO)))
+        x0, x1, y0, y1 = self.zona
+        if k < 1.0:
+            q = self.precisione * (1 - k)
+            sx, sy = q * dx, q * dy
+        else:
+            ex, ey = self._casa[0] - (x0 + x1) / 2, self._casa[1] - (y0 + y1) / 2
+            sx = max(-abs(dx) / 3, min(abs(dx) / 3, ex))
+            sy = max(-abs(dy) / 3, min(abs(dy) / 3, ey))
+        self.zona = (x0 + sx, x1 + sx, y0 + sy, y1 + sy)
 
     def _passo_puntatore(self, m0, t) -> tuple[int, int]:
-        """Il puntatore segue la mano (smussato) e il mouse vero lo segue."""
+        """Il puntatore segue la mano e il mouse vero lo segue. Il tremolio l'ha già tolto il tracker (One Euro): qui solo
+        un guinzaglio di pochi pixel, che a mano ferma tiene il puntatore immobile."""
         self._zona_dal_palmo(m0)
+        self._precisa(m0, t)
         tx, ty = self._mappa(*(m0.get("cursore") or [0.5, 0.5]))
         if self._sx is None or self._sy is None:
             self._sx, self._sy = float(tx), float(ty)
         else:
-            vel = math.hypot(tx - self._sx, ty - self._sy)
-            if vel >= self.deadzone_px:
-                alpha = 0.25 + 0.55 * min(1.0, vel / 180.0)
-                self._sx += alpha * (tx - self._sx)
-                self._sy += alpha * (ty - self._sy)
+            d = math.hypot(tx - self._sx, ty - self._sy)
+            if d > self.deadzone_px:
+                f = (d - self.deadzone_px) / d
+                self._sx += f * (tx - self._sx)
+                self._sy += f * (ty - self._sy)
         self._storia = [s for s in self._storia if t - s[0] <= 0.5] + [(t, self._sx, self._sy)]
         ix, iy = int(round(self._sx)), int(round(self._sy))
         if self._ultimo_xy_inviato != (ix, iy):
@@ -812,6 +934,92 @@ class MouseManiVR:
         else:
             self.bersaglio = None
         return ix, iy
+
+    # ── pugno: prende e sposta le finestre ───────────────────────────────────
+    PUGNO_S = 0.35              # pugno fermo così a lungo = finestra presa
+
+    def _inizio_pugno(self, m0, t) -> bool:
+        """Conta il pugno fermo; True quando la finestra è presa (o il pugno sta contando: il puntatore resta fermo)."""
+        cur = m0.get("cursore") or [0.5, 0.5]
+        if (m0.get("gesto") != "pugno" or not self.pugno_finestre or self.menu is not None
+                or getattr(self.driver, "virtuale", False) or getattr(self.driver, "presa", None) is None):
+            self._pugno = None
+            return False
+        if self._pugno is None:
+            # chiudendo la mano le nocche scendono: conta dove si puntava un attimo prima
+            punto = self._punto_prima(t - 0.2) if self._storia else self._schermo_f(*cur, segui=False)
+            self._pugno = {"da": t, "cam": (float(cur[0]), float(cur[1])), "punto": punto, "preso": False,
+                           "provato": False, "aperta": 0}
+        p = self._pugno
+        fermo = math.hypot((float(cur[0]) - p["cam"][0]) * self.ASPETTO_CAMERA, float(cur[1]) - p["cam"][1]) \
+            / max(0.02, self._palmo or 0.1)
+        if p["provato"] or fermo > 0.6:
+            return False
+        if t - p["da"] >= self.PUGNO_S:
+            p["provato"] = True
+            if not self.driver.presa.prendi(*p["punto"]):
+                return False
+            p.update(preso=True, raw=self._schermo_f(*cur, segui=False), mossa=False)
+            self._c = p["punto"]
+            self._segna_hud("FINESTRA PRESA", 0.9)
+        return True
+
+    def _passo_pugno(self, m0, t) -> None:
+        p = self._pugno
+        cur = m0.get("cursore") or [0.5, 0.5]
+        if m0.get("gesto") in ("pugno", "pinch", "neutro", "pollice_su", "pollice_giu"):
+            p["aperta"] = 0
+            self._precisa(m0, t)
+            rx, ry = self._schermo_f(*cur, segui=False)
+            x, y = p["punto"][0] + rx - p["raw"][0], p["punto"][1] + ry - p["raw"][1]
+            if not p["mossa"] and math.hypot(x - p["punto"][0], y - p["punto"][1]) < 40:
+                return
+            p["mossa"] = True
+            self._c = (x, y)
+            self.driver.presa.muovi(x, y)
+            self._segna_hud("SPOSTA FINESTRA", 0.4)
+            sw, sh = self.driver.schermo()
+            from jarvis.holodesk_presa import rettangolo_aggancio, zona_aggancio
+            q = rettangolo_aggancio(zona_aggancio(*self._dentro(x, y, 0), sw, sh), (0, 0, sw, sh))
+            self.aggancio = (q[0] / sw, q[1] / sh, (q[0] + q[2]) / sw, (q[1] + q[3]) / sh) if q else None
+            return
+        p["aperta"] += 1
+        if p["aperta"] >= 3:
+            dove = self._lascia_finestra()
+            self._segna_hud({"sinistra": "META SINISTRA", "destra": "META DESTRA", "tutto": "SCHERMO INTERO"}.get(
+                dove, "FINESTRA LASCIATA"), 0.9)
+            self._sx, self._sy = (float(v) for v in self._dentro(*self._c, 0))
+            self._cam_prec = None
+
+    def _lascia_finestra(self, aggancia: bool = True) -> str:
+        p, self._pugno, self.aggancio = self._pugno, None, None
+        if not p or not p["preso"]:
+            return ""
+        sw, sh = self.driver.schermo()
+        x, y = self._dentro(*self._c, 0)
+        return self.driver.presa.lascia(x, y, sw, sh, aggancia and p["mossa"])
+
+    # ── clic a sosta ─────────────────────────────────────────────────────────
+    def _clic_a_sosta(self, x: int, y: int, t) -> None:
+        self._tenuta = 0.0
+        if not self.sosta_s or self.menu is not None:
+            self._sosta_xy = None
+            return
+        if self._sosta_xy is None or math.hypot(x - self._sosta_xy[0], y - self._sosta_xy[1]) > 24:
+            self._sosta_xy, self._sosta_t = (x, y), t
+            return
+        if self._sosta_t is None:               # già cliccato qui: bisogna spostarsi prima di un altro clic
+            return
+        self._tenuta = min(1.0, max(0.0, (t - self._sosta_t - 0.25) / max(0.1, self.sosta_s - 0.25)))
+        if t - self._sosta_t >= self.sosta_s:
+            px, py = float(self._sosta_xy[0]), float(self._sosta_xy[1])
+            if self.assistito and self.bersaglio:
+                from jarvis.holodesk_bersagli import punto_di_tocco
+                px, py = punto_di_tocco(x, y, self.bersaglio, self.RAGGIO_MIRA)
+            self.driver.clic(*self._dentro(px, py))
+            self._ultimo_xy_inviato = None
+            self._sosta_t, self._tenuta = None, 0.0
+            self._segna_hud("CLIC", 0.5)
 
     def _punto_prima(self, t_rif: float) -> tuple[float, float]:
         """Il puntatore com'era a t_rif (il campione più vicino non dopo), o il più vecchio che c'è."""
@@ -840,7 +1048,14 @@ class MouseManiVR:
         self._scroll_y_prec = None
         self._menu_bloccato = False
 
-        self._passo_puntatore(m0, t)
+        if self._inizio_pugno(m0, t):
+            self._onset_t = None
+            return
+        ix, iy = self._passo_puntatore(m0, t)
+        if m0.get("pizzico") or m0.get("pinch_medio"):
+            self._sosta_xy, self._tenuta = None, 0.0
+        else:
+            self._clic_a_sosta(ix, iy, t)
         if self.menu is not None:
             if t - self.menu["t"] > DURATA_MAX_S:
                 self.menu = None
@@ -927,7 +1142,11 @@ class MouseManiVR:
         if m0.get("pizzico") and not aperta:
             self._libero = 0
             cur = m0.get("cursore") or [0.5, 0.5]
-            palmi = math.hypot(float(cur[0]) - self._cam0[0], float(cur[1]) - self._cam0[1]) / max(0.02, self._palmo0)
+            # in altezze dell'inquadratura, come il palmo: di lato il fotogramma è 16:9
+            palmi = (math.hypot((float(cur[0]) - self._cam0[0]) * self.ASPETTO_CAMERA, float(cur[1]) - self._cam0[1])
+                     / max(0.02, self._palmo0))
+            attesa = self.PRENDI_PAGINA_S if getattr(self.driver, "virtuale", False) else self.TIENI_DESTRO_S
+            self._tenuta = 0.0 if self._drag_tipo else min(1.0, max(0.0, (t - self._t_giu - 0.2) / (attesa - 0.2)))
             if not self._drag_tipo:
                 if palmi > self.SOGLIA_PALMI:
                     self._drag_tipo = self._tipo_trascinamento()
@@ -952,12 +1171,15 @@ class MouseManiVR:
                     return
                 else:
                     return              # presa ferma: il punto resta bloccato
+            self._precisa(m0, t)
             rx, ry = self._schermo_f(*cur, segui=False)
             nx, ny = self._c0[0] + rx - self._raw0[0], self._c0[1] + ry - self._raw0[1]
-            self._c = (self._c[0] + 0.6 * (nx - self._c[0]), self._c[1] + 0.6 * (ny - self._c[1]))
+            self._c = (nx, ny)          # il filtro è già nel tracker: un secondo qui era solo ritardo
+            self._tenuta = 0.0
             self._drag("muovi")
             return
         self._libero += 1
+        self._tenuta = 0.0
         if self._libero < self.LIBERO_FRAME and not aperta:
             if self._drag_tipo == "tocco":
                 self._drag("muovi")

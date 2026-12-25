@@ -227,8 +227,11 @@ class GestoreHoloDesk:
         from collections import deque
         self.diag_pagina = deque(maxlen=300)    # cosa ha toccato davvero la pagina (per capire i tocchi persi)
         self.driver_pagina.davanti = getattr(self._driver_windows, "pagina_davanti", None)
+        self._driver_windows.ascolta = self.parla_con_jarvis
 
         self._blocco = threading.RLock()
+        self._novita = threading.Condition()        # un fotogramma nuovo delle mani (flusso della pagina)
+        self._giro_mani = 0
         self.maverick_attivo = True
         self.turbo = False
         self.holodesk_attivo = False
@@ -260,12 +263,19 @@ class GestoreHoloDesk:
         self._tracker = None
         # calibrazione della zona della mano (pulsante «Calibra»): salvata in jarvis-dati/holodesk-zona.json
         self.file_zona = self.cartella_dati / "holodesk-zona.json"
+        self.file_mani = self.cartella_dati / "holodesk-mani.json"      # precisione, mano, clic a sosta, pizzico…
         self.calibrazione: dict | None = None
         try:
             z = json.loads(self.file_zona.read_text(encoding="utf-8"))
             if z.get("k_palmi"):        # le calibrazioni di prima (zona fissa) non valgono più: la zona segue il palmo
                 self.mouse_vr.k_palmi = max(2.0, min(9.0, float(z["k_palmi"])))
         except (OSError, ValueError, KeyError, TypeError):
+            pass
+        try:
+            scelte = json.loads(self.file_mani.read_text(encoding="utf-8"))
+            if isinstance(scelte, dict):
+                self.mouse_vr.imposta_scelte(scelte)
+        except (OSError, ValueError):
             pass
 
     # ── Integrazione contesto_attivo ─────────────────────────────────────────
@@ -338,6 +348,9 @@ class GestoreHoloDesk:
                 "touch_os_attivo": self.touch_os_attivo,
                 "calibrazione": {
                     "in_corso": self.calibrazione is not None,
+                    "fase": self.calibrazione["fase"] if self.calibrazione else "",
+                    "pizzichi": len(self.calibrazione["chiusure"]) if self.calibrazione else 0,
+                    "pizzichi_totali": self.PIZZICHI,
                     "secondi_rimasti": round(max(0.0, self.calibrazione["fino"] - self._orologio()), 1)
                     if self.calibrazione else 0.0,
                     "ultima": getattr(self, "ultima_calibrazione", None),
@@ -473,6 +486,9 @@ class GestoreHoloDesk:
             # sulla pagina di Holo Desk mani e menu li disegna la pagina: l'overlay si nasconde
             "nascosto": bool(hd_ov and self.mouse_vr.pagina),
             "titolo": "HOLO DESK" if hd_ov else "TOUCH OS",
+            "aggancio": st_m.get("aggancio"),
+            "calibrazione": self.calibrazione["fase"] if self.calibrazione else "",
+            "pizzichi": len(self.calibrazione["chiusure"]) if self.calibrazione else 0,
             "protetta": bool(st_m.get("protetta")),
         }
         try:
@@ -527,6 +543,7 @@ class GestoreHoloDesk:
             self.ultime_mani = []
             self.pannello_in_mano = ""
             self.ultimo_frame_jpeg = b""
+            self._ultimo_frame = None
             self.fps_webcam = 0.0
         return {"ok": True, "holodesk_attivo": False}
 
@@ -534,7 +551,7 @@ class GestoreHoloDesk:
         try:
             import cv2
             import webcam as wc_mod
-            from holodesk_processo import TrackerMani
+            from holodesk_processo import SOGLIE_PIZZICO, TrackerMani
         except Exception as e:
             with self._blocco:
                 self.webcam_errore = f"Moduli video non disponibili: {e}"
@@ -563,12 +580,18 @@ class GestoreHoloDesk:
                 if frame is None:
                     time.sleep(0.05)
                     continue
-                # Tracking ONNX su frame ridotto per ~20–30 fps fluidi su CPU. Un fotogramma che va storto non deve
-                # fermare il giro: prima un'eccezione qui uccideva il thread col tasto del mouse VR ancora premuto
+                # Fotogramma intero: i 21 punti della mano si leggono a piena risoluzione. Un fotogramma che va storto non
+                # deve fermare il giro: prima un'eccezione qui uccideva il thread col tasto del mouse VR ancora premuto
                 # (Touch OS «blocca tutto», 2026-12-19)
                 try:
-                    small = cv2.resize(frame, (640, 360), interpolation=cv2.INTER_LINEAR)
-                    ris = self._tracker.analizza(small, specchia=True, ora=self._orologio())
+                    if frame.shape[1] > 1300:
+                        frame = cv2.resize(frame, (1280, round(1280 * frame.shape[0] / frame.shape[1])),
+                                           interpolation=cv2.INTER_AREA)
+                    self.mouse_vr.ASPETTO_CAMERA = frame.shape[1] / frame.shape[0]     # anche le webcam 4:3
+                    # durante «Calibra» valgono le soglie di serie: si sta misurando la mano, non usandola
+                    self._tracker.soglie = (self.mouse_vr.soglie_pizzico if self.calibrazione is None else None) \
+                        or SOGLIE_PIZZICO
+                    ris = self._tracker.analizza(frame, specchia=True, ora=self._orologio())
                     self._applica_mani(ris)
                     errori = 0
                 except Exception as e:      # noqa: BLE001
@@ -579,15 +602,12 @@ class GestoreHoloDesk:
                         self.webcam_errore = f"riconoscimento mani: {e!r}"[:200]
                     if errori >= 30:
                         raise
-                # Specchia e comprime per anteprima MJPEG locale
-                vis = cv2.flip(frame, 1)
-                vis = cv2.resize(vis, (960, 540), interpolation=cv2.INTER_LINEAR)
-                ok_jpg, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 72])
-                if ok_jpg:
-                    with self._blocco:
-                        self.ultimo_frame_jpeg = buf.tobytes()
-                        self.ultimo_frame_ts = time.time()
-                        self.fps_webcam = self._webcam.stato()["fps"]
+                # l'anteprima si comprime solo quando qualcuno la guarda, e nel suo thread (frame_jpeg): qui rubava
+                # 6-8 ms a ogni fotogramma, cioè ritardo sul puntatore
+                with self._blocco:
+                    self._ultimo_frame = frame
+                    self.ultimo_frame_ts = time.time()
+                    self.fps_webcam = self._webcam.stato()["fps"]
         finally:
             # qualunque fine del giro: tasto del mouse VR rilasciato e Touch OS spento, mai un trascinamento appeso
             self.mouse_vr.imposta_attivo(False)
@@ -598,7 +618,29 @@ class GestoreHoloDesk:
                 self._webcam.chiudi()
                 self._webcam = None
 
+    def attendi_mani(self, visto: int, attesa: float) -> int:
+        """Aspetta un fotogramma delle mani più nuovo di `visto`; restituisce il numero dell'ultimo."""
+        with self._novita:
+            if self._giro_mani == visto:
+                self._novita.wait(attesa)
+            return self._giro_mani
+
+    def stato_mani(self) -> dict:
+        """Solo quello che cambia a ogni fotogramma: la pagina lo unisce all'ultimo stato intero."""
+        with self._blocco:
+            return {"parziale": True, "mani": copy.deepcopy(self.ultime_mani), "mouse_vr": self.mouse_vr.stato(),
+                    "eventi_pagina": self.driver_pagina.ultimi(), "ultimo_gesto": self.ultimo_gesto,
+                    "tracker_ms": self.tracker_ms}
+
     def _applica_mani(self, ris: dict) -> None:
+        try:
+            self._elabora_mani(ris)
+        finally:
+            with self._novita:
+                self._giro_mani += 1
+                self._novita.notify_all()
+
+    def _elabora_mani(self, ris: dict) -> None:
         mani = ris.get("mani") or []
         swipe = str(ris.get("swipe") or "")
         with self._blocco:
@@ -616,11 +658,16 @@ class GestoreHoloDesk:
         cal = self.calibrazione
         if cal is not None:
             # durante la calibrazione il mouse VR resta fermo: si registra solo fin dove arriva la mano
-            if mani:
+            if cal["fase"] == "pizzichi":
+                self._conta_pizzico(cal, mani[0].get("dist_pizzico") if mani else None)
+            elif mani:
                 cx, cy = mani[0].get("cursore") or [0.5, 0.5]
                 cal["punti"].append((float(cx), float(cy), float(mani[0].get("palmo_scala") or 0.0)))
-            if self._orologio() >= cal["fino"]:
-                self._chiudi_calibrazione()
+            if self._orologio() >= cal["fino"] or len(cal["chiusure"]) >= self.PIZZICHI:
+                if cal["fase"] == "zona":
+                    self._chiudi_calibrazione()
+                else:
+                    self._chiudi_pizzichi()
             self._invia_overlay_udp()
             return
         # Le mani come touch screen: su tutto Windows (Mouse Mani / Touch OS) o solo sulla pagina di Holo Desk quando è
@@ -740,8 +787,17 @@ class GestoreHoloDesk:
             self.vista = ""
             self.imposta_pannello("file", aperto=True)
             return True
+        if voce == "jarvis":
+            return self.parla_con_jarvis()
         from jarvis.holodesk_menu import esegui
         return esegui(voce)             # browser: quello vero
+
+    def parla_con_jarvis(self) -> bool:
+        """Voce «Jarvis» del menu a V: comincia ad ascoltare, come dopo «Hey Jarvis»."""
+        if self._cb_comando is None:
+            return False
+        threading.Thread(target=self._cb_comando, args=("",), daemon=True, name="holodesk-ascolta").start()
+        return True
 
     def esegui_azione(self, dati: dict) -> dict:
         az = str((dati or {}).get("azione") or "").strip().lower()
@@ -828,8 +884,9 @@ class GestoreHoloDesk:
                 return self._cb_comando(testo)
             return {"ok": True, "accodato": True, "testo": testo}
         if az == "snapshot":
+            jpg = self.frame_jpeg()
             with self._blocco:
-                self.ultimo_snapshot_jpeg = self.ultimo_frame_jpeg
+                self.ultimo_snapshot_jpeg = jpg
                 ok = bool(self.ultimo_snapshot_jpeg)
             return {"ok": ok, "dimensione": len(self.ultimo_snapshot_jpeg)}
         if az == "meteo":
@@ -838,12 +895,14 @@ class GestoreHoloDesk:
                 self.citta_meteo = citta
             return self.meteo.previsione(citta, forza=bool(dati.get("forza", False)))
         if az == "calibra":
-            return self.avvia_calibrazione(float(dati.get("secondi") or 5.0))
+            return self.avvia_calibrazione(float(dati.get("secondi") or 5.0), bool(dati.get("pizzichi")))
+        if az == "mani":
+            return self.imposta_mani(dati.get("scelte"))
         if az == "calibra_azzera":
             return self.azzera_calibrazione()
         if az == "mouse_zoom_modo":
             modo = str(dati.get("modo") or "zoom").lower()
-            self.mouse_vr.modalita_zoom = modo if modo in ("finestra", "dita") else "zoom"
+            self.imposta_mani({"modalita_zoom": modo if modo in ("finestra", "dita") else "zoom"})
             return {"ok": True, "modalita_zoom": self.mouse_vr.modalita_zoom}
         return {"ok": False, "errore": esito.fallito("holodesk", f"azione sconosciuta: {az}")}
 
@@ -922,14 +981,63 @@ class GestoreHoloDesk:
         AZIONI_GLOBALI.registra(f"sposta {src.name}", _annulla_spostamento)
         return {"ok": True, "da": str(src), "a": str(dest)}
 
-    def avvia_calibrazione(self, secondi: float = 5.0) -> dict:
+    PIZZICHI = 5                # quanti pizzichi chiede «Calibra» per imparare la mano di chi usa
+    PIZZICHI_S = 14.0           # quanto aspetta che arrivino
+
+    def avvia_calibrazione(self, secondi: float = 5.0, pizzichi: bool = False) -> dict:
         """«Calibra»: per qualche secondo l'utente muove la mano fin dove gli viene comodo; quella zona diventa tutto
-        lo schermo (con la camera lontana prima il cursore restava in un quadrato al centro)."""
+        lo schermo (con la camera lontana prima il cursore restava in un quadrato al centro). Poi, con `pizzichi`, fa
+        cinque pizzichi: da quanto chiude e quanto riapre si ricavano le SUE soglie (le mani non sono tutte uguali)."""
         if not self.holodesk_attivo or self.demo_attiva:
             return {"ok": False, "errore": "Accendi Holo Desk con la webcam prima di calibrare."}
         self.mouse_vr.ferma()
-        self.calibrazione = {"fino": self._orologio() + max(2.0, min(15.0, float(secondi))), "punti": []}
-        return {"ok": True, "secondi": secondi}
+        self.calibrazione = {"fase": "zona", "fino": self._orologio() + max(2.0, min(15.0, float(secondi))),
+                             "punti": [], "chiusure": [], "aperture": [], "minimo": None, "poi_pizzichi": bool(pizzichi)}
+        return {"ok": True, "secondi": secondi, "pizzichi": self.PIZZICHI if pizzichi else 0}
+
+    @staticmethod
+    def _conta_pizzico(cal: dict, dist) -> None:
+        """Un pizzico = la distanza pollice-indice scende sotto metà di quella a mano aperta e poi risale."""
+        if dist is None:
+            return
+        d = float(dist)
+        if cal["minimo"] is None:                           # mano aperta: si aggiorna quanto è aperta
+            cal["aperture"].append(d)
+            aperta = sorted(cal["aperture"][-45:])[int(len(cal["aperture"][-45:]) * 0.8)]
+            if aperta > 0.35 and d < 0.5 * aperta:
+                cal["minimo"], cal["aperta"] = d, aperta
+            return
+        cal["minimo"] = min(cal["minimo"], d)
+        if d > cal["minimo"] + 0.4 * (cal["aperta"] - cal["minimo"]):
+            cal["chiusure"].append(cal["minimo"])
+            cal["minimo"] = None
+
+    def _chiudi_pizzichi(self) -> None:
+        cal, self.calibrazione = self.calibrazione, None
+        ult = dict(getattr(self, "ultima_calibrazione", None) or {"ok": True})
+        chiusure, aperture = sorted(cal["chiusure"]), sorted(cal["aperture"])
+        if len(chiusure) < 3:
+            ult.update(pizzico=False, avviso="Pizzichi visti troppo pochi: restano le soglie di prima.")
+        else:
+            # il pizzico peggiore dei buoni (non il migliore) più un terzo della strada verso la mano aperta
+            chiuso, aperto = chiusure[int((len(chiusure) - 1) * 0.75)], aperture[int(len(aperture) * 0.6)]
+            corsa = max(0.1, aperto - chiuso)
+            su = max(0.18, min(0.42, chiuso + 0.30 * corsa))
+            self.imposta_mani({"soglie_pizzico": [round(su, 3), round(max(su + 0.10, min(0.75, chiuso + 0.55 * corsa)), 3)]})
+            ult.update(pizzico=True, soglie_pizzico=list(self.mouse_vr.soglie_pizzico or ()))
+        self.ultima_calibrazione = ult
+
+    def imposta_mani(self, scelte: dict) -> dict:
+        """Le scelte di chi usa le mani (precisione, clic a sosta, pugno, mano, due mani), salvate e subito attive."""
+        tutte = self.mouse_vr.imposta_scelte(scelte if isinstance(scelte, dict) else {})
+        try:
+            self.file_mani.write_text(json.dumps(tutte), encoding="utf-8")
+            if self.file_zona.exists() and "k_palmi" in (scelte or {}):
+                z = json.loads(self.file_zona.read_text(encoding="utf-8"))
+                self.file_zona.write_text(json.dumps(dict(z, k_palmi=tutte["k_palmi"])), encoding="utf-8")
+        except (OSError, ValueError):
+            pass
+        return {"ok": True, "scelte": tutte}
 
     def _chiudi_calibrazione(self) -> None:
         cal, self.calibrazione = self.calibrazione, None
@@ -937,6 +1045,8 @@ class GestoreHoloDesk:
         if len(punti) < 8:
             self.ultima_calibrazione = {"ok": False, "errore": "Mano vista troppo poco: riprova più vicino alla camera."}
             return
+        if cal.get("poi_pizzichi"):
+            self.calibrazione = dict(cal, fase="pizzichi", fino=self._orologio() + self.PIZZICHI_S)
         xs = sorted(p[0] for p in punti)
         ys = sorted(p[1] for p in punti)
         # 5° e 95° percentile (un salto del tracker non allarga la zona) e un piccolo bordo per arrivare agli angoli
@@ -961,7 +1071,9 @@ class GestoreHoloDesk:
     def azzera_calibrazione(self) -> dict:
         m = self.mouse_vr.margine
         zona = self.mouse_vr.imposta_zona(m, 1.0 - m, m, 1.0 - m)
-        self.mouse_vr.k_palmi = 4.0
+        self.mouse_vr.k_palmi = self.mouse_vr.K_PALMI
+        self.mouse_vr.soglie_pizzico = None
+        self.imposta_mani({})
         try:
             self.file_zona.unlink()
         except OSError:
@@ -974,5 +1086,16 @@ class GestoreHoloDesk:
         return "layout precedente ripristinato"
 
     def frame_jpeg(self) -> bytes:
+        """L'ultimo fotogramma specchiato, in JPEG 960×540 (compresso una volta sola anche se lo guardano in due)."""
+        with self._blocco:
+            frame, self._ultimo_frame = getattr(self, "_ultimo_frame", None), None
+        if frame is not None:
+            import cv2
+            vis = cv2.resize(cv2.flip(frame, 1), (960, round(960 * frame.shape[0] / frame.shape[1])),
+                             interpolation=cv2.INTER_LINEAR)
+            ok, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 72])
+            if ok:
+                with self._blocco:
+                    self.ultimo_frame_jpeg = buf.tobytes()
         with self._blocco:
             return self.ultimo_frame_jpeg

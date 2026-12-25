@@ -1820,6 +1820,8 @@ class Gestore(BaseHTTPRequestHandler):
                 cfg = self.server.cfg
                 if cfg.get("jarvis") is False:
                     return {"ok": False, "errore": "Jarvis spento"}
+                if not testo:           # voce «Jarvis» del menu a V: comincia ad ascoltare
+                    return a_jarvis(cfg, "/jarvis/tocca", {}, "holodesk")
                 threading.Thread(
                     target=a_jarvis,
                     args=(cfg, "/jarvis/scrivi", {"testo": testo, "destinazione": "maverick"}, "holodesk"),
@@ -1940,7 +1942,7 @@ class Gestore(BaseHTTPRequestHandler):
             return
 
     def manda_sse_holodesk(self):
-        """Stream SSE a ~20 Hz con mani, gesti, telemetria e stato unificato Maverick+Holo Desk."""
+        """Stream SSE: le mani a ogni fotogramma della webcam (pacchetto corto), lo stato intero due volte al secondo."""
         hd = self.holodesk()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -1948,7 +1950,16 @@ class Gestore(BaseHTTPRequestHandler):
         self.send_header("Connection", "keep-alive")
         self.end_headers()
         try:
-            for _ in range(18000):  # ~15 minuti max, il client riconnette da solo
+            fine, intero, giro = time.monotonic() + 900, 0.0, 0      # 15 minuti al massimo: il client riconnette da solo
+            while time.monotonic() < fine:
+                giro = hd.attendi_mani(giro, 0.25 if hd.holodesk_attivo else 0.5)
+                if time.monotonic() - intero < 0.5:
+                    if hd.holodesk_attivo:
+                        self.wfile.write(b"data: " + json.dumps(hd.stato_mani(), ensure_ascii=False,
+                                                                default=float).encode("utf-8") + b"\n\n")
+                        self.wfile.flush()
+                    continue
+                intero = time.monotonic()
                 camp = getattr(self.server, "campionatore", None)
                 tel = dict(getattr(camp, "ultima", None) or {})
                 pacchetto = hd.stato()
@@ -1957,10 +1968,6 @@ class Gestore(BaseHTTPRequestHandler):
                 self.wfile.write(b"data: " + json.dumps(pacchetto, ensure_ascii=False, default=float).encode("utf-8")
                                  + b"\n\n")
                 self.wfile.flush()
-                if not hd.holodesk_attivo:
-                    time.sleep(0.5)
-                else:
-                    time.sleep(0.05)
         except (BrokenPipeError, ConnectionResetError, OSError):
             return
 

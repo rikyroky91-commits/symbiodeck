@@ -76,8 +76,42 @@
     videoAttivo = !!(on && !demo && chiave);
   }
 
+  // ── Mani: il motore manda un punto a ogni fotogramma della webcam (30 al secondo), qui si disegna a ogni fotogramma
+  // dello schermo portando il puntatore verso l'ultimo punto: a scatti sembrava impreciso anche quando non lo era
+  var maniOra = [], mvrOra = {}, visti = [], giroMani = 0, tDisegno = 0;
+  function applicaMani(d) {
+    var mvr = d.mouse_vr || {};
+    spazioPagina = mvr.spazio === "pagina";
+    eseguiEventiPagina(d.eventi_pagina || []);
+    maniOra = d.mani || []; mvrOra = mvr;
+    if (!giroMani) { tDisegno = performance.now(); giroMani = requestAnimationFrame(giroDisegno); }
+    gestisciInterazioneMani(maniOra);
+    var baz = $("badge-azione-vr");
+    if (mvr.azione) { baz.textContent = mvr.azione; baz.classList.add("mostra"); }
+    else baz.classList.remove("mostra");
+  }
+  function giroDisegno(t) {
+    var dt = Math.min(0.1, Math.max(0, (t - tDisegno) / 1000)), k = 1 - Math.exp(-dt / 0.014);
+    tDisegno = t;
+    var p = (mvrOra.puntatori || []).map(function (q, i) {
+      var v = visti[i];
+      if (!v || Math.hypot(q.x - v.x, q.y - v.y) > 0.5) v = { x: q.x, y: q.y };
+      else v = { x: v.x + k * (q.x - v.x), y: v.y + k * (q.y - v.y) };
+      visti[i] = v;
+      return Object.assign({}, q, v);
+    });
+    visti.length = p.length;
+    disegnaMani(maniOra, mvrOra, p);
+    giroMani = (maniOra.length || p.length || mvrOra.menu) ? requestAnimationFrame(giroDisegno) : 0;
+  }
+
   function applicaStato(d) {
     if (!d) return;
+    if (d.parziale) {               // solo le mani: si unisce all'ultimo stato intero
+      if (stato) Object.assign(stato, d, { parziale: false });
+      applicaMani(d);
+      return;
+    }
     stato = d;
     aggiornaVideo(!!d.holodesk_attivo && !(d.webcam || {}).demo);
     $("btn-maverick").classList.toggle("si", !!d.maverick_attivo);
@@ -88,13 +122,6 @@
     $("btn-mouse-vr").classList.toggle("si", !!mvr.attivo);
     $("btn-touch-os").classList.toggle("si", !!d.touch_os_attivo);
     $("btn-zoom-modo").textContent = "Due mani: " + ({ finestra: "Finestra", dita: "Dita" }[mvr.modalita_zoom] || "Zoom");
-    var baz = $("badge-azione-vr");
-    if (mvr.azione) {
-      baz.textContent = mvr.azione;
-      baz.classList.add("mostra");
-    } else {
-      baz.classList.remove("mostra");
-    }
     var fl = d.facelock || {};
     $("btn-facelock").classList.toggle("si", !!fl.abilitato);
     $("overlay-lock").classList.toggle("mostra", !!fl.bloccato);
@@ -151,12 +178,9 @@
       threeObj.group.scale.setScalar(d.rotazione_3d.scala || 1);
     }
 
-    spazioPagina = mvr.spazio === "pagina";
-    eseguiEventiPagina(d.eventi_pagina || []);
-    disegnaMani(d.mani || [], mvr);
+    applicaMani(d);
     // I pizzichi sulla pagina sono tocchi veri di Windows (motore delle mani sul PC, modo «pagina»): pannelli,
     // pulsanti, cartelle e file si toccano come su un tablet. Qui resta solo il nucleo 3D a due mani.
-    gestisciInterazioneMani(d.mani || []);
     var hm = $("hud-mani");
     if (hm) {
       var modi = { sistema: "su tutto Windows", pagina: "su questa pagina", spento: "spente" };
@@ -206,7 +230,7 @@
   // ── Disegno scheletro e cursore mani + raggio pinch-zoom 2 mani ────────────
   var CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
               [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-  function disegnaMani(mani, mvr) {
+  function disegnaMani(mani, mvr, puntatori) {
     var zoomBarra = mvr.zoom_barra || null;
     var cv = $("canvas-mani");
     var dpr = window.devicePixelRatio || 1;
@@ -246,17 +270,22 @@
       ctx.restore();
     }
     // puntatori veri delle mani (dove toccano): pieno ambra = dito appoggiato
-    (mvr.puntatori || []).forEach(function (q) {
-      var c = daSchermo(q);
+    // l'anello si stringe mentre le dita si chiudono; l'arco verde si riempie mentre tieni (prendi, clic a sosta)
+    puntatori.forEach(function (q) {
+      var c = daSchermo(q), chiuso = q.contatto ? 1 : (q.chiusura || 0), rg = 22 - 9 * chiuso;
       ctx.beginPath();
-      ctx.arc(c.x, c.y, q.contatto ? 17 : 12, 0, Math.PI * 2);
-      ctx.fillStyle = q.contatto ? "rgba(255,179,65,0.40)" : "rgba(53,200,255,0.20)";
+      ctx.arc(c.x, c.y, rg, 0, Math.PI * 2);
+      ctx.fillStyle = q.contatto ? "rgba(255,179,65,0.42)" : "rgba(53,200,255," + (0.08 + 0.2 * chiuso) + ")";
       ctx.fill();
-      ctx.strokeStyle = q.contatto ? "#ffb341" : "#35c8ff";
-      ctx.lineWidth = 3;
-      ctx.stroke();
+      ctx.strokeStyle = "rgba(8,12,20,0.55)"; ctx.lineWidth = 6; ctx.stroke();
+      ctx.strokeStyle = q.contatto ? "#ffb341" : "#35c8ff"; ctx.lineWidth = 3; ctx.stroke();
+      if (q.tenuta > 0.02) {
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, 29, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * q.tenuta);
+        ctx.strokeStyle = "#3ddc97"; ctx.lineWidth = 4; ctx.stroke();
+      }
       ctx.beginPath();
-      ctx.arc(c.x, c.y, 3, 0, Math.PI * 2);
+      ctx.arc(c.x, c.y, 3.5, 0, Math.PI * 2);
       ctx.fillStyle = "#fff";
       ctx.fill();
     });
@@ -267,7 +296,7 @@
       ctx.save();
       ctx.fillStyle = "rgba(8,10,18,0.62)";
       ctx.beginPath(); ctx.arc(cm.x, cm.y, 230, 0, Math.PI * 2); ctx.fill();
-      var colori = ["#35c8ff", "#7896ff", "#ff78aa", "#ffc454", "#3ddc97", "#b284ff"];
+      var colori = ["#35c8ff", "#7896ff", "#ff78aa", "#ffc454", "#3ddc97", "#b284ff", "#8cdcff", "#ff965a"];
       mn.voci.forEach(function (v, i) {
         var pv = daSchermo(v), scelto = i === mn.sel;
         ctx.beginPath(); ctx.arc(pv.x, pv.y, scelto ? 54 : 45, 0, Math.PI * 2);
@@ -280,7 +309,7 @@
       ctx.fillStyle = "#e4e4e7"; ctx.font = "600 11px Segoe UI, sans-serif"; ctx.fillText("MENU", cm.x, cm.y + 4);
       ctx.restore();
     }
-    var conPuntatori = (mvr.puntatori || []).length > 0;
+    var conPuntatori = puntatori.length > 0;
     mani.forEach(function (m) {
       var pts = m.punti || [];
       if (pts.length < 21) return;
@@ -419,21 +448,12 @@
     var prox = { zoom: "dita", dita: "finestra", finestra: "zoom" }[ora] || "zoom";
     post("/api/holodesk/azione", { azione: "mouse_zoom_modo", modo: prox });
   };
-  $("btn-calibra").onclick = function () {
-    post("/api/holodesk/azione", { azione: "calibra", secondi: 5 }).then(function (r) {
-      if (!r.ok) { avviso(r.errore || "Calibrazione non partita."); return; }
-      avviso("Calibrazione: per 5 secondi muovi la mano fino agli angoli che vuoi raggiungere.");
-      var giro = setInterval(function () {
-        getJson("/api/holodesk/stato").then(function (d) {
-          var c = d.calibrazione || {};
-          if (c.in_corso) { avviso("Calibrazione: ancora " + Math.ceil(c.secondi_rimasti) + " s…"); return; }
-          clearInterval(giro);
-          var u = c.ultima || {};
-          avviso(u.ok ? "Fatto: quella zona ora copre tutto lo schermo." : (u.errore || "Calibrazione non riuscita."));
-        });
-      }, 1000);
-    });
-  };
+  // calibrazione e scelte delle mani: le stesse schede dell'app (mani.js)
+  $("btn-calibra").onclick = function () { window.ManiUI.calibra(document.body, manda); };
+  $("btn-mani").onclick = function () { window.ManiUI.scelte(document.body, manda); };
+  function manda(dati) {
+    return dati ? post("/api/holodesk/azione", dati) : getJson("/api/holodesk/stato");
+  }
   $("btn-sfondo").onclick = function () {
     $("video-cam").classList.toggle("oscura");
   };
@@ -539,9 +559,13 @@
       if (!list.length) { $("comp-lista").textContent = "Nessun compito recente."; return; }
       $("comp-lista").innerHTML = list.slice(0, 6).map(function (c) {
         return '<div style="padding:5px 0;border-bottom:1px solid rgba(255,255,255,.06)"><b>' +
-          c.titolo + '</b><br><span style="font-size:11px;color:#35c8ff">' + c.stato + ' · ' + c.agente + '</span></div>';
+          pulito(c.titolo) + '</b><br><span style="font-size:11px;color:#35c8ff">' + pulito(c.stato) + ' · ' + pulito(c.agente) +
+          '</span></div>';
       }).join("");
     });
+  }
+  function pulito(t) {
+    return String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   }
   $("comp-avvia").onclick = function () {
     var txt = $("comp-input").value.trim();
