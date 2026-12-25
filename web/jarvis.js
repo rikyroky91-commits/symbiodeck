@@ -207,6 +207,7 @@
     if (d.sottofondo !== undefined) { sottofondo = !!d.sottofondo; impostaStato(stato); }
     if (d.stato) impostaStato(d.stato);
     if (d.claude_accesso !== undefined) impostaClaude(d.claude_accesso);
+    if (d.tablet) aggiornaChip(d.tablet);
     if (d.allarme) impostaAllarme(d.allarme);
     if (d.ultron) impostaUltron(d.ultron);
     if (d.ultron_suono && aperto) caricaUltron();      // un suono nuovo: la lista degli eventi si aggiorna
@@ -380,9 +381,12 @@
   }
   var ultimoTablet = null;
   function aggiornaChip(tablet) {
-    if (tablet) ultimoTablet = tablet; else tablet = ultimoTablet;
+    if (tablet) {
+      ultimoTablet = tablet;
+      window.dispatchEvent(new CustomEvent("jarvis-tablet", { detail: !!tablet.altoparlante }));
+    } else tablet = ultimoTablet;
     var mic = imp.microfono === "pc" ? "MIC PC" : "MIC TABLET";
-    var micOk = imp.microfono === "pc" ? true : (tablet ? tablet.microfono : false);
+    var micOk = imp.microfono === "pc" ? !tablet || tablet.pc !== false : (tablet ? tablet.microfono : false);
     if (nativo && nativo.microfono && imp.microfono !== "pc" && !nativo.microfono()) { mic = "MIC: PERMESSO"; micOk = false; }
     chip("j-chip-mic", mic + (micOk ? " ✓" : " ✕"), micOk);
     radice.classList.toggle("privata", !!imp.privata);

@@ -1452,6 +1452,8 @@
  "La webcam è accesa, ma c'è poca luce: accendi una lampada davanti a te e le mani saranno più precise.": "The webcam is on, but there isn't much light: turn on a lamp in front of you and your hands will be more precise.",
  "Poca luce: accendi una lampada davanti a te, le mani saranno più precise.": "Low light: turn on a lamp in front of you, your hands will be more precise.",
  "La webcam c'è ma non manda immagini: togli il coperchio, o scollegala e ricollegala.": "The webcam is there but sends no picture: take off its cover, or unplug it and plug it back in.",
+ "Jarvis ascolta dal tablet, che adesso non è collegato: non ti sente.": "Jarvis listens through the tablet, which isn't connected right now: it can't hear you.",
+ "Ascolta dal PC": "Listen on the PC",
  "L'accesso di Claude manca o è scaduto: Jarvis non può rispondere alle domande.": "Claude's sign-in is missing or expired: Jarvis can't answer questions.",
  "Accedi": "Sign in",
  "Si è aperta una finestra: segui i passi per accedere a Claude, poi rifai la domanda a Jarvis.": "A window has opened: follow the steps to sign in to Claude, then ask Jarvis again."

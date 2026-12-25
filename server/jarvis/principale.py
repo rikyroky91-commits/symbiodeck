@@ -435,6 +435,7 @@ ACCESSO_CLAUDE = re.compile(r"authenticat|auth login|/login|log(ged)? ?in\b|oaut
 
 class Jarvis:
     ultron_attiva = False          # modalità Ultron (vedi __init__); qui anche per chi crea Jarvis a pezzi (i test)
+    TABLET_MANCA_S = 20            # senza tablet da così: la voce passa alle casse del PC
 
     def __init__(self):
         DATI.mkdir(exist_ok=True)
@@ -458,6 +459,10 @@ class Jarvis:
         self.mic_pc = audio.MicPC(lambda b: self._blocco("pc", b))
         self.casse_pc = audio.CassePC()
         self.uscita = audio.Uscita(self.casse_pc, self.tablet)
+        self.blocco_audio_pc = threading.Lock()
+        self.tablet_c_e = True         # finché la guardia non vede che manca (all'avvio gli si dà il tempo di arrivare)
+        self._tablet_visto = time.monotonic()
+        self._mic_prove, self._mic_riprova = 0, 0.0
         # lo speaker del Quest: Jarvis XR si collega come un altro "tablet" (stesse trame), senza microfono
         self.visore_audio = audio.Tablet(lambda *a: None)
         # il microfono del Quest (app nativa, "Hey Jarvis" senza toccare la sfera): conta solo col visore addosso
@@ -575,7 +580,7 @@ class Jarvis:
 
     def istantanea(self):
         return {"stato": self.stato, "impostazioni": self.impostazioni_pubbliche(),
-                "tablet": {"altoparlante": self.tablet.collegato(), "microfono": self.tablet.microfono_attivo()},
+                "tablet": self._stato_audio(),
                 "conferma": self.conferma and self.conferma.get("pubblico"),
                 "claude": bool(trova_claude(self.imp.get("claude_exe", ""))),
                 "claude_accesso": self.claude_valido,
@@ -735,6 +740,10 @@ class Jarvis:
     def _dispositivi_pc(self):
         """Apre o chiude microfono e casse del PC in un thread a parte: certi dispositivi virtuali (es. il
         microfono di Virtual Desktop) restano appesi per sempre all'apertura e bloccherebbero Jarvis."""
+        with self.blocco_audio_pc:
+            self._apri_audio_pc()
+
+    def _apri_audio_pc(self):
         def lavoro(cosa, apri, oggetto, nome):
             try:
                 oggetto.avvia(nome) if apri else oggetto.ferma()
@@ -743,13 +752,63 @@ class Jarvis:
                 self.evento(errore=f"{cosa.capitalize()} del PC non disponibile")
         for cosa, apri, oggetto, nome in (
                 ("microfono", self.imp["microfono"] == "pc" and self.imp["attivo"], self.mic_pc, self.imp["microfono_pc"]),
-                ("casse", self.imp["casse"] == "pc", self.casse_pc, self.imp["casse_pc"])):
+                ("casse", self.imp["casse"] == "pc" or not self.tablet_c_e, self.casse_pc, self.imp["casse_pc"])):
             t = threading.Thread(target=lavoro, args=(cosa, apri, oggetto, nome), daemon=True)
             t.start()
             t.join(4)
             if t.is_alive():
                 log(cosa, "del PC: il dispositivo non risponde")
                 self.evento(errore=f"{cosa.capitalize()} del PC: il dispositivo non risponde, scegline un altro")
+
+    def _stato_audio(self):
+        """Chi sente e chi parla adesso: per le pagine (tablet, Symbiodeck)."""
+        return {"altoparlante": self.tablet.collegato(), "microfono": self.tablet.microfono_attivo(),
+                "pc": self.mic_pc.vivo()}
+
+    def _guardia_audio(self, ogni=3.0):
+        """Il tablet va e viene, il microfono del PC può ammutolire (sospensione, webcam staccata): ci si accorge e si
+        rimedia da soli (2026-12-25: tablet spento, e Jarvis non sentiva e non parlava senza dire perché)."""
+        while True:
+            time.sleep(ogni)
+            try:
+                self._giro_audio(time.monotonic())
+            except Exception as e:
+                log("guardia dell'audio:", repr(e))
+
+    def _giro_audio(self, ora):
+        c_e = self.tablet.collegato()
+        if c_e:
+            self._tablet_visto = ora
+        elif self.tablet_c_e and ora - self._tablet_visto < self.TABLET_MANCA_S:
+            c_e = True                  # un attimo di Wi-Fi, o l'avvio: non è «sparito»
+        if c_e != self.tablet_c_e:
+            self.tablet_c_e = c_e
+            if self.imp["casse"] == "tablet":
+                log("tablet collegato: la voce torna sul tablet" if c_e else
+                    "il tablet non c'è: finché manca la voce esce dalle casse del PC")
+                self._dispositivi_pc()
+            self.evento(tablet=self._stato_audio())
+        if self.imp["microfono"] != "pc" or not self.imp["attivo"]:
+            self._mic_prove = 0
+            return
+        if self.mic_pc.vivo():
+            if self._mic_prove:
+                log("microfono del PC: di nuovo a posto")
+                self._mic_prove = 0
+                self.evento(tablet=self._stato_audio())
+            return
+        if ora < self._mic_riprova:
+            return
+        self._mic_prove += 1
+        self._mic_riprova = ora + min(60, 5 * 2 ** min(self._mic_prove - 1, 4))
+        log(f"microfono del PC muto: lo riapro (tentativo {self._mic_prove})")
+        self.evento(tablet=self._stato_audio())
+        if self._mic_prove >= 2:       # forse è stato staccato e riattaccato: l'elenco dei dispositivi va riletto
+            with self.blocco_audio_pc:
+                self.mic_pc.ferma()
+                self.casse_pc.ferma()
+                audio.rinfresca_dispositivi()
+        self._dispositivi_pc()
 
     def _aggiorna_microfono(self):
         # con il visore addosso si parla dal Quest: il microfono del tablet si spegne, se no sente la stessa voce
@@ -3134,6 +3193,7 @@ class Jarvis:
 
     def avvia(self):
         self._applica()
+        threading.Thread(target=self._guardia_audio, daemon=True, name="guardia-audio").start()
         for nome in ("ciclo_ascolto", "ciclo_richieste", "ciclo_voce", "ciclo_aggiornamenti", "ciclo_consegna",
                      "ciclo_gpu", "ciclo_emergenza", "ciclo_quota", "ciclo_temperature", "ciclo_ultron"):
             threading.Thread(target=self._protetto, args=(getattr(self, nome),), daemon=True, name=nome).start()

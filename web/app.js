@@ -255,13 +255,14 @@
   function comeSta() {
     return collegato ? "su" : holo.jarvis_chiuso ? "chiuso" : Date.now() - taceDa < ATTESA_JARVIS ? "attesa" : "giu";
   }
-  var claudeOk = true;
+  var claudeOk = true, tabletOk = true;
   function accediClaude() {
     chiama("/api/pc/configura/claude", { azione: "accedi" }).then(function () {
       avviso("Si è aperta una finestra: segui i passi per accedere a Claude, poi rifai la domanda a Jarvis.");
     }, function (e) { avviso(e.message); });
   }
   window.addEventListener("jarvis-claude", function (e) { claudeOk = !!e.detail || DEMO; consiglio(); });
+  window.addEventListener("jarvis-tablet", function (e) { tabletOk = !!e.detail || DEMO; consiglio(); });
   function riapriJarvis() {
     taceDa = Date.now();
     chiama("/api/azione", { tipo: "jarvis", azione: "riapri" }).then(function () { holo.jarvis_chiuso = false; aggiornaTutto(); },
@@ -706,6 +707,7 @@
     if (come === "giu") return ["Jarvis non risponde. Se non riparte da solo in un minuto, controlla il passo 3 dell'installazione.", "Controlla", function () { apri("configura:jarvis"); }];
     if (collegato && !claudeOk) return ["L'accesso di Claude manca o è scaduto: Jarvis non può rispondere alle domande.", "Accedi", accediClaude];
     if (collegato && imp.attivo === false) return ["Jarvis è spento: non ascolta e non risponde.", "Accendi", function () { cambia("attivo", true); }];
+    if (collegato && imp.microfono === "tablet" && !tabletOk) return ["Jarvis ascolta dal tablet, che adesso non è collegato: non ti sente.", "Ascolta dal PC", function () { cambia("microfono", "pc"); }];
     if (pagina === "mani" && (holo.webcam || {}).occupata_da) return ["Un altro programma sta usando la webcam. Chiudilo, o scegli un'altra webcam.", "Scegli", function () { apri("moduli:tutorial-webcam"); }];
     if (pagina === "mani" && !fatto("mani")) return ["Comincia dalla calibrazione: adatta cursore e pizzico alla tua mano.", "Calibra", $("mani-calibra").onclick];
     if (pagina === "jarvis" && imp.pilota_attivo === false) return ["Maverick è spento: Jarvis risponde, ma non usa mouse e tastiera.", "Accendi", function () { cambia("pilota_attivo", true); }];

@@ -2932,3 +2932,19 @@ scritto; in Esplora file il pizzico prendeva sempre il file.
 
 **Provato**: gesto intero (mano simulata) su un Esplora file vero, finestra fuori schermo con 300 file finti: l'elenco fa 1,1-1,25
 volte la strada della mano nei due versi, nessun file preso. **Non provato**: con una mano vera davanti alla webcam.
+
+## Tablet spento e Jarvis muto (2026-12-25, notte)
+
+Richiesta: «l app nel tablet non funziona il tablet ha il monitor spento e jarvis non funziona con il microfono della webcam».
+
+- **Tablet**: alle 21:58:17 è sparito dal cavo USB (solo lui: nessun altro dispositivo si è mosso) e subito dopo dal Wi-Fi. Dal
+  PC non si raggiunge più: va riacceso a mano. Perché si sia spento non si sa. Tre secondi dopo il pannello è caduto per la
+  webcam al buio (già corretto), quindi il tablet non avrebbe comunque trovato il PC.
+- **Jarvis** ascoltava e parlava solo dal tablet (`microfono` e `casse` = "tablet"): sparito quello, muto. Ora la guardia
+  dell'audio (`Jarvis._guardia_audio`, ogni 3 s) passa la voce alle casse del PC dopo 20 s senza tablet e la riporta sul tablet
+  quando torna; riapre il microfono del PC se smette di mandare suono (sospensione, webcam staccata) rileggendo i dispositivi.
+  Il microfono del PC non si accende da solo al posto del tablet: l'app lo dice e offre «Ascolta dal PC».
+- I nomi lunghi dei microfoni (MME li taglia a 31 caratteri) non finiscono più in silenzio sul predefinito.
+
+**Provato**: microfono della webcam vero, aperto in 0,3 s, 12,2 blocchi al secondo su 12,5. **Non provato**: il ritorno del tablet
+vero, la ripresa dopo una sospensione vera.

@@ -1452,6 +1452,8 @@
  "La webcam è accesa, ma c'è poca luce: accendi una lampada davanti a te e le mani saranno più precise.": "La webcam est allumée, mais il y a peu de lumière : allumez une lampe devant vous et les mains seront plus précises.",
  "Poca luce: accendi una lampada davanti a te, le mani saranno più precise.": "Peu de lumière : allumez une lampe devant vous, les mains seront plus précises.",
  "La webcam c'è ma non manda immagini: togli il coperchio, o scollegala e ricollegala.": "La webcam est là mais n'envoie pas d'image : retirez le cache, ou débranchez-la et rebranchez-la.",
+ "Jarvis ascolta dal tablet, che adesso non è collegato: non ti sente.": "Jarvis écoute par la tablette, qui n'est pas connectée : il ne t'entend pas.",
+ "Ascolta dal PC": "Écouter par le PC",
  "L'accesso di Claude manca o è scaduto: Jarvis non può rispondere alle domande.": "La connexion à Claude manque ou a expiré : Jarvis ne peut pas répondre aux questions.",
  "Accedi": "Se connecter",
  "Si è aperta una finestra: segui i passi per accedere a Claude, poi rifai la domanda a Jarvis.": "Une fenêtre s'est ouverte : suivez les étapes pour vous connecter à Claude, puis reposez la question à Jarvis."

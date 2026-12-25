@@ -1452,6 +1452,8 @@
  "La webcam è accesa, ma c'è poca luce: accendi una lampada davanti a te e le mani saranno più precise.": "摄像头已开启，但光线不足：请在您面前开一盏灯，手部识别会更精准。",
  "Poca luce: accendi una lampada davanti a te, le mani saranno più precise.": "光线不足：请在您面前开一盏灯，手部识别会更精准。",
  "La webcam c'è ma non manda immagini: togli il coperchio, o scollegala e ricollegala.": "摄像头已连接但没有画面：请取下镜头盖，或拔下后重新插上。",
+ "Jarvis ascolta dal tablet, che adesso non è collegato: non ti sente.": "Jarvis 通过平板收听，但平板现在未连接：听不到你。",
+ "Ascolta dal PC": "改用电脑收听",
  "L'accesso di Claude manca o è scaduto: Jarvis non può rispondere alle domande.": "Claude 未登录或登录已过期：Jarvis 无法回答问题。",
  "Accedi": "登录",
  "Si è aperta una finestra: segui i passi per accedere a Claude, poi rifai la domanda a Jarvis.": "已打开一个窗口：请按步骤登录 Claude，然后重新向 Jarvis 提问。"

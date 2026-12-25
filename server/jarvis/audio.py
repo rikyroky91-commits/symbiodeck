@@ -40,7 +40,20 @@ def _indice(nome_o_id, ingresso):
     for d in elenco:
         if d["nome"] == nome_o_id or str(d["id"]) == str(nome_o_id):
             return d["id"]
+    # MME taglia i nomi a 31 caratteri: quello intero (Windows, dispositivi_audio) non era mai uguale e si finiva in
+    # silenzio sul predefinito (2026-12-25)
+    for d in elenco:
+        if len(d["nome"]) >= 31 and str(nome_o_id).startswith(d["nome"]):
+            return d["id"]
     return None
+
+
+def rinfresca_dispositivi():
+    """PortAudio vede i dispositivi com'erano all'avvio: dopo aver staccato e riattaccato una webcam va riaperto.
+    Solo con microfono e casse del PC già chiusi."""
+    import sounddevice as sd
+    sd._terminate()
+    sd._initialize()
 
 
 class Blocchi:
@@ -64,15 +77,22 @@ class MicPC:
         self.su_blocco = su_blocco
         self.flusso = None
         self.nome = None
+        self.ultimo = 0.0          # quando (monotonic) è arrivato l'ultimo pezzo di suono
+
+    def vivo(self, entro=3.0):
+        """Sta davvero mandando suono? Dopo una sospensione o una webcam staccata il flusso resta aperto ma muto."""
+        return self.flusso is not None and time.monotonic() - self.ultimo < entro
 
     def avvia(self, nome):
         import sounddevice as sd
-        if self.flusso and self.nome == nome:
+        if self.flusso and self.nome == nome and self.vivo():
             return
         self.ferma()
         self.nome = nome
+        self.ultimo = time.monotonic()
 
         def richiamo(dati, _n, _t, _stato):
+            self.ultimo = time.monotonic()
             self.su_blocco(dati[:, 0].copy())
         self.flusso = sd.InputStream(samplerate=FREQ_IN, channels=1, dtype="int16", blocksize=BLOCCO_IN,
                                      device=_indice(nome, True), callback=richiamo)
@@ -251,7 +271,11 @@ class Uscita:
     def _destinazione(self):
         if self.visore is not None and self.visore.collegato():
             return self.visore
-        return self.tablet if self.dove == "tablet" else self.casse_pc
+        # tablet scelto ma sparito (spento, senza corrente): si parla dalle casse del PC, se sono aperte. Prima la voce
+        # non usciva da nessuna parte (2026-12-25)
+        if self.dove == "tablet" and (self.tablet.collegato() or getattr(self.casse_pc, "flusso", None) is None):
+            return self.tablet
+        return self.casse_pc
 
     def riproduci(self, pcm):
         """Blocca finché l'audio è stato riprodotto (circa). False se è stato interrotto."""

@@ -1452,6 +1452,8 @@
  "La webcam è accesa, ma c'è poca luce: accendi una lampada davanti a te e le mani saranno più precise.": "Веб-камера включена, но мало света: включите лампу перед собой, и руки будут точнее.",
  "Poca luce: accendi una lampada davanti a te, le mani saranno più precise.": "Мало света: включите лампу перед собой, руки будут точнее.",
  "La webcam c'è ma non manda immagini: togli il coperchio, o scollegala e ricollegala.": "Веб-камера есть, но не передаёт изображение: снимите крышку или отключите и снова подключите её.",
+ "Jarvis ascolta dal tablet, che adesso non è collegato: non ti sente.": "Jarvis слушает через планшет, а он сейчас не подключён: вас не слышно.",
+ "Ascolta dal PC": "Слушать через ПК",
  "L'accesso di Claude manca o è scaduto: Jarvis non può rispondere alle domande.": "Вход в Claude не выполнен или истёк: Jarvis не может отвечать на вопросы.",
  "Accedi": "Войти",
  "Si è aperta una finestra: segui i passi per accedere a Claude, poi rifai la domanda a Jarvis.": "Открылось окно: выполните вход в Claude, затем снова задайте вопрос Jarvis."
