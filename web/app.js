@@ -518,6 +518,13 @@
     }
   }
   $("cerca-funzioni").oninput = disegnaScopri;
+  $("cerca-funzioni").onkeydown = function (e) {          // Invio apre il primo risultato
+    if (e.key !== "Enter" || !this.value.trim()) return;
+    var primo = CAT.gruppi.reduce(function (r, g) {
+      return r || (gruppoScelto && g.id !== gruppoScelto ? null : cercaFunzioni($("cerca-funzioni").value).filter(function (f) { return f.gruppo === g.id; })[0]);
+    }, null);
+    if (primo) { e.preventDefault(); guida(primo); }
+  };
 
   // ------------------------------------------------------------ Mani
   var GESTI = [

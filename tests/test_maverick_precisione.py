@@ -212,6 +212,8 @@ def test_effetto_misura():
     assert effetto.giudica(*effetto.misura(prima, casella, (510, 510))) == effetto.POCO
     assert effetto.giudica(*effetto.misura(prima, pagina, (510, 510))) == effetto.MOLTO
     assert effetto.giudica(0, 0, "a", "b") == effetto.MOLTO
+    assert "ha funzionato" in effetto.racconta(effetto.MOLTO, puntatore=True)
+    assert effetto.racconta(effetto.MOLTO, puntatore=False) == ""
     assert effetto.racconta(effetto.NIENTE, puntatore=False) == ""      # ctrl+C non cambia niente: normale
     assert effetto.leggi_controllo('```json\n{"fatto": "no", "vedo": "una pagina di Google"}\n```') == \
         ("no", "una pagina di Google")
@@ -248,6 +250,76 @@ def test_senza_dubbi_o_con_risultato_visto_finisce_subito():
     assert fine == [("Fatto.", None)] and not chieste
     fine, chieste, _ws = _ciclo([_dice("Fatto.")], ("si", "il video"))
     assert fine == [("Fatto.", None)] and len(chieste) == 1
+
+
+def test_lo_stesso_testo_non_si_scrive_due_volte_nello_stesso_campo():
+    pl, _s = _live()
+    scritti = []
+
+    class Schermo:
+        def clic(self, x, y, **_k): return "ok"
+        def tasti(self, combinazione, **_k): return "ok"
+        def scrivi(self, testo, **_k): scritti.append(testo); return "scritto"
+    pl._strumenti_mod = Schermo()
+
+    def fa(nome, **a): return pl._esegui_schermo(nome, a)[0]["risultato"]
+    fa("clic", x=500, y=130), fa("scrivi", testo="sentinella"), fa("tasti", combinazione="enter"), fa("clic", x=505, y=131)
+    assert "NON scritto" in fa("scrivi", testo="sentinella") and scritti == ["sentinella"]
+    fa("scrivi", testo="sentinella")                                    # insiste: il campo era vuoto davvero
+    assert len(scritti) == 2
+    fa("tasti", combinazione="ctrl+a"), fa("scrivi", testo="sentinella")
+    fa("clic", x=500, y=400), fa("scrivi", testo="sentinella")          # un altro campo (conferma dell'email)
+    assert len(scritti) == 4
+
+
+def _parla(testo):
+    return {"serverContent": {"outputTranscription": {"text": testo}}}
+
+
+class _WsLento(_Ws):
+    """Come dal vero: tra l'inizio e la fine della frase passano dei secondi."""
+    pausa = 1.2
+
+    def ricevi_json(self, timeout=1.0):
+        m = super().ricevi_json(timeout)
+        if isinstance(m, dict) and (m.get("serverContent") or {}).get("turnComplete"):
+            time.sleep(self.pausa)
+        return m
+
+
+def _ciclo_lento(monkeypatch, coda, controlla, limite=0.3):
+    monkeypatch.setattr(pilota_live, "CONTROLLO_MAX", limite)
+    pl, _s = _live()
+    fine = []
+    pl.ascoltatori(lambda t: None, lambda a: None, lambda r, e: fine.append((r, e)))
+    pl._ws, pl.occupato, pl._richiesta, pl._azioni = _WsLento(coda), True, "apri il video", 1
+    pl._incerto = "bersaglio trovato guardando lo schermo"
+    pl._controlla_esito, pl._stream.ferma = controlla, lambda: None
+    t0 = time.monotonic()
+    pl._ciclo()
+    return fine, time.monotonic() - t0, pl
+
+
+def test_la_verifica_si_fa_mentre_parla(monkeypatch):
+    def controlla(_r, _j, _i):
+        time.sleep(1.0)
+        return "si", "il video"
+    fine, durata, pl = _ciclo_lento(monkeypatch, [_parla("Ecco "), _dice("il video.")], controlla)
+    assert fine == [("Ecco il video.", None)] and durata < 1.9          # in fila sarebbero 2,2 s
+    assert any("il video" in str(r) for r in pl.registro)
+
+
+def test_una_verifica_lenta_non_tiene_fermo_nessuno(monkeypatch):
+    fine, durata, _pl = _ciclo_lento(monkeypatch, [_parla("Ecco "), _dice("il video.")],
+                                     lambda *_a: time.sleep(6) or ("no", ""))
+    assert fine == [("Ecco il video.", None)] and durata < 2.5
+
+
+def test_un_no_visto_troppo_presto_si_riguarda(monkeypatch):
+    esiti = [("no", "pagina che si apre"), ("si", "il video")]
+    fine, _durata, pl = _ciclo_lento(monkeypatch, [_parla("Ecco "), _dice("il video.")], lambda *_a: esiti.pop(0))
+    assert fine == [("Ecco il video.", None)] and not esiti
+    assert not any("Controllo automatico" in json.dumps(m) for m in pl._ws.inviati) if pl._ws else True
 
 
 def test_connessione_pronta_prima_del_compito():

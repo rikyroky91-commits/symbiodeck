@@ -58,6 +58,9 @@ def racconta(quanto, titolo_prima="", titolo_dopo="", puntatore=False) -> str:
                 "sbagliato: guarda il fotogramma prima di proseguire e non dire che è fatto.")
     if quanto == POCO and puntatore:
         return "È cambiato solo qualcosa vicino al punto cliccato: controlla che sia quello che volevi."
+    if quanto == MOLTO and puntatore:       # senza, il modello a volte riclicca e richiude quello che ha aperto
+        return ("Il clic ha funzionato: lo schermo è cambiato. Guarda il fotogramma nuovo prima di cliccare ancora; se "
+                "il risultato chiesto c'è, hai finito.")
     return ""
 
 

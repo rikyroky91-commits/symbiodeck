@@ -2893,3 +2893,24 @@ I commit usano l'indirizzo noreply di GitHub, mai una mail di lavoro.
 
 **Provato**: prove automatiche; riconoscimento vero davanti a una mano disegnata; overlay vero per 4 secondi (circa 9 ms a
 disegno, in un processo a parte). **Non provato**: mani vere davanti alla webcam, Gemini Live con la chiave vera, voce.
+
+## Unito in main e provato dal vivo sul PC di casa (2026-12-25, sera)
+
+Richiesta: «si e testa bene». Difetti usciti solo dal vivo, tutti corretti e coperti da prove:
+
+- **Il pannello cadeva accendendo Holo Desk con la luce spenta** (0xC0000005 in `avdevice`): la webcam vera, buia, veniva
+  scartata e si passava alle virtuali; «Camera (NVIDIA Broadcast)» fa cadere PyAV. Ora la vera si usa anche al buio
+  (`webcam.come_filma`, immagine schiarita in `holodesk_processo.schiarisci`, avviso di poca luce), le virtuali solo se
+  scelte o se non ce n'è una vera, e dopo una prova in un processo a parte (`webcam.py --prova`).
+- **`AttributeError: _ultimo_frame`** al primo fotogramma, col messaggio che restava scritto (introdotto in `5815dd4`).
+- **App**: falso «Jarvis non risponde» all'avvio (Jarvis carica la voce per un minuto); «Riaccendi» se è stato chiuso dal
+  menu della sfera; «Accedi» se l'accesso di Claude è scaduto (prima la chat mostrava l'errore inglese di Claude Code).
+- **Maverick**: la verifica finale parte mentre parla e aspetta al massimo 2 s (5 se il clic è andato a vuoto): prima
+  «fatto» arrivava 5-13 s dopo il clic giusto. Dice al modello quando un clic ha funzionato (a volte ricliccava e
+  richiudeva) e non scrive due volte lo stesso testo nello stesso campo.
+
+**Provato**: webcam vera nel pannello vero, 30 fps a luce 19 su 255, riconoscimento 15-16 ms; le dieci pagine dell'app col
+pannello vero, nessun errore; chiave Gemini vera: `trova.da_gemini` 12 su 12 su pagine con dati finti (mediana 2,3 s);
+Maverick intero con `gemini-4-live` su una pagina nascosta: 4 compiti su 4 dopo le correzioni (11-29 s, quasi tutto attesa
+di Gemini). **Non provato**: Maverick sullo schermo vero e Touch OS con le mani (il PC era in uso), le risposte di Jarvis
+(accesso di Claude scaduto: lo rinnova l'utente), la voce al microfono.

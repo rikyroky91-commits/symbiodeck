@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import select
 import socket
@@ -46,6 +47,8 @@ ASSESTAMENTO_IN_PIU = 0.6 # una pagina che sta ancora cambiando a tempo scaduto:
 LATO_FLUSSO = 1024
 LATO_TROVA = 1600         # per cercare un bersaglio serve più dettaglio: a 1024 il testo di un 4K non si legge
 SCALA_MODELLO = 1000      # coordinate dei modelli Gemini: 0-1000 su entrambi gli assi
+CONTROLLO_MAX = 2.0       # quanto la verifica finale può far aspettare dopo l'ultima parola di Maverick
+CONTROLLO_MAX_DUBBIO = 5.0  # lo stesso, se l'ultimo clic non ha cambiato niente sullo schermo
 ATTESA_SETUP = 15.0       # secondi per il setupComplete del server
 RIUSO_MAX = 60.0          # una connessione ferma da più di così si riapre (comandi a raffica = niente handshake)
 # Turno chiuso subito dopo un'azione senza una parola: si aspetta che il modello continui. Prima 8 s fissi (5,5 s
@@ -595,6 +598,8 @@ class PilotaLive:
         self._richiesta = ""
         self._incerto = ""                      # perché l'esito va ricontrollato prima di dire «fatto»
         self._ricontrollato = False
+        self._scritto, self._punto_clic = None, (0.0, 0.0)      # ultimo testo scritto e dove (_gia_scritto)
+        self._controllo = None                  # la verifica finale in corso: {"fatto": Event, "esito": (…)}
         self._controlla_esito = None            # per i test: (richiesta, jpeg, imp) -> ("si"|"no"|…, cosa vede)
 
     def ascoltatori(self, testo, azione, fine, audio=None, interruzione=None):
@@ -772,6 +777,8 @@ class PilotaLive:
             self._riferimenti = []
             self._trova_fallito = False
             self._richiesta, self._incerto, self._ricontrollato = testo, "", False
+            self._scritto, self._punto_clic = None, (0.0, 0.0)
+            self._controllo = None
             self.orologi.inizio(self._t0)
         threading.Thread(target=self._sessione, args=(testo,), daemon=True).start()
 
@@ -868,6 +875,9 @@ class PilotaLive:
         self._ms_guardia += round((time.monotonic() - t_guardia) * 1000)
         if not ok:
             return {"errore": motivo}, False
+        doppione = self._gia_scritto(nome, args)
+        if doppione:
+            return {"risultato": doppione}, False
         self._applica_env_schermo()
         if hasattr(mod, "conferma_clic"):   # clic su Invia/Elimina/Paga: conferma a voce
             mod.conferma_clic = lambda descrizione: self._chiedi_conferma_jarvis(descrizione)
@@ -879,6 +889,24 @@ class PilotaLive:
             testi = [str(x) for x in out if not (hasattr(x, "data") and getattr(x, "format", "") == "jpeg")]
             return {"risultato": " ".join(testi) or "Fatto."}, nome not in _SOLO_LETTURA
         return {"risultato": str(out)}, nome not in _SOLO_LETTURA
+
+    def _gia_scritto(self, nome: str, args: dict) -> str:
+        """Lo stesso testo due volte nello stesso campo viene doppio («sentinellasentinella», visto con Gemini vero il
+        2026-12-25). La prima volta che succede non si scrive e lo si dice; se insiste, è voluto. "" = si può fare."""
+        if nome == "clic":
+            self._punto_clic = (float(args.get("x") or 0), float(args.get("y") or 0))
+        elif nome == "tasti" and re.search(r"ctrl\s*\+\s*[ax]|backspace|canc|delete", str(args.get("combinazione")), re.I):
+            self._scritto = None                    # il campo è stato svuotato
+        elif nome == "scrivi":
+            testo, punto = str(args.get("testo") or "").strip(), self._punto_clic
+            prima, self._scritto = self._scritto, (testo, punto)
+            if testo and prima and prima[0] == testo and trova.vicino_a_riferimento(punto[0], punto[1],
+                                                                                   [(*prima[1], "")]):
+                self._scritto = None
+                return (f"NON scritto: «{testo[:60]}» l'hai già scritto in questo campo e verrebbe doppio. Guarda il "
+                        "fotogramma: se il testo c'è vai avanti; se il campo è vuoto riscrivi; se vuoi cambiarlo premi "
+                        "prima ctrl+a.")
+        return ""
 
     def _titolo(self) -> str:
         """Titolo della finestra davanti, "" se non si sa."""
@@ -1083,23 +1111,61 @@ class PilotaLive:
             self._incerto = "l'ultimo clic non ha cambiato niente" if quanto == effetto.NIENTE else (
                 self._incerto if self._incerto.startswith("bersaglio") else "")
 
+    def _anticipa_controllo(self):
+        """Fa partire la verifica finale appena Maverick comincia a dire com'è andata: mentre parla (2-3 s) Gemini
+        guarda lo schermo, e alla fine l'esito di solito è già lì. Prima partiva dopo l'ultima parola e «fatto»
+        arrivava 5-13 s dopo il clic giusto (cronometrato con Gemini vero il 2026-12-25)."""
+        if (self._controllo is not None or self._ricontrollato or not self._incerto or self._stream is None
+                or str(self.imp.get("verifica_esito") or "auto") == "mai"):
+            return
+        controlla = self._controlla_esito or (
+            effetto.controlla if self._trova_gemini is None and gemini.pronto(self.imp) else None)
+        if controlla is None:
+            return
+        c = self._controllo = {"fatto": threading.Event(), "esito": None, "nato": time.monotonic()}
+        richiesta, stream, imp = self._richiesta, self._stream, self.imp
+
+        def guarda():
+            try:
+                c["esito"] = controlla(richiesta, stream.fotogramma(), imp)
+            except Exception:
+                pass
+            c["fatto"].set()
+        threading.Thread(target=guarda, daemon=True, name="pilota-verifica").start()
+
+    def _aspetta_controllo(self, c, limite) -> bool:
+        fine = time.monotonic() + limite
+        while not c["fatto"].wait(0.05):
+            if self._ferma_ev.is_set():
+                return False
+            if time.monotonic() > fine:
+                self.registro.append(f"verifica finale ({self._incerto}): troppo lenta, saltata")
+                return False
+        return True
+
     def _da_ricontrollare(self, testo_finale: str) -> bool:
         """Prima di dire «fatto» quando c'è un dubbio (bersaglio trovato a vista, ultimo clic senza effetto): una
         domanda sola a Gemini sullo schermo di adesso. Se il risultato non c'è, il pilota ha un'altra occasione.
         True = il lavoro continua."""
         if (self._ricontrollato or not self._incerto or self._stream is None or self._ferma_ev.is_set()
-                or str(self.imp.get("verifica_esito") or "auto") == "mai"
                 or testo_finale.startswith("[PASSA_ESECUTORE]") or "?" in testo_finale):
             return False
+        self._anticipa_controllo()
+        c = self._controllo
+        if c is None:
+            return False
+        limite = CONTROLLO_MAX if self._incerto.startswith("bersaglio") else CONTROLLO_MAX_DUBBIO
+        pronto = self._aspetta_controllo(c, limite)
+        if pronto and c["esito"] and c["esito"][0] == "no" and time.monotonic() - c["nato"] > 1.0:
+            # guardava lo schermo di quando ha cominciato a parlare: magari la pagina si stava ancora aprendo
+            self._controllo = None
+            self._anticipa_controllo()
+            c = self._controllo or c
+            pronto = self._aspetta_controllo(c, CONTROLLO_MAX_DUBBIO)
         self._ricontrollato = True
-        controlla = self._controlla_esito or (
-            effetto.controlla if self._trova_gemini is None and gemini.pronto(self.imp) else None)
-        if controlla is None:
+        if not pronto or not c["esito"]:
             return False
-        try:
-            esito_visto, vede = controlla(self._richiesta, self._stream.fotogramma(), self.imp)
-        except Exception:
-            return False
+        esito_visto, vede = c["esito"]
         self.registro.append(f"verifica finale ({self._incerto}): {esito_visto} {vede}".strip()[:200])
         ws = self._ws
         if esito_visto != "no" or ws is None:
@@ -1251,6 +1317,7 @@ class PilotaLive:
                 turno_chiuso_ts = 0.0
                 self._testo_turno = []    # l'esito finale è quello che dice dopo l'ultima azione
                 self.audio_detto = False  # conta solo l'audio detto dopo l'ultima azione
+                self._controllo = None    # si muove ancora: una verifica già partita guardava uno schermo vecchio
                 for fc in (msg["toolCall"] or {}).get("functionCalls") or []:
                     nome = fc.get("name", "")
                     args = fc.get("args") or {}
@@ -1283,6 +1350,8 @@ class PilotaLive:
                     self._segna_reazione(ora)
                     self.orologi.segna("feedback")
                     self.orologi.segna("risposta")
+                    if self._azioni:
+                        self._anticipa_controllo()
                 if trascritto:   # quello che il modello dice a voce, come testo: diventa l'esito
                     dopo_azione = False
                     turno_chiuso_ts = 0.0
