@@ -28,7 +28,7 @@ from pathlib import Path
 
 from PIL import Image as PILImage
 
-from . import gemini, guardia, orologi, solo_app, trova
+from . import consapevolezza, effetto, gemini, guardia, orologi, solo_app, trova
 from .guardia_piano import GuardiaPiano, nota_ripetizione
 from .trame import descrivi_azione
 
@@ -42,7 +42,9 @@ ENDPOINT_LIVE = (
 _CADENZA_VELOCITA = {"prudente": 0.70, "normale": 0.45, "razzo": 0.25}
 _ASSESTAMENTO_VELOCITA = {"prudente": 0.45, "normale": 0.35, "razzo": 0.16}
 
+ASSESTAMENTO_IN_PIU = 0.6 # una pagina che sta ancora cambiando a tempo scaduto: si aspetta al massimo altri 0,6 s
 LATO_FLUSSO = 1024
+LATO_TROVA = 1600         # per cercare un bersaglio serve più dettaglio: a 1024 il testo di un 4K non si legge
 SCALA_MODELLO = 1000      # coordinate dei modelli Gemini: 0-1000 su entrambi gli assi
 ATTESA_SETUP = 15.0       # secondi per il setupComplete del server
 RIUSO_MAX = 60.0          # una connessione ferma da più di così si riapre (comandi a raffica = niente handshake)
@@ -64,7 +66,9 @@ _SOLO_LETTURA = {"schermi", "finestre", "controlli", "annota", "aggiorna_lista",
                  "aggiorna_annotazione", "sottotitolo"}
 # Strumenti che accettano guarda=: in Live l'immagine di ritorno non arriva al modello (vede il flusso)
 _CON_GUARDA = {"clic", "trascina", "raffica_clic", "trascina_percorso", "scorri", "scrivi", "tasti",
-               "sequenza_tasti", "passi", "usa_controllo", "apri_app"}
+               "sequenza_tasti", "passi", "usa_controllo", "apri_app", "apri_sito", "cerca_su"}
+# Azioni del puntatore: se dopo non cambia niente, quasi sempre sono andate a vuoto (effetto.py)
+_PUNTATORE = {"clic", "trova", "usa_controllo", "raffica_clic", "trascina"}
 
 
 def _e_compito_autonomo(testo: str) -> bool:
@@ -429,12 +433,16 @@ class StreamSchermo:
         im.convert("RGB").save(buf, "JPEG", quality=qualita)
         return buf.getvalue(), im.width, im.height
 
-    def fotogramma(self):
+    def scatta(self):
+        """Lo schermo adesso come immagine, senza mandarlo né ricordarlo (per misurare l'effetto di un'azione)."""
+        return self._cattura()[0]
+
+    def fotogramma(self, lato=LATO_FLUSSO, qualita=65):
         """JPEG dello schermo adesso (aggiorna la geometria come un fotogramma del flusso), senza mandarlo."""
         img, zona = self._cattura()
         if img is None:
             return b""
-        jpeg, w, h = self._comprimi(img)
+        jpeg, w, h = self._comprimi(img, lato, qualita)
         with self._lock:
             self.geometria = {"sinistra": zona["left"], "alto": zona["top"], "scala": w / max(1, zona["width"]),
                               "larghezza": w, "altezza": h,
@@ -453,25 +461,35 @@ class StreamSchermo:
             self._ultimo_invio = time.monotonic()
         self._invia_frame(jpeg)
 
-    def invia_dopo_azione(self):
-        """Aspetta che lo schermo si assesti (al massimo il tempo della velocità scelta) e manda subito il
-        fotogramma: il modello vede l'esito dell'azione prima della risposta dello strumento."""
+    def invia_dopo_azione(self, prima=None):
+        """Aspetta che lo schermo si assesti e manda subito il fotogramma: il modello vede l'esito dell'azione prima
+        della risposta dello strumento. Con `prima` (lo schermo di prima dell'azione) sa già se è cambiato: due
+        fotogrammi uguali di fila bastano (0,1 s invece del tempo intero). Se a tempo scaduto sta ancora cambiando
+        (pagina che carica) aspetta ancora un po'. Restituisce l'ultima immagine."""
         vel = str(self._velocita_fn() or "normale").lower()
-        scadenza = time.monotonic() + _ASSESTAMENTO_VELOCITA.get(vel, 0.35)
+        limite = _ASSESTAMENTO_VELOCITA.get(vel, 0.35)
+        inizio = time.monotonic()
         img, zona = self._cattura()
         if img is None:
-            return
-        cambiato = False
-        while time.monotonic() < scadenza:
+            return None
+        cambiato = prima is not None and prima.size == img.size and self._diff(prima, img) >= 1.0
+        fermi = 0
+        while True:
+            passato = time.monotonic() - inizio
+            if (cambiato and fermi >= 2) or (passato >= limite and (not cambiato or fermi)) or \
+                    passato >= limite + ASSESTAMENTO_IN_PIU:
+                break
             time.sleep(0.05)
             curr, zona = self._cattura()
-            d = self._diff(img, curr)
-            img = curr
-            if d >= 2.0:
-                cambiato = True
-            elif cambiato:
+            if curr is None:
                 break
+            if self._diff(img, curr) >= 2.0:
+                cambiato, fermi = True, 0
+            else:
+                fermi += 1
+            img = curr
         self._invia(img, zona)
+        return img
 
     def _loop(self):
         while not self._stop.is_set():
@@ -573,6 +591,11 @@ class PilotaLive:
         self._errori_consecutivi = 0
         self._testo_turno = []
         self.riusata = False
+        self._lock_ws = threading.Lock()        # connessione: la apre prepara() o il compito, mai tutti e due
+        self._richiesta = ""
+        self._incerto = ""                      # perché l'esito va ricontrollato prima di dire «fatto»
+        self._ricontrollato = False
+        self._controlla_esito = None            # per i test: (richiesta, jpeg, imp) -> ("si"|"no"|…, cosa vede)
 
     def ascoltatori(self, testo, azione, fine, audio=None, interruzione=None):
         self._su_testo, self._su_azione, self._su_fine = testo, azione, fine
@@ -585,7 +608,28 @@ class PilotaLive:
         self._overlay_env = dict(env_dict or {})
 
     def prepara(self):
-        pass
+        """Apre la connessione in anticipo, quando l'utente comincia a parlare: handshake TLS, WebSocket e conferma
+        del setup (0,5-1,5 s) sono già fatti quando arriva il compito. In sottofondo, e se non riesce pazienza."""
+        if self.occupato or self._lock_ws.locked() or self._connessione_fresca():
+            return
+        if self._ws_factory is None and not gemini.pronto(self.imp):
+            return
+        threading.Thread(target=self._prepara_in_sottofondo, daemon=True, name="live-pronto").start()
+
+    def _prepara_in_sottofondo(self):
+        with self._lock_ws:
+            if self.occupato or self._connessione_fresca():
+                return
+            try:
+                self._apri_e_conferma()
+                self._ultimo_uso = time.monotonic()
+            except Exception:
+                self._chiudi_ws()
+
+    def _connessione_fresca(self) -> bool:
+        ws = self._ws
+        return (ws is not None and getattr(ws, "aperto", True) and not self._ws_scaduta
+                and time.monotonic() - self._ultimo_uso <= RIUSO_MAX)
 
     def nuova_conversazione(self):
         self.ferma()
@@ -674,7 +718,7 @@ class PilotaLive:
         setup = {
             "model": f"models/{modello}",
             "generationConfig": gen_cfg,
-            "systemInstruction": {"parts": [{"text": base_sys + extra_live}]},
+            "systemInstruction": {"parts": [{"text": base_sys + consapevolezza.per_pilota(self.imp) + extra_live}]},
             "tools": _dichiarazioni_live(),
             # con il video la sessione durerebbe pochi minuti: la finestra scorrevole la tiene viva
             "contextWindowCompression": {"slidingWindow": {}},
@@ -727,6 +771,7 @@ class PilotaLive:
             self._reazione_max = 0.0
             self._riferimenti = []
             self._trova_fallito = False
+            self._richiesta, self._incerto, self._ricontrollato = testo, "", False
             self.orologi.inizio(self._t0)
         threading.Thread(target=self._sessione, args=(testo,), daemon=True).start()
 
@@ -738,20 +783,28 @@ class PilotaLive:
             raise RuntimeError("chiave Gemini mancante")
         return WebSocketClient(ENDPOINT_LIVE, headers={"X-Goog-Api-Key": k}, timeout=20.0)
 
-    def _attendi_setup(self):
+    def _attendi_setup(self, ws=None, annullabile=True):
+        ws = ws or self._ws
         scadenza = time.monotonic() + ATTESA_SETUP
-        while not self._ferma_ev.is_set():
+        while not (annullabile and self._ferma_ev.is_set()):
             resto = scadenza - time.monotonic()
             if resto <= 0:
                 raise WebSocketErrore("Gemini Live non ha confermato il setup")
-            msg = self._ws.ricevi_json(timeout=min(1.0, resto))
+            msg = ws.ricevi_json(timeout=min(1.0, resto))
             if msg is IN_ATTESA:
                 continue
             if msg is None:
-                motivo = getattr(self._ws, "motivo_chiusura", "") or "modello o chiave non validi?"
+                motivo = getattr(ws, "motivo_chiusura", "") or "modello o chiave non validi?"
                 raise WebSocketErrore(f"Gemini Live ha chiuso la connessione durante il setup: {motivo}")
             if "setupComplete" in msg:
                 return
+
+    def _apri_e_conferma(self, annullabile=False):
+        self._chiudi_ws()
+        ws = self._apri_ws()
+        self._ws = ws
+        ws.invia_json(self._messaggio_setup())
+        self._attendi_setup(ws, annullabile)
 
     def _svuota_ws(self):
         """Prima di riusare la connessione: butta i messaggi rimasti dal compito precedente."""
@@ -764,21 +817,17 @@ class PilotaLive:
         raise WebSocketErrore("troppi messaggi arretrati")
 
     def _prepara_connessione(self):
-        """Riusa la connessione del comando precedente se è recente, altrimenti ne apre una nuova."""
-        ws = self._ws
-        if (ws is not None and getattr(ws, "aperto", True) and not self._ws_scaduta
-                and time.monotonic() - self._ultimo_uso <= RIUSO_MAX):
-            try:
-                self._svuota_ws()
-                self.riusata = True
-                return
-            except Exception:
-                pass
-        self._chiudi_ws()
-        self.riusata = False
-        self._ws = self._apri_ws()
-        self._ws.invia_json(self._messaggio_setup())
-        self._attendi_setup()
+        """Riusa la connessione già pronta (del comando precedente o di `prepara`), altrimenti ne apre una nuova."""
+        with self._lock_ws:
+            if self._connessione_fresca():
+                try:
+                    self._svuota_ws()
+                    self.riusata = True
+                    return
+                except Exception:
+                    pass
+            self.riusata = False
+            self._apri_e_conferma(annullabile=True)
 
     def _applica_env_schermo(self):
         os.environ["JARVIS_VELOCITA_PILOTA"] = str(self.imp.get("velocita_pilota") or "normale")
@@ -831,22 +880,72 @@ class PilotaLive:
             return {"risultato": " ".join(testi) or "Fatto."}, nome not in _SOLO_LETTURA
         return {"risultato": str(out)}, nome not in _SOLO_LETTURA
 
+    def _titolo(self) -> str:
+        """Titolo della finestra davanti, "" se non si sa."""
+        try:
+            fn = getattr(self._modulo_schermo(), "_titolo_davanti", None)
+            return str(fn() or "") if fn is not None else ""
+        except Exception:
+            return ""
+
     def _trova_bersaglio(self, descrizione: str):
-        """(x, y, come) nella scala 0-1000 del fotogramma: prima UI Automation, poi Gemini. None se non c'è."""
+        """(x, y, come) nella scala 0-1000 del fotogramma. Prima UI Automation, che è esatta e immediata, ma solo se
+        il bersaglio è uno e il nome corrisponde del tutto; altrimenti Gemini guarda lo schermo e il suo punto si
+        aggancia al controllo vero che sta lì. None se non c'è."""
         geo = self._stream.geometria if self._stream is not None else None
         try:
             candidati = self._candidati_uia() if self._candidati_uia is not None else trova.da_uia()
+        except solo_app.FuoriApp:
+            raise
         except Exception:
             candidati = []
-        c = trova.scegli(descrizione, candidati)
-        punto = trova.in_scala_modello(c, geo) if c is not None else None
-        if punto:
-            return punto[0], punto[1], f"«{c.nome or c.valore}» ({c.tipo.replace('Control', '').lower()})"
+        scelta = trova.valuta(descrizione, candidati, self._titolo())
+
+        def dal_nome(nota=""):
+            c = scelta.candidato
+            punto = trova.in_scala_modello(c, geo) if c is not None else None
+            if not punto:
+                return None
+            return punto[0], punto[1], f"«{c.nome or c.valore}» ({c.tipo.replace('Control', '').lower()}){nota}"
+
+        if scelta.sicuro:
+            preciso = dal_nome()
+            if preciso:
+                return preciso
         if self._stream is None or (self._trova_gemini is None and not gemini.pronto(self.imp)):
+            return dal_nome(f", {scelta.perche}" if scelta.perche else "")
+        self._notifica_guarda(descrizione)
+        try:
+            jpeg = self._stream.fotogramma(LATO_TROVA, 75) if isinstance(self._stream, StreamSchermo) \
+                else self._stream.fotogramma()
+            punto = (self._trova_gemini or trova.da_gemini)(descrizione, jpeg, self.imp) if jpeg else None
+        except Exception:
+            ripiego = dal_nome(", scelto dal nome")     # rete lenta o quota finita: meglio il nome che niente
+            if ripiego is None:
+                raise
+            return ripiego
+        if not punto:
             return None
-        jpeg = self._stream.fotogramma()
-        punto = (self._trova_gemini or trova.da_gemini)(descrizione, jpeg, self.imp) if jpeg else None
-        return (punto[0], punto[1], "dallo schermo") if punto else None
+        self._incerto = self._incerto or "bersaglio trovato guardando lo schermo"
+        geo = self._stream.geometria or geo
+        if geo:
+            vx = geo["sinistra"] + punto[0] * geo["larghezza_vera"] / 1000
+            vy = geo["alto"] + punto[1] * geo["altezza_vera"] / 1000
+            ax, ay, c = trova.aggancia(vx, vy, candidati)
+            agganciato = trova.in_scala_modello(trova.Candidato("", "", round(ax), round(ay)), geo)
+            if c is not None and agganciato:
+                nome = c.nome or c.valore
+                return agganciato[0], agganciato[1], (f"«{nome[:60]}» " if nome else "") + \
+                    f"({c.tipo.replace('Control', '').lower()}, visto sullo schermo)"
+        return punto[0], punto[1], "dallo schermo"
+
+    def _notifica_guarda(self, descrizione):
+        try:
+            fn = getattr(self._modulo_schermo(), "_notifica_overlay", None)
+            if fn is not None:
+                fn({"tipo": "stato", "testo": f"Cerco {descrizione[:28]}", "attivita": "guarda"})
+        except Exception:
+            pass
 
     def _trova(self, args: dict):
         descrizione = str(args.get("descrizione") or "").strip()
@@ -901,6 +1000,7 @@ class PilotaLive:
         if nome in ("trova", "clic", "trascina", "passi"):
             self.orologi.segna("puntatore")
         rifiuto = self._coordinate_rifiutate(nome, args) if nome != "trova" else None
+        prima, titolo_prima = self._prima_dell_azione(nome, args)
         try:
             if rifiuto:
                 risp = {"errore": rifiuto}
@@ -932,7 +1032,8 @@ class PilotaLive:
             self.orologi.segna("azione")
         if azione_fatta and self._stream is not None:
             try:
-                self._stream.invia_dopo_azione()
+                dopo = self._stream.invia_dopo_azione(prima) if prima is not None else self._stream.invia_dopo_azione()
+                self._racconta_effetto(nome, args, risp, prima, dopo, titolo_prima)
             except Exception:
                 pass
         t_assestato = time.monotonic()
@@ -951,6 +1052,68 @@ class PilotaLive:
                 self._inviato_al_modello = self._risposta_ts
             except OSError:
                 pass
+        return True
+
+    def _prima_dell_azione(self, nome, args):
+        """(schermo, titolo) subito prima di un'azione, per dire dopo che cosa ha cambiato (effetto.py)."""
+        if nome in _SOLO_LETTURA or (nome == "trova" and not args.get("azione")):
+            return None, ""
+        try:
+            scatta = getattr(self._stream, "scatta", None)
+            return (scatta() if scatta is not None else None), self._titolo()
+        except Exception:
+            return None, ""
+
+    def _racconta_effetto(self, nome, args, risp, prima, dopo, titolo_prima):
+        """Aggiunge alla risposta dello strumento quello che è cambiato davvero sullo schermo."""
+        if prima is None or dopo is None or "risultato" not in risp:
+            return
+        punto = None
+        geo = getattr(self._stream, "geometria", None)
+        rif = self._riferimenti[-1] if nome == "trova" and self._riferimenti else (args.get("x"), args.get("y"))
+        if geo and rif[0] is not None and rif[1] is not None:
+            punto = (float(rif[0]) * geo["larghezza_vera"] / 1000, float(rif[1]) * geo["altezza_vera"] / 1000)
+        titolo_dopo = self._titolo()
+        puntatore = nome in _PUNTATORE
+        quanto = effetto.giudica(*effetto.misura(prima, dopo, punto), titolo_prima, titolo_dopo)
+        frase = effetto.racconta(quanto, titolo_prima, titolo_dopo, puntatore)
+        if frase:
+            risp["risultato"] = f"{risp['risultato']} {frase}"
+        if puntatore:
+            self._incerto = "l'ultimo clic non ha cambiato niente" if quanto == effetto.NIENTE else (
+                self._incerto if self._incerto.startswith("bersaglio") else "")
+
+    def _da_ricontrollare(self, testo_finale: str) -> bool:
+        """Prima di dire «fatto» quando c'è un dubbio (bersaglio trovato a vista, ultimo clic senza effetto): una
+        domanda sola a Gemini sullo schermo di adesso. Se il risultato non c'è, il pilota ha un'altra occasione.
+        True = il lavoro continua."""
+        if (self._ricontrollato or not self._incerto or self._stream is None or self._ferma_ev.is_set()
+                or str(self.imp.get("verifica_esito") or "auto") == "mai"
+                or testo_finale.startswith("[PASSA_ESECUTORE]") or "?" in testo_finale):
+            return False
+        self._ricontrollato = True
+        controlla = self._controlla_esito or (
+            effetto.controlla if self._trova_gemini is None and gemini.pronto(self.imp) else None)
+        if controlla is None:
+            return False
+        try:
+            esito_visto, vede = controlla(self._richiesta, self._stream.fotogramma(), self.imp)
+        except Exception:
+            return False
+        self.registro.append(f"verifica finale ({self._incerto}): {esito_visto} {vede}".strip()[:200])
+        ws = self._ws
+        if esito_visto != "no" or ws is None:
+            return False
+        try:
+            ws.invia_json({"clientContent": {"turns": [{"role": "user", "parts": [{"text": (
+                "[Controllo automatico, non è l'utente: il risultato chiesto non si vede sullo schermo"
+                + (f" (davanti c'è: {vede})" if vede else "") + ". Guarda l'ultimo fotogramma e rimedia. Non ripetere "
+                "invii, acquisti o eliminazioni già fatti. Se non ci riesci dillo chiaramente, senza dire che è "
+                "fatto.]")}]}], "turnComplete": True}})
+        except OSError:
+            return False
+        self._testo_turno, self.audio_detto = [], False
+        self._inviato_al_modello = time.monotonic()
         return True
 
     def attesa_dopo_azione(self) -> float:
@@ -1064,7 +1227,11 @@ class PilotaLive:
                 if self._risposta_ts and (ora - self._risposta_ts) > 3.5:
                     self._notifica_lenta(True)
                 if turno_chiuso_ts and ora - turno_chiuso_ts > self.attesa_dopo_azione():
-                    self._chiudi_con_esito("".join(self._testo_turno).strip() or "Fatto.", None)
+                    testo_fin = "".join(self._testo_turno).strip() or "Fatto."
+                    if self._da_ricontrollare(testo_fin):
+                        turno_chiuso_ts, dopo_azione, ultimo_msg = 0.0, False, time.monotonic()
+                        continue
+                    self._chiudi_con_esito(testo_fin, None)
                     return
                 if ora - ultimo_msg > SILENZIO_MAX:
                     self._chiudi_con_esito("", f"Gemini Live non risponde da {SILENZIO_MAX:.0f} secondi")
@@ -1143,5 +1310,8 @@ class PilotaLive:
                         turno_chiuso_ts = ora
                         continue
                     testo_fin = "".join(self._testo_turno).strip() or "Fatto."
+                    if self._da_ricontrollare(testo_fin):
+                        ultimo_msg = time.monotonic()
+                        continue
                     self._chiudi_con_esito(testo_fin, None, escalation=testo_fin.startswith("[PASSA_ESECUTORE]"))
                     return

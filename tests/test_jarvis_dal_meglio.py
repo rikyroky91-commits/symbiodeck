@@ -89,7 +89,8 @@ def test_modalita_privata_a_voce_e_niente_claude():
     j = _jarvis()
     loc = lambda t: Jarvis._comando_locale(j, t)  # noqa: E731
     assert not loc("apri spotify")                          # normale: va a Claude
-    assert not loc("che cos'è la modalità privata?")        # una domanda non la accende
+    # una domanda non la accende: la spiega Jarvis dal catalogo delle funzioni (consapevolezza.py), senza modello
+    assert loc("che cos'è la modalità privata?") and not j.imp["privata"]
     assert loc("Jarvis, attiva la modalità privata") and j.imp["privata"] is True
     assert "resta tutto su questo PC" in j.detti[-1]
     assert not j.online_permesso()

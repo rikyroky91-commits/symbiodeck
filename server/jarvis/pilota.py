@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import gemini, guardia
+from . import consapevolezza, gemini, guardia
 from .esecutore import QUI, Esecutore
 from .guardia_piano import GuardiaPiano, nota_ripetizione
 from .trame import descrivi_azione
@@ -158,6 +158,13 @@ class PilotaClaude(Esecutore):
         f.write_text(json.dumps(mcp, indent=2), encoding="utf-8")
         return f
 
+    def _prompt_pilota(self):
+        """pilota.md più «chi sei» e lo stato di adesso (consapevolezza.py), in un file per --system-prompt-file."""
+        f = self.dati / "pilota-con-stato.md"
+        f.write_text((QUI / "pilota.md").read_text(encoding="utf-8") + consapevolezza.per_pilota(self.imp),
+                     encoding="utf-8")
+        return f
+
     def _comando(self, exe):
         # "live" e "gemini" sono motori Gemini: qui si arriva quando manca la chiave (o in modalità privata),
         # e Claude Code non li conosce ("--model live" → errore e il pilota non parte mai)
@@ -167,7 +174,7 @@ class PilotaClaude(Esecutore):
         return [
             exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages", "--permission-mode", "bypassPermissions",
-            "--system-prompt-file", str(QUI / "pilota.md"),
+            "--system-prompt-file", str(self._prompt_pilota()),
             "--tools", "",
             "--settings", str(self._file_impostazioni()),
             "--mcp-config", str(self._file_mcp_pilota()),
@@ -201,10 +208,10 @@ def _decl_schermo():
     passo = {"type": "OBJECT", "properties": {
         "azione": {"type": "STRING", "description": "clic, doppio_clic, trascina, raffica_clic, trascina_percorso, "
                                                     "scorri, scrivi, tasti, sequenza_tasti, attendi, porta_davanti, "
-                                                    "apri_app o usa_controllo"},
+                                                    "apri_app, apri_sito, cerca_su o usa_controllo"},
         "x": intero, "y": intero, "x0": intero, "y0": intero, "x1": intero, "y1": intero,
         "pulsante": txt, "doppio": vero, "scatti": intero, "testo": txt, "combinazione": txt, "ms": intero,
-        "titolo": txt, "numero": intero, "tipo_azione": txt, "nome": txt,
+        "titolo": txt, "numero": intero, "tipo_azione": txt, "nome": txt, "sito": txt, "cosa": txt,
         "durata_ms": intero, "conteggio": intero, "intervallo_ms": intero,
         "punti": {"type": "ARRAY", "items": {"type": "ARRAY", "items": num}},
         "passi": {"type": "ARRAY", "items": tasto_seq},
@@ -258,6 +265,15 @@ def _decl_schermo():
             d("apri_app", "Apre un'app dal nome come nel menu Start (es. «Blocco note») o una pagina delle "
               "Impostazioni (es. «ms-settings:bluetooth») e aspetta che sia davanti. Molto più veloce che farlo a mano.",
               {"nome": {"type": "STRING"}, "guarda": {"type": "BOOLEAN"}}, ("nome",)),
+            d("apri_sito", "Apre un sito nel browser dal nome («YouTube», «Gmail») o dall'indirizzo («github.com»). "
+              "Sempre questo, mai cercare il browser e scrivere nella barra degli indirizzi.",
+              {"sito": txt, "guarda": vero}, ("sito",)),
+            d("cerca_su", "Cerca `cosa` su un sito e apre subito i risultati: google, youtube, amazon, maps, wikipedia, "
+              "google immagini, ebay, netflix, twitch, reddit, github… Molto più veloce che scrivere a mano.",
+              {"cosa": txt, "sito": txt, "guarda": vero}, ("cosa",)),
+            d("controlla_finestra", "Azione su una finestra, con esito verificato: porta_davanti, riduci, massimizza, "
+              "ripristina, affianca_sx, affianca_dx, sposta_monitor, chiudi. Meglio dei pulsanti della finestra.",
+              {"azione": txt, "app": txt, "monitor": intero}, ("azione",)),
             d("finestre", "Elenca le finestre aperte."),
             d("porta_davanti", "Porta davanti la finestra il cui titolo contiene `titolo`.",
               {"titolo": {"type": "STRING"}}, ("titolo",)),
@@ -542,7 +558,7 @@ class PilotaGemini:
         errore_finale = None
 
         try:
-            sistema = (QUI / "pilota.md").read_text(encoding="utf-8")
+            sistema = (QUI / "pilota.md").read_text(encoding="utf-8") + consapevolezza.per_pilota(self.imp)
         except OSError:
             sistema = "Sei il pilota GUI di Jarvis. Rispondi in italiano in breve."
         sistema += ("\n\n## Coordinate\nDai le posizioni (clic, trascina, scorri, passi, annota, zona di screenshot) "
@@ -814,7 +830,9 @@ class Pilota:
         self._attivo().chiedi(testo)
 
     def prepara(self):
-        if not self._usa_gemini() and not self._usa_live():
+        if self._usa_live():
+            self.live.prepara()
+        elif not self._usa_gemini():
             self.claude.prepara()
 
     def interrompi(self):

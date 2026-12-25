@@ -191,7 +191,8 @@ def test_istantanei_grammatica():
     assert c("scorri giù di due pagine") == [("tasti", {"combinazione": "pgdn"})] * 2
     assert c("pagina su") == [("tasti", {"combinazione": "pgup"})]
     assert c("torna su") == [("scorri", {"scatti": ist.SCATTI})]
-    assert c("vai su youtube") is None and c("torna indietro") is None      # fuori da un browser
+    assert c("vai su youtube") == [("apri_url", {"url": "https://www.youtube.com/"})]   # sito conosciuto (siti.py)
+    assert c("vai su quella roba") is None and c("torna indietro") is None  # fuori da un browser
     assert c("torna indietro", browser=True) == [("tasti", {"combinazione": "alt+left"})]
     assert c("ricarica la pagina", browser=True) == [("tasti", {"combinazione": "f5"})]
     assert c("scheda successiva") == [("tasti", {"combinazione": "ctrl+tab"})]

@@ -277,6 +277,18 @@ class Cervello:
             return False
         return corsia_veloce(testo)
 
+    def scalda_pilota(self):
+        """L'utente ha appena cominciato a parlare: la connessione di Maverick Live si apre adesso, così il compito
+        parte senza handshake (pilota_live.prepara). Con gli altri motori non c'è niente da scaldare."""
+        p = self.pilota
+        if (p is None or self.locale or self.imp.get("privata") or not self.imp.get("pilota_attivo", True)
+                or getattr(p, "motore", "") != "live" or p.occupato):
+            return
+        try:
+            p.prepara()
+        except Exception as e:
+            self.log("pilota non scaldato:", repr(e)[:120])
+
     def interrompi(self):
         self.voce.interrompi()
 

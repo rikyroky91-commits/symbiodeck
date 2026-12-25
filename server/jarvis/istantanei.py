@@ -15,12 +15,16 @@ eseguono in pochi millisecondi, senza rete né chiavi, passando dalla stessa gua
     clicca | doppio clic | clic destro  → dove sta il puntatore
     digita <testo> | scrivi testualmente <testo>
     apri <app>                          → solo se l'app è nel menu Start (o un alias noto)
+    apri YouTube | vai su Gmail         → il sito, se è tra quelli conosciuti (siti.py)
+    cerca <cosa> su YouTube | apri Amazon e cerca <cosa> → la pagina dei risultati, senza passare dal modello
 
 Tutto il resto, anche una frase che sembra simile («apri le impostazioni e attiva il Bluetooth», «scrivi una mail a
 Marco»), restituisce None e va al modello come prima.
 """
 import re
 import time
+
+from . import siti
 
 FINESTRA_RIPETI = 15.0      # «ancora» vale entro così dall'ultimo scorrimento
 SCATTI = 5                  # scatti di rotellina di uno «scorri» semplice
@@ -228,9 +232,12 @@ def capisci(testo, ultimo_scorrimento=None, adesso=None, browser=False, app_esis
         if (len(nome) <= 40 and not re.search(r"\b(?:e|poi|per|dove|che|con|su|in|sul|nel|nella)\b", nome)
                 and app_esiste(nome)):
             return [("apri_app", {"nome": nome})]
-        url = url_detto(nome)
+        url = siti.pagina(nome) or url_detto(nome)
         if url:
             return [("apri_url", {"url": url})]
+    trovata = siti.capisci_ricerca(testo)      # «cerca le ricette della carbonara su YouTube»
+    if trovata:
+        return [("apri_url", {"url": siti.ricerca(*trovata), "detto": f"{trovata[0]} su {trovata[1]}"})]
     return None
 
 
@@ -247,7 +254,7 @@ def descrivi(passi) -> str:
         elif verbo == "apri_app":
             pezzi.append(f"apro {a['nome']}")
         elif verbo == "apri_url":
-            pezzi.append(f"apro {a['url']}")
+            pezzi.append(f"cerco {a['detto']}" if a.get("detto") else f"apro {a['url']}")
         elif verbo == "clic":
             pezzi.append("doppio clic" if a.get("doppio") else ("clic destro" if a["pulsante"] == "destro" else "clic"))
     return ", ".join(pezzi)

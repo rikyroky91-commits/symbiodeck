@@ -159,6 +159,16 @@ def descrivi_azione(nome, ingresso):
                 return "Pulisco le annotazioni"
             if azione == "clic":
                 return f"Clicco in ({i.get('x', '?')}, {i.get('y', '?')})"
+            if azione == "trova":
+                fa = {"clic": "Clicco", "doppio_clic": "Doppio clic su", "clic_destro": "Clic destro su",
+                      "scrivi": "Scrivo in"}.get(str(i.get("azione") or ""), "Cerco")
+                return f"{fa} {_breve(i.get('descrizione', ''), 45)}"
+            if azione == "apri_app":
+                return f"Apro {_breve(i.get('nome', ''), 40)}"
+            if azione == "apri_sito":
+                return f"Apro il sito {_breve(i.get('sito', ''), 40)}"
+            if azione == "cerca_su":
+                return f"Cerco {_breve(i.get('cosa', ''), 40)} su {_breve(i.get('sito') or 'Google', 20)}"
             if azione == "raffica_clic":
                 return f"Raffica di {i.get('conteggio', 10)} clic in ({i.get('x', '?')}, {i.get('y', '?')})"
             if azione == "trascina_percorso":

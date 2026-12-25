@@ -30,13 +30,17 @@ from mcp.server.mcpserver import Image, MCPServer
 from PIL import Image as PILImage
 from PIL import ImageChops, ImageStat
 
-try:   # importato da Jarvis (pilota Live e Gemini) o avviato come script da Claude Code
-    from . import rischio, sicurezza, solo_app, sottofondo
-except ImportError:
-    import rischio
-    import sicurezza
-    import solo_app
-    import sottofondo
+if not __package__:
+    # Avviato come script da Claude Code (--mcp-config): si dichiara parte del pacchetto `jarvis`, se no gli import
+    # relativi dentro le funzioni falliscono (controlla_finestra e annulla_azione non hanno mai funzionato così:
+    # «attempted relative import with no known parent package», trovato il 2026-12-25)
+    import sys as _sys
+    _qui = os.path.dirname(os.path.abspath(__file__))
+    _sys.path[:] = [p for p in _sys.path if os.path.abspath(p or ".") != _qui]   # `jarvis/` non copra altri moduli
+    _sys.path.insert(0, os.path.dirname(_qui))
+    __package__ = "jarvis"
+    import jarvis  # noqa: F401
+from . import rischio, sicurezza, siti, solo_app, sottofondo
 
 
 def _in_sottofondo() -> bool:
@@ -1360,6 +1364,7 @@ def passi(azioni: list, guarda: bool = True):
       - attendi: {azione: "attendi", ms=300}
       - porta_davanti: {azione: "porta_davanti", titolo}
       - apri_app: {azione: "apri_app", nome}   (aspetta da solo che l'app sia davanti)
+      - apri_sito: {azione: "apri_sito", sito} | cerca_su: {azione: "cerca_su", cosa, sito="google"}
       - usa_controllo: {azione: "usa_controllo", numero, tipo_azione="clic", testo=""}
     """
     _notifica_overlay({"tipo": "stato", "testo": f"Eseguo {len(azioni) if isinstance(azioni, list) else 0} passi",
@@ -1380,6 +1385,9 @@ def passi(azioni: list, guarda: bool = True):
         "sequenza_tasti": lambda p: _sequenza_tasti_interno(p.get("passi")),
         "porta_davanti": lambda p: porta_davanti(str(p.get("titolo", ""))),
         "apri_app": lambda p: _apri_app_interno(str(p.get("nome", ""))),
+        "apri_sito": lambda p: apri_sito(str(p.get("sito") or p.get("nome") or ""), guarda=False),
+        "cerca_su": lambda p: cerca_su(str(p.get("cosa") or p.get("testo") or ""), str(p.get("sito") or "google"),
+                                       guarda=False),
         "usa_controllo": lambda p: _usa_controllo_interno(int(p["numero"]), str(p.get("tipo_azione", "clic")),
                                                           str(p.get("testo", ""))),
     }
@@ -1551,6 +1559,53 @@ def apri_url(url: str) -> str:
     return f"aperto {u}"
 
 
+def _e_un_browser(hwnd) -> bool:
+    buf = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(hwnd, buf, 64)
+    return buf.value.startswith(("Chrome_WidgetWin", "MozillaWindowClass", "ApplicationFrameWindow"))
+
+
+def _apri_e_aspetta(url: str, attesa: float = 4.0) -> str:
+    """Apre un indirizzo e aspetta che il browser sia davanti con la pagina nuova (al massimo `attesa` secondi)."""
+    if solo_app.pid_attivo() is not None:
+        raise solo_app.FuoriApp("in modalità una sola app non apro altre pagine")
+    prima = (user32.GetForegroundWindow(), _titolo_davanti()) if user32 else None
+    esito = apri_url(url)
+    fine = time.monotonic() + attesa
+    while user32 and time.monotonic() < fine:
+        time.sleep(0.06)
+        ora = (user32.GetForegroundWindow(), _titolo_davanti())
+        # stessa finestra con un altro titolo conta solo se è un browser (i terminali cambiano titolo da soli)
+        if (ora != prima and ora[1] and ora[1] not in ("Start", "Cerca", "Search")
+                and (ora[0] != prima[0] or _e_un_browser(ora[0]))):
+            return f"{esito}; davanti: «{ora[1][:90]}»"
+    return f"{esito}; la pagina non è ancora davanti: guarda lo schermo"
+
+
+@server.tool()
+def apri_sito(sito: str, guarda: bool = True):
+    """Apre un sito nel browser in un colpo solo, dal nome («YouTube», «Gmail», «Amazon») o dall'indirizzo
+    («github.com»). Usalo sempre invece di cercare il browser e scrivere nella barra degli indirizzi."""
+    from .istantanei import url_detto
+    url = siti.pagina(sito) or url_detto(sito)
+    if not url:
+        raise ValueError(f"non conosco il sito «{str(sito)[:60]}»: dammi l'indirizzo (es. nome.it) o usa "
+                         "cerca_su(cosa, \"google\")")
+    return _risposta_con_guarda(_apri_e_aspetta(url), guarda)
+
+
+@server.tool()
+def cerca_su(cosa: str, sito: str = "google", guarda: bool = True):
+    """Cerca `cosa` su un sito e apre subito la pagina dei risultati (Google, YouTube, Amazon, Maps, Wikipedia,
+    immagini di Google, eBay, Netflix, Twitch, Reddit, GitHub…). Molto più veloce e sicuro che scrivere a mano."""
+    url = siti.ricerca(cosa, sito)
+    if not url:
+        raise ValueError(f"su «{str(sito)[:40]}» non so cercare direttamente: apri il sito con apri_sito e usa la sua "
+                         "barra di ricerca, oppure cerca su google")
+    return _risposta_con_guarda(_apri_e_aspetta(url), guarda)
+
+
+
 @server.tool()
 def aggiorna_lista(titolo: str = "", indice: int = 0, fatto: bool = True) -> str:
     """Spunta o deseleziona una voce (indice 0-based) di una checklist `lista` già mostrata in sovrimpressione."""
@@ -1648,7 +1703,15 @@ def _titolo_davanti() -> str:
 ALIAS_APP = {"blocco note": "notepad.exe", "notepad": "notepad.exe", "calcolatrice": "calc.exe",
              "calculator": "calc.exe", "paint": "mspaint.exe", "esplora file": "explorer.exe",
              "esplora risorse": "explorer.exe", "file explorer": "explorer.exe",
-             "impostazioni": "ms-settings:", "settings": "ms-settings:"}
+             "impostazioni": "ms-settings:", "settings": "ms-settings:",
+             "edge": "msedge.exe", "microsoft edge": "msedge.exe", "ms edge": "msedge.exe", "ms-edge": "msedge.exe",
+             "strumento di cattura": "ms-screenclip:", "pannello di controllo": "control.exe",
+             # pagine delle Impostazioni chiamate per nome
+             "bluetooth": "ms-settings:bluetooth", "impostazioni bluetooth": "ms-settings:bluetooth",
+             "wifi": "ms-settings:network-wifi", "wi-fi": "ms-settings:network-wifi",
+             "impostazioni wifi": "ms-settings:network-wifi", "impostazioni audio": "ms-settings:sound",
+             "impostazioni schermo": "ms-settings:display", "windows update": "ms-settings:windowsupdate",
+             "impostazioni stampanti": "ms-settings:printers"}
 _ESCLUSI_INDICE = re.compile(r"uninstall|disinstalla|readme|leggimi|license|licenza|help|guida|website|sito web|"
                              r"release notes|note di rilascio", re.I)
 _indice_app = {"pronto": threading.Event(), "app": {}}
@@ -1722,16 +1785,44 @@ def _avvia_diretto(percorso: str):
     os.startfile(percorso)
 
 
+_IMPOSTAZIONI = ("impostazioni", "settings", "einstellungen", "parametres", "configuracion")
+
+
+def _e_la_finestra_di(nome: str, titolo: str, impostazioni: bool) -> bool:
+    """Il titolo della finestra è quello dell'app chiesta? («Impostazioni» per ms-settings:, se no il nome)"""
+    t = normalizza_nome_app(titolo)
+    if impostazioni:
+        return any(t.startswith(x) for x in _IMPOSTAZIONI)
+    n = normalizza_nome_app(nome)
+    return bool(n) and n in t
+
+
+def _aspetta_ferma(hwnd, massimo: float = 0.5):
+    """Aspetta che la finestra sia pronta a ricevere input (il suo thread risponde ai messaggi), fino a `massimo`:
+    prima erano 0,4 s fissi anche per il Blocco note, che è pronto in 60 ms."""
+    time.sleep(0.08)
+    esito = ctypes.c_size_t()
+    fine = time.monotonic() + massimo
+    while time.monotonic() < fine:
+        t0 = time.monotonic()
+        # WM_NULL con SMTO_ABORTIFHUNG: torna quando il programma ha smaltito la sua coda
+        if user32.SendMessageTimeoutW(wt.HWND(hwnd), 0, 0, 0, 0x0002, 150, ctypes.byref(esito)) \
+                and time.monotonic() - t0 < 0.03:
+            return
+        time.sleep(0.05)
+
+
 def _apri_app_interno(nome: str, attesa: float = 6.0) -> str:
     nome = str(nome or "").strip()
     if solo_app.pid_attivo() is not None:
         raise solo_app.FuoriApp("in modalità una sola app non apro altre app")
     if not (_PAGINA_IMPOSTAZIONI.match(nome.lower()) or _NOME_APP.match(nome)):
         raise ValueError("nome non valido: solo il nome dell'app (es. «Blocco note») o una pagina ms-settings:")
-    prima = user32.GetForegroundWindow()
+    prima, titolo_prima = user32.GetForegroundWindow(), _titolo_davanti()
     finestre_prima = {h for h, _t in _elenco()}
     diretto = None
-    if _PAGINA_IMPOSTAZIONI.match(nome.lower()):
+    impostazioni = bool(_PAGINA_IMPOSTAZIONI.match(nome.lower()))
+    if impostazioni:
         os.startfile(nome.lower())   # solo pagine ms-settings: (niente programmi o percorsi arbitrari)
     else:
         _indice_app["pronto"].wait(1.0)
@@ -1764,10 +1855,15 @@ def _apri_app_interno(nome: str, attesa: float = 6.0) -> str:
                 continue
         if not h or not titolo or titolo in ("Start", "Cerca", "Search"):
             continue
-        # finestra nuova, oppure dopo 1,2 s quella che c'è (Impostazioni o un'app già aperta riusano la loro)
-        if h != prima or time.monotonic() - inizio > 1.2:
-            time.sleep(0.4)          # lascia finire il caricamento prima di scriverci dentro
+        # Era già davanti proprio l'app chiesta (Impostazioni su un'altra pagina, app che riusa la finestra): basta un
+        # attimo perché cambi contenuto, niente attesa di una finestra che non arriverà
+        passato = time.monotonic() - inizio
+        gia_lei = h == prima and _e_la_finestra_di(nome, titolo, impostazioni)
+        if h != prima or (gia_lei and (titolo != titolo_prima or passato > 0.35)):
+            _aspetta_ferma(h)
             return f"davanti: «{_titolo_davanti() or titolo}»"
+        if passato > 2.5:
+            break                    # stessa finestra di prima e non è quella chiesta: non si finge che sia aperta
     return (f"ho cercato «{nome}» ma davanti non vedo una finestra nuova (davanti: «{_titolo_davanti()}»): "
             "guarda lo schermo")
 
@@ -1836,6 +1932,19 @@ def _chromium(finestra):
         return str(radice.ClassName or "").startswith("Chrome_WidgetWin")
     except Exception:
         return False
+
+
+def _finestra_da_leggere(finestra=""):
+    """hwnd della finestra davanti (o di quella col titolo dato), con gli stessi limiti di _finestra_uia."""
+    if finestra:
+        for hwnd, t in _elenco():
+            if finestra.lower() in t.lower():
+                return hwnd
+        raise ValueError(f"nessuna finestra con '{finestra}' nel titolo")
+    hwnd = user32.GetForegroundWindow()
+    if not solo_app.processo_ammesso(solo_app.pid_finestra(hwnd)):
+        raise solo_app.FuoriApp("davanti c'è un'altra app (modalità una sola app): non la leggo")
+    return hwnd
 
 
 def _raccogli(finestra, cerca, massimo, secondi=None):

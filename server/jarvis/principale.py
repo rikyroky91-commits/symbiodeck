@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import annulla, audio, audio_voce, bacchetta, casa_voce, chi_parla, diario, fine_turno, gemini, istantanei, lezioni, \
+from . import annulla, audio, audio_voce, bacchetta, casa_voce, chi_parla, consapevolezza, diario, fine_turno, gemini, istantanei, lezioni, \
     llm_locale, memoria, muse, note_app, profili, schede, tastiera, ultron, visore
 from .cervello import Cervello
 from .emergenza import CervelloLocale, CervelloMuse, Emergenza, SintesiLocale, SintesiMaschile
@@ -121,6 +121,7 @@ PREDEFINITE = {
     "istantanei": True,            # «scorri giù», «ancora», «premi invio», «scheda successiva»: senza nessun modello
     # dal 2026-12-16: vedi LEGGIMI «Pilota più preciso e più veloce»
     "profilo_modelli": "personalizzato",   # personalizzato | gemini_claude | solo_claude | gemini | locale (profili.py)
+    "verifica_esito": "auto",      # auto: prima di dire «fatto» Maverick ricontrolla lo schermo se ha un dubbio | mai
     "coordinate_live": "trova",    # trova: il pilota Live nomina il bersaglio (trova.py) | libere: clic dove vede
     "gemini_trova_modello": "",    # modello che trova il bersaglio sullo schermo ("" = gemini_modello)
     "pilota_streaming": True,      # pilota Gemini: ogni azione parte appena arriva, mentre il modello scrive ancora
@@ -472,13 +473,13 @@ class Jarvis:
         self.ultimo_parlante = ""
         self.lezioni = lezioni.Lezioni(DATI / "lezioni.json", estrai=self._estrai, log=log,
                                        attiva=lambda: bool(self.imp.get("lezioni", True)))
-        memoria.ALTRI_BLOCCHI[:] = [self.lezioni.blocco_prompt]
+        memoria.ALTRI_BLOCCHI[:] = [lambda: consapevolezza.identita(self.imp), self.lezioni.blocco_prompt]
         # diario delle conversazioni e identità che Jarvis riscrive ogni qualche giorno (diario.py): solo nei prompt
         # di chi parla, non dell'esecutore
         self.diario = diario.Diario(DATI / "diario.json", estrai=self._estrai, fatti=self.memoria.richiamabili,
                                     lezioni=lambda: [l["testo"] for l in self.lezioni.buone()], log=log,
                                     attiva=lambda: bool(self.imp.get("diario", True)))
-        memoria.SOLO_VOCE[:] = [self.diario.blocco_prompt]
+        memoria.SOLO_VOCE[:] = [consapevolezza.elenco, self.diario.blocco_prompt]
         self.importazione = {}              # import della memoria da un'altra AI (importa_memoria)
         self.permessi = Permessi(DATI / "permessi.json", log)
         self.promemoria = Promemoria(DATI / "promemoria.json", di=lambda t: self.di_quando_ci_sei(t), log=log,
@@ -551,6 +552,10 @@ class Jarvis:
             self.stato = stato
             self.evento(stato=stato)
             self._aggiorna_microfono()
+            if stato == "ascolto":
+                scalda = getattr(getattr(self, "claude", None), "scalda_pilota", None)
+                if scalda is not None:
+                    scalda()          # in sottofondo: connessione di Maverick già aperta quando finisci la frase
             musica = getattr(self, "musica_echo", None)
             if musica is not None:
                 musica.attivo(stato not in ("riposo", "spento"))
@@ -1791,6 +1796,15 @@ class Jarvis:
             self.di("Sì, ti sento." + (" Sto ancora lavorando." if occupato else ""))
             self._torna_libero()
             return True
+        su_di_se = consapevolezza.rispondi(testo, getattr(self, "imp", None))
+        if su_di_se:      # «chi sei», «cosa sai fare», «come si usa Touch OS»: dal catalogo, senza modello
+            log("domanda su di sé:", testo[:80])
+            self.evento(jarvis=su_di_se)
+            for frase in re.split(r"(?<=[.!?:]) +", su_di_se):     # una alla volta: la prima si sente subito
+                self.da_dire.put(frase)
+            self.da_dire.put(None)
+            self._torna_libero()
+            return True
         if _DETTATURA_SI.match(t):
             self.dettatura = True
             self.conversazione = True
@@ -2538,6 +2552,7 @@ class Jarvis:
         nota = (" [l'utente indossa il visore Quest: per mostrare cartelle, foto, video e finestre usa gli strumenti "
                 "visore_*]") if self.visori else ""
         nuove = self.lezioni.nuove_per_contesto() if self.imp.get("lezioni", True) else ""
+        nota += consapevolezza.nota_stato(getattr(self, "richiesta", ""), self.imp)
         return nota + (f" [lezioni appena imparate: {nuove}]" if nuove else "")
 
     def _per_jarvis(self, testo):

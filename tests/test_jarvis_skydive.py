@@ -527,7 +527,8 @@ def test_pilota_claude_comando_e_mcp():
         assert "--no-session-persistence" in cmd
         assert "--strict-mcp-config" in cmd
         assert "--tools" in cmd and "" in cmd
-        assert any("pilota.md" in c for c in cmd)
+        prompt = Path(cmd[cmd.index("--system-prompt-file") + 1]).read_text(encoding="utf-8")
+        assert "Sei il pilota di Jarvis" in prompt and "Sei Maverick" in prompt      # pilota.md + consapevolezza.py
         idx_m = cmd.index("--model")
         assert cmd[idx_m + 1] == "haiku"
         mcp = json.loads((d / "mcp-pilota.json").read_text(encoding="utf-8"))

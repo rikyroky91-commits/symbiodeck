@@ -174,9 +174,12 @@ def _valuta_schermo_azione(azione, i, livello):
             if regola.search(nome):
                 return f"aprire dal menu Start un comando potenzialmente pericoloso ({descrizione}): {_breve(nome, 60)}"
         return f"aprire l'app {_breve(nome, 40)}" if livello == "sempre" else None
-    if azione == "apri_url":
-        url = str(i.get("url", ""))
+    if azione in ("apri_url", "apri_sito"):
+        url = str(i.get("url") or i.get("sito") or "")
         return f"aprire il sito {_breve(url, 60)}" if livello == "sempre" else None
+    if azione == "cerca_su":
+        return (f"cercare {_breve(str(i.get('cosa', '')), 40)} su {_breve(str(i.get('sito') or 'google'), 20)}"
+                if livello == "sempre" else None)
     if azione == "passi":
         azioni = i.get("azioni")
         if not isinstance(azioni, list) or not azioni or len(azioni) > 25:

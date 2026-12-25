@@ -1,0 +1,1536 @@
+{
+ "versione": "2.0",
+ "gruppi": [
+  {
+   "id": "voce",
+   "nome": "Parlare con Jarvis",
+   "en": "Talk to Jarvis"
+  },
+  {
+   "id": "schermo",
+   "nome": "Maverick: lo schermo fa da solo",
+   "en": "Maverick: hands-free screen"
+  },
+  {
+   "id": "mani",
+   "nome": "Comandare con le mani",
+   "en": "Control with your hands"
+  },
+  {
+   "id": "casa",
+   "nome": "Casa e sicurezza",
+   "en": "Home and security"
+  },
+  {
+   "id": "dispositivi",
+   "nome": "Tablet, telefono e visore",
+   "en": "Tablet, phone and headset"
+  },
+  {
+   "id": "pc",
+   "nome": "Il PC sotto controllo",
+   "en": "Your PC at a glance"
+  },
+  {
+   "id": "cervello",
+   "nome": "Intelligenza e privacy",
+   "en": "Intelligence and privacy"
+  }
+ ],
+ "funzioni": [
+  {
+   "id": "conversazione",
+   "gruppo": "voce",
+   "nome": "Parla con Jarvis",
+   "breve": "Dici «Hey Jarvis» e chiedi: ti risponde a voce e, se serve, lavora sul PC al posto tuo.",
+   "passi": [
+    "Di' «Hey Jarvis» e aspetta il suono.",
+    "Parla normalmente. Quando ti fermi, risponde.",
+    "Per dieci secondi puoi rispondergli senza ripetere «Hey Jarvis»."
+   ],
+   "frasi": [
+    "Hey Jarvis, che tempo fa domani?",
+    "Perché il PC è lento?"
+   ],
+   "serve": [
+    "Un microfono (del PC o del tablet)"
+   ],
+   "stato": {
+    "tipo": "jarvis",
+    "chiave": "attivo"
+   },
+   "apri": "jarvis",
+   "alias": [
+    "jarvis",
+    "voce",
+    "conversazione",
+    "parola chiave"
+   ],
+   "foto": "clip/jarvis-vetro.png",
+   "base": true,
+   "trucco": "Puoi parlargli sopra per interromperlo.",
+   "en": {
+    "nome": "Talk to Jarvis",
+    "breve": "Say “Hey Jarvis” and ask: it answers out loud and, when needed, works on the PC for you.",
+    "passi": [
+     "Say “Hey Jarvis” and wait for the sound.",
+     "Speak normally. When you stop, it answers.",
+     "For ten seconds you can reply without saying “Hey Jarvis” again."
+    ],
+    "serve": [
+     "A microphone (PC or tablet)"
+    ],
+    "trucco": "You can talk over it to interrupt it."
+   }
+  },
+  {
+   "id": "compiti",
+   "gruppo": "voce",
+   "nome": "Lavori veri sul PC",
+   "breve": "Affidagli un compito intero: file, programmi, ricerche, configurazioni. Lo fa un agente potente e ti racconta com'è andata.",
+   "passi": [
+    "Chiedi il risultato che vuoi, non i passaggi.",
+    "Segui i passi nella pagina Jarvis mentre lavora.",
+    "Prima di cancellare, inviare o spegnere ti chiede sempre conferma."
+   ],
+   "frasi": [
+    "Liberami un po' di spazio sul disco",
+    "Trova il contratto del 2025 e riassumilo"
+   ],
+   "serve": [
+    "Claude Code oppure il cervello locale"
+   ],
+   "stato": null,
+   "apri": "jarvis",
+   "alias": [
+    "esecutore",
+    "compito",
+    "lavoro",
+    "agente"
+   ],
+   "foto": "clip/jarvis-demo.gif",
+   "base": true,
+   "trucco": "",
+   "en": {
+    "nome": "Real work on your PC",
+    "breve": "Hand over a whole task: files, programs, research, setup. A powerful agent does it and tells you how it went.",
+    "passi": [
+     "Ask for the result you want, not the steps.",
+     "Follow the steps on the Jarvis page while it works.",
+     "It always asks before deleting, sending or shutting down."
+    ],
+    "serve": [
+     "Claude Code or the local brain"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "parallelo",
+   "gruppo": "voce",
+   "nome": "Due lavori insieme",
+   "breve": "Mentre lavora puoi chiedergli altro: va in coda, oppure parte subito accanto se dici «nel frattempo».",
+   "passi": [
+    "Chiedi un secondo lavoro mentre il primo è in corso: parte appena finisce.",
+    "Con «nel frattempo» parte subito in un secondo agente.",
+    "«Stop» ferma tutto."
+   ],
+   "frasi": [
+    "Nel frattempo cerca un volo per Parigi",
+    "A che punto sei?",
+    "Stop"
+   ],
+   "serve": [],
+   "stato": null,
+   "apri": "jarvis",
+   "alias": [
+    "coda",
+    "nel frattempo",
+    "stop"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Two jobs at once",
+    "breve": "While it works you can ask for more: it queues up, or starts right away if you say “nel frattempo” (meanwhile).",
+    "passi": [
+     "Ask for a second job while the first is running: it starts as soon as the first ends.",
+     "With “nel frattempo” it starts at once in a second agent.",
+     "“Stop” halts everything."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "dettatura",
+   "gruppo": "voce",
+   "nome": "Dettatura",
+   "breve": "Scrive nella finestra davanti quello che dici, senza passare da nessun modello in rete.",
+   "passi": [
+    "Metti il cursore dove vuoi scrivere.",
+    "Di' «inizia dettatura» e parla. «A capo» va a capo, «cancella parola» corregge.",
+    "Di' «fine dettatura»."
+   ],
+   "frasi": [
+    "Inizia dettatura",
+    "A capo",
+    "Fine dettatura"
+   ],
+   "serve": [],
+   "stato": null,
+   "apri": "jarvis",
+   "alias": [
+    "dettatura",
+    "scrivere a voce"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Dictation",
+    "breve": "Types what you say into the front window, without any online model.",
+    "passi": [
+     "Put the cursor where you want to write.",
+     "Say “inizia dettatura” and speak. “A capo” is a new line, “cancella parola” fixes a word.",
+     "Say “fine dettatura”."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "promemoria",
+   "gruppo": "voce",
+   "nome": "Promemoria, timer e buongiorno",
+   "breve": "Ti ricorda le cose all'ora giusta e al mattino ti fa il punto: impegni, meteo, stato del PC.",
+   "passi": [
+    "Di' cosa e quando.",
+    "Al mattino di' «buongiorno»: promemoria, meteo e dischi in poche frasi.",
+    "Nelle impostazioni metti la tua città per il meteo."
+   ],
+   "frasi": [
+    "Ricordami alle 18 di chiamare Marco",
+    "Timer di dieci minuti",
+    "Buongiorno"
+   ],
+   "serve": [],
+   "stato": null,
+   "apri": "impostazioni:jarvis",
+   "alias": [
+    "promemoria",
+    "timer",
+    "sveglia",
+    "buongiorno",
+    "briefing"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Reminders, timers and good morning",
+    "breve": "Reminds you on time and in the morning sums things up: agenda, weather, PC health.",
+    "passi": [
+     "Say what and when.",
+     "In the morning say “buongiorno”: reminders, weather and disks in a few sentences.",
+     "Set your city in the settings for the weather."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "memoria",
+   "gruppo": "voce",
+   "nome": "Si ricorda di te",
+   "breve": "Impara le cose stabili su di te e i suoi errori, e le usa nelle conversazioni dopo. Decidi tu cosa tiene.",
+   "passi": [
+    "Di' «ricorda che…» per una cosa importante.",
+    "Guarda e cancella i ricordi nelle impostazioni di Jarvis.",
+    "«Cosa hai imparato?» ti dice le lezioni che ha tratto."
+   ],
+   "frasi": [
+    "Ricorda che lavoro da casa il venerdì",
+    "Dimentica il mio vecchio indirizzo",
+    "Cosa hai imparato?"
+   ],
+   "serve": [],
+   "stato": {
+    "tipo": "jarvis",
+    "chiave": "memoria"
+   },
+   "apri": "impostazioni:jarvis",
+   "alias": [
+    "memoria",
+    "ricordi",
+    "lezioni",
+    "diario"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "It remembers you",
+    "breve": "Learns stable facts about you and its own mistakes, and uses them later. You decide what it keeps.",
+    "passi": [
+     "Say “ricorda che…” for something important.",
+     "See and delete memories in Jarvis' settings.",
+     "“Cosa hai imparato?” lists the lessons it learned."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "note_app",
+   "gruppo": "voce",
+   "nome": "Note per ogni app",
+   "breve": "Insegnagli una regola che vale solo in un programma: la ricorda quando quel programma è davanti.",
+   "passi": [
+    "Di' «nota per», il nome dell'app e la regola.",
+    "Chiedi «che note hai per…» per rileggerle."
+   ],
+   "frasi": [
+    "Nota per WhatsApp: niente punto finale",
+    "Che note hai per WhatsApp?"
+   ],
+   "serve": [],
+   "stato": null,
+   "apri": "",
+   "alias": [
+    "note",
+    "nota per"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Notes per app",
+    "breve": "Teach it a rule that only applies in one program: it remembers it when that program is in front.",
+    "passi": [
+     "Say “nota per”, the app name and the rule.",
+     "Ask “che note hai per…” to hear them again."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "maverick",
+   "gruppo": "schermo",
+   "nome": "Maverick",
+   "breve": "Il pilota: vede lo schermo e usa mouse e tastiera al posto tuo. Trova i pulsanti per nome e controlla che il clic abbia funzionato.",
+   "passi": [
+    "Accendi MAVERICK nella barra a sinistra.",
+    "Chiedi cosa vuoi fare sullo schermo, anche in più passaggi.",
+    "Per riprendere il controllo muovi il mouse: si ferma subito."
+   ],
+   "frasi": [
+    "Apri le impostazioni Bluetooth",
+    "Clicca su Accedi",
+    "Metti il primo video"
+   ],
+   "serve": [
+    "Una chiave Gemini (gratuita) o Claude Code"
+   ],
+   "stato": {
+    "tipo": "jarvis",
+    "chiave": "pilota_attivo"
+   },
+   "apri": "jarvis",
+   "alias": [
+    "maverick",
+    "pilota",
+    "schermo",
+    "mouse"
+   ],
+   "foto": "symbiodeck-maverick-demo.gif",
+   "base": true,
+   "trucco": "Di' il nome scritto sul pulsante: «clicca su Accedi» è più sicuro di «clicca lì».",
+   "en": {
+    "nome": "Maverick",
+    "breve": "The pilot: it sees the screen and uses mouse and keyboard for you. It finds buttons by name and checks that the click worked.",
+    "passi": [
+     "Turn on MAVERICK in the left bar.",
+     "Ask for what you want on screen, even in several steps.",
+     "Move the mouse to take back control: it stops at once."
+    ],
+    "serve": [
+     "A Gemini key (free) or Claude Code"
+    ],
+    "trucco": "Say the name written on the button: “clicca su Accedi” is safer than “click there”."
+   }
+  },
+  {
+   "id": "turbo",
+   "gruppo": "schermo",
+   "nome": "Turbo",
+   "breve": "La marcia veloce di Maverick: «apri», «clicca», «scrivi» vanno dritti allo schermo, circa tre secondi prima.",
+   "passi": [
+    "Accendi TURBO sotto Maverick.",
+    "Comincia la frase con un verbo: apri, clicca, scrivi, premi, chiudi."
+   ],
+   "frasi": [
+    "Attiva il turbo",
+    "Apri Spotify",
+    "Scrivi ciao a tutti"
+   ],
+   "serve": [
+    "Maverick acceso"
+   ],
+   "stato": {
+    "tipo": "jarvis",
+    "chiave": "turbo"
+   },
+   "apri": "jarvis",
+   "alias": [
+    "turbo",
+    "veloce"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Turbo",
+    "breve": "Maverick's fast lane: “open”, “click”, “write” go straight to the screen, about three seconds sooner.",
+    "passi": [
+     "Turn on TURBO under Maverick.",
+     "Start with a verb: apri, clicca, scrivi, premi, chiudi."
+    ],
+    "serve": [
+     "Maverick turned on"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "istantanei",
+   "gruppo": "schermo",
+   "nome": "Comandi istantanei",
+   "breve": "I comandi di tutti i giorni in pochi centesimi di secondo, senza Internet e senza consumare niente.",
+   "passi": [
+    "Dilli così come sono, anche a raffica.",
+    "«Ancora» ripete l'ultimo scorrimento."
+   ],
+   "frasi": [
+    "Scorri giù",
+    "Ancora",
+    "Scheda successiva",
+    "Premi invio",
+    "Apri YouTube",
+    "Cerca la carbonara su YouTube"
+   ],
+   "serve": [],
+   "stato": {
+    "tipo": "jarvis",
+    "chiave": "istantanei"
+   },
+   "apri": "",
+   "alias": [
+    "istantanei",
+    "scorri",
+    "scheda",
+    "comandi rapidi"
+   ],
+   "foto": "",
+   "base": true,
+   "trucco": "",
+   "en": {
+    "nome": "Instant commands",
+    "breve": "Everyday commands in a few hundredths of a second, offline and free.",
+    "passi": [
+     "Say them as they are, even in a row.",
+     "“Ancora” repeats the last scroll."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "mostrami",
+   "gruppo": "schermo",
+   "nome": "Fammi vedere dove",
+   "breve": "Disegna frecce, cerchi e passi numerati sullo schermo: impari a farlo tu, lui non tocca niente.",
+   "passi": [
+    "Chiedi «fammi vedere dove…».",
+    "Segui i segni: spariscono da soli."
+   ],
+   "frasi": [
+    "Fammi vedere dove cambio lo sfondo",
+    "Indicami il pulsante per condividere"
+   ],
+   "serve": [
+    "Maverick acceso"
+   ],
+   "stato": null,
+   "apri": "jarvis",
+   "alias": [
+    "annota",
+    "lavagna",
+    "frecce",
+    "fammi vedere"
+   ],
+   "foto": "symbiodeck-maverick-overlay.png",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Show me where",
+    "breve": "Draws arrows, circles and numbered steps on screen: you learn to do it, it touches nothing.",
+    "passi": [
+     "Ask “fammi vedere dove…”.",
+     "Follow the marks: they vanish by themselves."
+    ],
+    "serve": [
+     "Maverick turned on"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "finestre",
+   "gruppo": "schermo",
+   "nome": "Finestre per nome",
+   "breve": "Sposta, affianca, riduci o chiudi una finestra dicendone il nome, e annulla se cambi idea.",
+   "passi": [
+    "Di' l'azione e il nome del programma.",
+    "«Annulla» rimette la finestra dov'era."
+   ],
+   "frasi": [
+    "Affianca Firefox a sinistra",
+    "Riduci Discord",
+    "Metti Spotify sull'altro monitor"
+   ],
+   "serve": [],
+   "stato": null,
+   "apri": "moduli:tutorial-finestre",
+   "alias": [
+    "finestre",
+    "affianca",
+    "monitor"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Windows by name",
+    "breve": "Move, snap, minimize or close a window by saying its name, and undo if you change your mind.",
+    "passi": [
+     "Say the action and the program's name.",
+     "“Annulla” puts the window back."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "conferme",
+   "gruppo": "schermo",
+   "nome": "Prima di Invia, Elimina, Paga",
+   "breve": "Quello che non si può annullare aspetta il tuo sì. Se intanto la finestra cambia, non clicca.",
+   "passi": [
+    "Rispondi sì o no a voce, dal tablet, dal telefono o con il pollice.",
+    "Nelle impostazioni scegli quanto deve chiedere."
+   ],
+   "frasi": [
+    "Sì, procedi",
+    "No, lascia stare"
+   ],
+   "serve": [],
+   "stato": null,
+   "apri": "impostazioni:jarvis",
+   "alias": [
+    "conferme",
+    "sicurezza",
+    "guardia"
+   ],
+   "foto": "symbiodeck-gmail-guard.png",
+   "base": true,
+   "trucco": "",
+   "en": {
+    "nome": "Before Send, Delete, Pay",
+    "breve": "Anything that can't be undone waits for your yes. If the window changes meanwhile, it won't click.",
+    "passi": [
+     "Answer yes or no by voice, tablet, phone or thumb.",
+     "Choose how much it should ask in the settings."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "sottofondo",
+   "gruppo": "schermo",
+   "nome": "Lavora in sottofondo",
+   "breve": "Maverick usa una finestra senza prenderti il mouse, oppure vede solo l'app che scegli.",
+   "passi": [
+    "Nelle impostazioni di Jarvis, sezione Maverick, scegli «In sottofondo» o «Solo l'app davanti»."
+   ],
+   "frasi": [],
+   "serve": [
+    "Maverick acceso"
+   ],
+   "stato": null,
+   "apri": "impostazioni:jarvis",
+   "alias": [
+    "sottofondo",
+    "una sola app"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Works in the background",
+    "breve": "Maverick uses a window without taking your mouse, or only sees the app you choose.",
+    "passi": [
+     "In Jarvis' settings, Maverick section, choose background or front app only."
+    ],
+    "serve": [
+     "Maverick turned on"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "ricerca",
+   "gruppo": "schermo",
+   "nome": "Ricerca approfondita",
+   "breve": "Un agente legge più pagine, controlla ogni citazione e ti prepara un riassunto con le fonti.",
+   "passi": [
+    "Apri Moduli e scrivi cosa vuoi sapere, o chiedilo a voce.",
+    "L'esito arriva quando è pronto: intanto continui a usare il PC."
+   ],
+   "frasi": [
+    "Fai una ricerca approfondita sulle pompe di calore"
+   ],
+   "serve": [
+    "Una chiave Gemini"
+   ],
+   "stato": null,
+   "apri": "moduli:tutorial-compiti",
+   "alias": [
+    "ricerca",
+    "ricerca profonda",
+    "compiti in background"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Deep research",
+    "breve": "An agent reads several pages, checks every quote and prepares a summary with sources.",
+    "passi": [
+     "Open Modules and write what you want to know, or ask by voice.",
+     "The result comes when ready: keep using the PC meanwhile."
+    ],
+    "serve": [
+     "A Gemini key"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "touch_os",
+   "gruppo": "mani",
+   "nome": "Touch OS",
+   "breve": "Tutto Windows diventa un monitor touch: muovi la mano davanti alla webcam e pizzichi per cliccare.",
+   "passi": [
+    "Accendi TOUCH OS e mettiti dove la webcam vede bene la mano.",
+    "Il cursore segue la mano. Pollice e indice uniti: clic. Tienili uniti e muoviti: trascini.",
+    "Premi Esc due volte per uscire."
+   ],
+   "frasi": [],
+   "serve": [
+    "Una webcam"
+   ],
+   "stato": {
+    "tipo": "modulo",
+    "chiave": "touch_os"
+   },
+   "apri": "holodesk",
+   "alias": [
+    "touch os",
+    "touch",
+    "mani",
+    "webcam"
+   ],
+   "foto": "clip/touch-os.gif",
+   "base": true,
+   "trucco": "Rallenta la mano vicino a un pulsante: il cursore diventa più preciso.",
+   "en": {
+    "nome": "Touch OS",
+    "breve": "All of Windows becomes a touch screen: move your hand in front of the webcam and pinch to click.",
+    "passi": [
+     "Turn on TOUCH OS and stand where the webcam sees your hand well.",
+     "The cursor follows your hand. Thumb and index together: click. Hold and move: drag.",
+     "Press Esc twice to leave."
+    ],
+    "serve": [
+     "A webcam"
+    ],
+    "trucco": "Slow down near a button: the cursor becomes more precise."
+   }
+  },
+  {
+   "id": "holodesk",
+   "gruppo": "mani",
+   "nome": "Holo Desk",
+   "breve": "Una scrivania olografica a tutto schermo: pannelli, cartelle e app che sposti e ingrandisci con due mani.",
+   "passi": [
+    "Accendi HOLO DESK: si apre a tutto schermo.",
+    "Pizzica un pannello per spostarlo; con due mani lo ingrandisci.",
+    "Apri il menu con il segno di vittoria (indice e medio) tenuto fermo."
+   ],
+   "frasi": [],
+   "serve": [
+    "Una webcam"
+   ],
+   "stato": {
+    "tipo": "modulo",
+    "chiave": "holodesk"
+   },
+   "apri": "holodesk",
+   "alias": [
+    "holo desk",
+    "holodesk",
+    "scrivania",
+    "ologrammi"
+   ],
+   "foto": "clip/holo-desk.gif",
+   "base": true,
+   "trucco": "",
+   "en": {
+    "nome": "Holo Desk",
+    "breve": "A full-screen holographic desk: panels, folders and apps you move and resize with two hands.",
+    "passi": [
+     "Turn on HOLO DESK: it opens full screen.",
+     "Pinch a panel to move it; use two hands to resize it.",
+     "Open the menu by holding a V sign (index and middle finger)."
+    ],
+    "serve": [
+     "A webcam"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "menu_mani",
+   "gruppo": "mani",
+   "nome": "Menu con la V",
+   "breve": "Indice e medio alzati e fermi: compare un menu attorno alla mano con le azioni più usate.",
+   "passi": [
+    "Alza indice e medio e tieni ferma la mano.",
+    "Sposta la mano verso la voce e pizzica per scegliere."
+   ],
+   "frasi": [],
+   "serve": [
+    "Touch OS o Holo Desk"
+   ],
+   "stato": null,
+   "apri": "holodesk",
+   "alias": [
+    "menu v",
+    "menu mani",
+    "vittoria"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "The V menu",
+    "breve": "Index and middle finger up and still: a menu appears around your hand with the most used actions.",
+    "passi": [
+     "Raise index and middle finger and hold still.",
+     "Move towards an item and pinch to choose."
+    ],
+    "serve": [
+     "Touch OS or Holo Desk"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "calibra",
+   "gruppo": "mani",
+   "nome": "Calibra la mano",
+   "breve": "Trenta secondi per adattare cursore e pizzico alla tua mano e alla distanza della webcam.",
+   "passi": [
+    "In Holo Desk premi «Calibra».",
+    "Segui i quattro angoli, poi pizzica cinque volte quando te lo chiede."
+   ],
+   "frasi": [],
+   "serve": [
+    "Una webcam"
+   ],
+   "stato": null,
+   "apri": "holodesk",
+   "alias": [
+    "calibra",
+    "calibrazione",
+    "precisione"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Calibrate your hand",
+    "breve": "Thirty seconds to fit cursor and pinch to your hand and webcam distance.",
+    "passi": [
+     "In Holo Desk press “Calibra”.",
+     "Follow the four corners, then pinch five times when asked."
+    ],
+    "serve": [
+     "A webcam"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "gesti",
+   "gruppo": "mani",
+   "nome": "Gesti davanti al tablet",
+   "breve": "Sedici gesti: mano aperta per parlare, pollice su o giù per sì e no, pugno per le luci.",
+   "passi": [
+    "Accendi i gesti nelle impostazioni del tablet.",
+    "Scegli cosa fa ogni gesto."
+   ],
+   "frasi": [
+    "Attiva i gesti"
+   ],
+   "serve": [
+    "Il tablet con la telecamera"
+   ],
+   "stato": null,
+   "apri": "impostazioni:gesti",
+   "alias": [
+    "gesti",
+    "pollice",
+    "mano aperta"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Gestures in front of the tablet",
+    "breve": "Sixteen gestures: open hand to talk, thumb up or down for yes and no, fist for the lights.",
+    "passi": [
+     "Turn on gestures in the tablet settings.",
+     "Choose what each gesture does."
+    ],
+    "serve": [
+     "The tablet with its camera"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "luci",
+   "gruppo": "casa",
+   "nome": "Luci, TV e Alexa",
+   "breve": "Comanda la casa a voce o dal tablet: passa dritto ad Alexa, senza intelligenza artificiale in mezzo.",
+   "passi": [
+    "Collega Alexa una volta nella pagina Casa.",
+    "Poi di' il comando come lo diresti a lei."
+   ],
+   "frasi": [
+    "Spegni le luci del salone",
+    "Accendi la TV",
+    "Annuncia che è pronta la cena"
+   ],
+   "serve": [
+    "Un account Alexa"
+   ],
+   "stato": null,
+   "apri": "impostazioni:casa",
+   "alias": [
+    "alexa",
+    "luci",
+    "tv",
+    "casa",
+    "echo"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Lights, TV and Alexa",
+    "breve": "Control your home by voice or tablet: it goes straight to Alexa, with no AI in between.",
+    "passi": [
+     "Connect Alexa once on the Home page.",
+     "Then say the command as you would to her."
+    ],
+    "serve": [
+     "An Alexa account"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "sentinella",
+   "gruppo": "casa",
+   "nome": "Sentinella",
+   "breve": "Il tablet diventa una telecamera di sicurezza: foto e video dei movimenti, salvati solo sul tuo PC.",
+   "passi": [
+    "Di' «attiva la sentinella» o accendila dal pannello.",
+    "Scegli zone e sensibilità nelle impostazioni.",
+    "Riguarda gli eventi dalla pagina Sentinella o in diretta."
+   ],
+   "frasi": [
+    "Attiva la sentinella",
+    "Cosa ha visto la sentinella?"
+   ],
+   "serve": [
+    "Il tablet con la telecamera"
+   ],
+   "stato": null,
+   "apri": "impostazioni:sentinella",
+   "alias": [
+    "sentinella",
+    "telecamera",
+    "sicurezza",
+    "allarme"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Sentinel",
+    "breve": "The tablet becomes a security camera: photos and videos of movement, saved only on your PC.",
+    "passi": [
+     "Say “attiva la sentinella” or turn it on from the panel.",
+     "Choose zones and sensitivity in the settings.",
+     "Review events on the Sentinel page or live."
+    ],
+    "serve": [
+     "The tablet with its camera"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "ultron",
+   "gruppo": "casa",
+   "nome": "Modalità Ultron",
+   "breve": "Jarvis si accorge della stanza: chi c'è, un campanello, un vetro rotto. Tutto riconosciuto sul PC.",
+   "passi": [
+    "Di' «attiva modalità Ultron».",
+    "Guarda il tablet e parla: ascolta senza «Hey Jarvis»."
+   ],
+   "frasi": [
+    "Attiva modalità Ultron",
+    "Cosa hai sentito?"
+   ],
+   "serve": [
+    "Il tablet con telecamera e microfono"
+   ],
+   "stato": null,
+   "apri": "impostazioni:jarvis",
+   "alias": [
+    "ultron",
+    "stanza",
+    "suoni"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Ultron mode",
+    "breve": "Jarvis notices the room: who is there, a doorbell, broken glass. All recognized on the PC.",
+    "passi": [
+     "Say “attiva modalità Ultron”.",
+     "Look at the tablet and speak: it listens without “Hey Jarvis”."
+    ],
+    "serve": [
+     "The tablet with camera and microphone"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "vista",
+   "gruppo": "casa",
+   "nome": "Guarda e capisce",
+   "breve": "Mostragli un oggetto o un'etichetta: scatta una foto, dopo averti chiesto il permesso, e te la spiega.",
+   "passi": [
+    "Tieni l'oggetto davanti alla telecamera.",
+    "Chiedi cosa vuoi sapere e conferma la foto."
+   ],
+   "frasi": [
+    "Guarda questa scheda e dimmi che modello è",
+    "Cosa vedi?"
+   ],
+   "serve": [
+    "Una telecamera (tablet o Quest)"
+   ],
+   "stato": null,
+   "apri": "jarvis",
+   "alias": [
+    "guarda",
+    "cosa vedi",
+    "foto",
+    "telecamera"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Looks and understands",
+    "breve": "Show it an object or a label: it takes a photo, after asking you, and explains it.",
+    "passi": [
+     "Hold the object in front of the camera.",
+     "Ask your question and confirm the photo."
+    ],
+    "serve": [
+     "A camera (tablet or Quest)"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "facelock",
+   "gruppo": "casa",
+   "nome": "Face Lock",
+   "breve": "Blocca mouse e tastiera quando ti allontani e li sblocca col tuo volto. C'è sempre un PIN di riserva.",
+   "passi": [
+    "In Moduli imposta prima un PIN.",
+    "Registra il volto con buona luce, poi accendi Face Lock."
+   ],
+   "frasi": [],
+   "serve": [
+    "Una webcam"
+   ],
+   "stato": {
+    "tipo": "modulo",
+    "chiave": "facelock"
+   },
+   "apri": "moduli:tutorial-facelock",
+   "alias": [
+    "face lock",
+    "facelock",
+    "volto",
+    "pin"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Face Lock",
+    "breve": "Locks mouse and keyboard when you walk away and unlocks with your face. There is always a backup PIN.",
+    "passi": [
+     "In Modules set a PIN first.",
+     "Register your face in good light, then turn Face Lock on."
+    ],
+    "serve": [
+     "A webcam"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "tablet",
+   "gruppo": "dispositivi",
+   "nome": "Il tablet come pannello",
+   "breve": "Un vecchio tablet Android diventa un pannello sempre acceso: dati del PC, app e scorciatoie da toccare.",
+   "passi": [
+    "Installa PannelloPC.apk sul tablet.",
+    "In Configurazione apri l'abbinamento e consenti il tablet.",
+    "Scegli app e scorciatoie in Pannello e casa."
+   ],
+   "frasi": [],
+   "serve": [
+    "Un tablet Android 8 o più nuovo"
+   ],
+   "stato": null,
+   "apri": "configura:tablet",
+   "alias": [
+    "tablet",
+    "pannello",
+    "android"
+   ],
+   "foto": "clip/pannello-vetro.png",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "The tablet as a panel",
+    "breve": "An old Android tablet becomes an always-on panel: PC stats, apps and shortcuts to tap.",
+    "passi": [
+     "Install PannelloPC.apk on the tablet.",
+     "In Setup open pairing and allow the tablet.",
+     "Choose apps and shortcuts in Panel and home."
+    ],
+    "serve": [
+     "An Android 8+ tablet"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "secondo_monitor",
+   "gruppo": "dispositivi",
+   "nome": "Tablet come secondo monitor",
+   "breve": "Uno schermo in più per Windows sul tablet, con una barra di app pronte.",
+   "passi": [
+    "Installa Apollo sul PC e Artemis sul tablet.",
+    "Tocca «Secondo monitor» sul tablet."
+   ],
+   "frasi": [],
+   "serve": [
+    "Il tablet",
+    "Apollo e Artemis"
+   ],
+   "stato": null,
+   "apri": "impostazioni:monitor",
+   "alias": [
+    "secondo monitor",
+    "apollo",
+    "artemis"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Tablet as a second monitor",
+    "breve": "An extra Windows screen on the tablet, with a bar of ready apps.",
+    "passi": [
+     "Install Apollo on the PC and Artemis on the tablet.",
+     "Tap “Second monitor” on the tablet."
+    ],
+    "serve": [
+     "The tablet",
+     "Apollo and Artemis"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "iphone",
+   "gruppo": "dispositivi",
+   "nome": "iPhone e Apple Watch",
+   "breve": "Parli con Jarvis dal telefono o dal polso, in casa o fuori, e confermi le azioni.",
+   "passi": [
+    "Installa l'app dalla pagina delle versioni.",
+    "Abbinala con il codice in Pannello e casa."
+   ],
+   "frasi": [],
+   "serve": [
+    "Un iPhone"
+   ],
+   "stato": null,
+   "apri": "impostazioni:iphone",
+   "alias": [
+    "iphone",
+    "apple watch",
+    "telefono"
+   ],
+   "foto": "jarvis-iphone-dialogo.png",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "iPhone and Apple Watch",
+    "breve": "Talk to Jarvis from your phone or wrist, at home or away, and confirm actions.",
+    "passi": [
+     "Install the app from the releases page.",
+     "Pair it with the code in Panel and home."
+    ],
+    "serve": [
+     "An iPhone"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "quest",
+   "gruppo": "dispositivi",
+   "nome": "Quest 3 in realtà mista",
+   "breve": "Jarvis e il PC diventano ologrammi nella stanza: finestre, giochi e una bacchetta per cerchiare le cose.",
+   "passi": [
+    "Apri l'indirizzo del PC nel browser del visore.",
+    "Conferma il codice di quattro cifre.",
+    "Pizzica la sfera per parlare."
+   ],
+   "frasi": [
+    "Aprimi la cartella delle foto",
+    "Cos'è questo?"
+   ],
+   "serve": [
+    "Un Meta Quest 3"
+   ],
+   "stato": null,
+   "apri": "impostazioni:visore",
+   "alias": [
+    "quest",
+    "visore",
+    "realtà mista",
+    "bacchetta"
+   ],
+   "foto": "jarvis-xr.png",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Quest 3 mixed reality",
+    "breve": "Jarvis and your PC become holograms in the room: windows, games and a wand to circle things.",
+    "passi": [
+     "Open the PC's address in the headset browser.",
+     "Confirm the four-digit code.",
+     "Pinch the sphere to talk."
+    ],
+    "serve": [
+     "A Meta Quest 3"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "telemetria",
+   "gruppo": "pc",
+   "nome": "Temperature, FPS e memoria",
+   "breve": "Processore, scheda video, memoria e fotogrammi in diretta. Se scaldano troppo te lo dice.",
+   "passi": [
+    "Guarda il pannello sul tablet o chiedi il rapporto.",
+    "Per gli FPS nei giochi installa MSI Afterburner."
+   ],
+   "frasi": [
+    "Rapporto sui sistemi",
+    "Quanto scalda la scheda video?"
+   ],
+   "serve": [],
+   "stato": null,
+   "apri": "impostazioni",
+   "alias": [
+    "telemetria",
+    "temperature",
+    "fps",
+    "rapporto"
+   ],
+   "foto": "pannello.png",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Temperatures, FPS and memory",
+    "breve": "CPU, graphics card, memory and frames live. It warns you when they run too hot.",
+    "passi": [
+     "Look at the tablet panel or ask for a report.",
+     "For in-game FPS install MSI Afterburner."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "scorciatoie",
+   "gruppo": "pc",
+   "nome": "App e scorciatoie",
+   "breve": "Un tocco apre un'app, preme una combinazione o fa una catena di azioni, luci comprese.",
+   "passi": [
+    "In Pannello e casa trascina le app che vuoi.",
+    "Per una scorciatoia premi i tasti: si registrano da soli.",
+    "Più azioni in fila si separano con il punto e virgola."
+   ],
+   "frasi": [
+    "Avvia modalità cinema"
+   ],
+   "serve": [],
+   "stato": null,
+   "apri": "impostazioni:app",
+   "alias": [
+    "scorciatoie",
+    "app",
+    "automazioni",
+    "macro"
+   ],
+   "foto": "impostazioni.png",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Apps and shortcuts",
+    "breve": "One tap opens an app, presses a key combo or runs a chain of actions, lights included.",
+    "passi": [
+     "In Panel and home drag in the apps you want.",
+     "For a shortcut press the keys: they record themselves.",
+     "Chain actions with a semicolon."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "giochi",
+   "gruppo": "pc",
+   "nome": "Quando giochi",
+   "breve": "Jarvis si fa da parte: libera la scheda video, non ruba il fuoco e a fine partita ti dice com'è andata.",
+   "passi": [
+    "Non devi fare niente: riconosce il gioco.",
+    "A fine partita chiedi com'è andata la sessione."
+   ],
+   "frasi": [
+    "Com'è andata la sessione?"
+   ],
+   "serve": [],
+   "stato": {
+    "tipo": "jarvis",
+    "chiave": "modalita_gioco"
+   },
+   "apri": "impostazioni:jarvis",
+   "alias": [
+    "giochi",
+    "gioco",
+    "sessione"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "While you play",
+    "breve": "Jarvis steps aside: frees the graphics card, never steals focus and tells you how the session went.",
+    "passi": [
+     "Nothing to do: it detects the game.",
+     "Afterwards ask how the session went."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "accensione",
+   "gruppo": "pc",
+   "nome": "Accendi e spegni da lontano",
+   "breve": "Sospendi, riavvia, spegni e riaccendi il PC dal tablet.",
+   "passi": [
+    "Nelle impostazioni, sezione Accensione, prova il risveglio dalla rete.",
+    "Tieni premuto il tasto sul tablet."
+   ],
+   "frasi": [
+    "Metti il PC in sospensione"
+   ],
+   "serve": [
+    "Il tablet"
+   ],
+   "stato": null,
+   "apri": "impostazioni:accensione",
+   "alias": [
+    "accensione",
+    "spegni",
+    "wake on lan"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Power from afar",
+    "breve": "Sleep, restart, shut down and wake the PC from the tablet.",
+    "passi": [
+     "In settings, Power section, test wake-on-LAN.",
+     "Hold the button on the tablet."
+    ],
+    "serve": [
+     "The tablet"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "meteo",
+   "gruppo": "pc",
+   "nome": "Meteo",
+   "breve": "Il tempo della tua città, senza chiavi né account.",
+   "passi": [
+    "Scrivi la città in Moduli."
+   ],
+   "frasi": [
+    "Che tempo fa?"
+   ],
+   "serve": [],
+   "stato": null,
+   "apri": "moduli:tutorial-meteo",
+   "alias": [
+    "meteo",
+    "tempo"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Weather",
+    "breve": "The weather in your city, no keys or accounts.",
+    "passi": [
+     "Type your city in Modules."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "modelli",
+   "gruppo": "cervello",
+   "nome": "Scegli il cervello",
+   "breve": "Gemini per la velocità, Claude per i lavori difficili, oppure tutto sul tuo PC. Un tocco imposta tutto.",
+   "passi": [
+    "In Configurazione scegli un profilo.",
+    "«Gemini + Claude» è il consigliato; «Locale» non usa Internet."
+   ],
+   "frasi": [],
+   "serve": [],
+   "stato": null,
+   "apri": "configura:cervello",
+   "alias": [
+    "modelli",
+    "profilo",
+    "gemini",
+    "claude"
+   ],
+   "foto": "clip/configura-vetro.png",
+   "base": true,
+   "trucco": "",
+   "en": {
+    "nome": "Choose the brain",
+    "breve": "Gemini for speed, Claude for hard work, or everything on your PC. One tap sets it all.",
+    "passi": [
+     "In Setup choose a profile.",
+     "“Gemini + Claude” is recommended; “Local” needs no Internet."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "locale",
+   "gruppo": "cervello",
+   "nome": "Cervello locale",
+   "breve": "Un modello che gira sulla tua scheda video: subentra da solo senza Internet o quando finisce la quota.",
+   "passi": [
+    "In Configurazione scarica il modello adatto al tuo PC.",
+    "Non serve altro: Jarvis passa da solo e poi torna."
+   ],
+   "frasi": [],
+   "serve": [
+    "Qualche gigabyte libero"
+   ],
+   "stato": null,
+   "apri": "configura:cervello",
+   "alias": [
+    "locale",
+    "offline",
+    "senza internet",
+    "llama"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Local brain",
+    "breve": "A model that runs on your graphics card: it steps in when there is no Internet or the quota runs out.",
+    "passi": [
+     "In Setup download the model that suits your PC.",
+     "That's all: Jarvis switches by itself and then goes back."
+    ],
+    "serve": [
+     "A few free gigabytes"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "privata",
+   "gruppo": "cervello",
+   "nome": "Modalità privata",
+   "breve": "Tutto resta sul PC: voce, cervello e memoria. Niente esce, nemmeno una parola.",
+   "passi": [
+    "Di' «modalità privata».",
+    "«Esci dalla modalità privata» torna come prima."
+   ],
+   "frasi": [
+    "Modalità privata",
+    "Esci dalla modalità privata"
+   ],
+   "serve": [
+    "Il cervello locale"
+   ],
+   "stato": {
+    "tipo": "jarvis",
+    "chiave": "privata"
+   },
+   "apri": "impostazioni:jarvis",
+   "alias": [
+    "privata",
+    "privacy"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Private mode",
+    "breve": "Everything stays on the PC: voice, brain and memory. Nothing leaves, not a single word.",
+    "passi": [
+     "Say “modalità privata”.",
+     "“Esci dalla modalità privata” goes back."
+    ],
+    "serve": [
+     "The local brain"
+    ],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "silenzio",
+   "gruppo": "cervello",
+   "nome": "Ore di silenzio",
+   "breve": "Di notte niente avvisi spontanei; i promemoria che hai messo tu suonano lo stesso.",
+   "passi": [
+    "In Moduli scegli da che ora a che ora."
+   ],
+   "frasi": [],
+   "serve": [],
+   "stato": null,
+   "apri": "moduli:tutorial-silenzio",
+   "alias": [
+    "silenzio",
+    "notte"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "Quiet hours",
+    "breve": "No spontaneous alerts at night; reminders you set still ring.",
+    "passi": [
+     "In Modules choose from when to when."
+    ],
+    "serve": [],
+    "trucco": ""
+   }
+  },
+  {
+   "id": "sessioni",
+   "gruppo": "cervello",
+   "nome": "Voce per Claude Code",
+   "breve": "Le tue sessioni di Claude Code parlano con la voce di Jarvis e ti chiedono le decisioni.",
+   "passi": [
+    "In Pannello e casa, sezione Sessioni, attiva il collegamento."
+   ],
+   "frasi": [],
+   "serve": [
+    "Claude Code"
+   ],
+   "stato": null,
+   "apri": "impostazioni:sessioni",
+   "alias": [
+    "claude code",
+    "sessioni"
+   ],
+   "foto": "",
+   "base": false,
+   "trucco": "",
+   "en": {
+    "nome": "A voice for Claude Code",
+    "breve": "Your Claude Code sessions speak with Jarvis' voice and ask you for decisions.",
+    "passi": [
+     "In Panel and home, Sessions section, turn the link on."
+    ],
+    "serve": [
+     "Claude Code"
+    ],
+    "trucco": ""
+   }
+  }
+ ]
+}
