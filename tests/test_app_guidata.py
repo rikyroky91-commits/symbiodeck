@@ -136,6 +136,18 @@ def test_foto_solo_immagini_di_docs():
         assert chiedi(vietato)[0] == 404, vietato
 
 
+def test_pagina_della_repo_allineata():
+    """I due README hanno tutte le funzioni del catalogo, e ogni foto o clip che mostrano esiste."""
+    sys.path.insert(0, str(RADICE / "docs" / "clip"))
+    import elenco_funzioni
+    assert elenco_funzioni.aggiorna(scrivi=False) == [], "rilancia python docs/clip/elenco_funzioni.py"
+    for nome in ("README.it.md", "README.md"):
+        testo = (RADICE / nome).read_text(encoding="utf-8")
+        for file in re.findall(r"\]\((?!https?:|#)([^)#]+)", testo):
+            assert (RADICE / file).exists(), f"{nome}: manca {file}"
+        assert testo.count("<details>") == testo.count("</details>")
+
+
 if __name__ == "__main__":
     import pytest
     raise SystemExit(pytest.main([__file__, "-q"]))

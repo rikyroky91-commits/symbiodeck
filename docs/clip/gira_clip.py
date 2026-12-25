@@ -14,10 +14,12 @@ from pathlib import Path
 
 from PIL import Image
 
-EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+sys.path[:0] = [str(Path(__file__).resolve().parent)]
+from edge import EDGE  # noqa: E402
+
 QUI = Path(tempfile.gettempdir()) / "symbiodeck-clip"
 QUI.mkdir(exist_ok=True)
-USCITA = Path(sys.argv[1])
+USCITA = Path(sys.argv[1]) if __name__ == "__main__" and len(sys.argv) > 1 else Path(__file__).resolve().parent
 BASE = "http://127.0.0.1:8765"
 
 
@@ -51,8 +53,8 @@ def clip(nome, url, da, a, passo, lavoratori=1, lato=(960, 600), scala=(800, 500
     salva_gif(nome, file, scala, ms)
 
 
-def salva_gif(nome, file, scala, ms):
-    immagini = [Image.open(f).convert("RGB").resize(scala, Image.LANCZOS) for f in file]
+def salva_gif(nome, file, scala, ms, uscita=None):
+    immagini = [(f if isinstance(f, Image.Image) else Image.open(f)).convert("RGB").resize(scala, Image.LANCZOS) for f in file]
     # una tavolozza sola per tutta la GIF, presa da un mosaico di fotogrammi sparsi: copre tutti gli stati
     # (azzurro in ascolto, ambra al lavoro, verde quando parla), altrimenti un colore diventa grigio
     scelti = immagini[::max(1, len(immagini) // 16)]
@@ -61,7 +63,7 @@ def salva_gif(nome, file, scala, ms):
         mosaico.paste(im, (0, i * scala[1]))
     tavolozza = mosaico.quantize(colors=224, method=Image.Quantize.MEDIANCUT)
     fotogrammi = [im.quantize(palette=tavolozza, dither=Image.Dither.NONE) for im in immagini]
-    destinazione = USCITA / f"{nome}.gif"
+    destinazione = (uscita or USCITA) / f"{nome}.gif"
     fotogrammi[0].save(destinazione, save_all=True, append_images=fotogrammi[1:], duration=ms, loop=0,
                        optimize=True, disposal=1)
     print(nome, len(fotogrammi), "fotogrammi,", destinazione.stat().st_size // 1024, "KB")

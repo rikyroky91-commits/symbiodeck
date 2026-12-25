@@ -446,6 +446,10 @@ class GestoreHoloDesk:
         sopra Windows mani, bersaglio e menu a V (prima il menu sul desktop c'era ma non si vedeva, 2026-12-20)."""
         return self.holodesk_attivo and not self.demo_attiva and self._usa_webcam_reale
 
+    def _proporzioni_webcam(self) -> float:
+        f = self._ultimo_frame
+        return round(f.shape[1] / f.shape[0], 4) if f is not None and getattr(f, "ndim", 0) == 3 else 16 / 9
+
     def _invia_overlay_udp(self) -> None:
         hd_ov = self._overlay_holodesk() and not self.touch_os_attivo
         if not self.touch_os_attivo and not hd_ov:
@@ -469,9 +473,13 @@ class GestoreHoloDesk:
                     "pizzico": bool(m.get("pizzico")),
                     "pinch_medio": bool(m.get("pinch_medio")),
                     "gesto": str(m.get("gesto") or ""),
+                    "slot": m.get("slot", i),
+                    "punti": [[round(float(p[0]), 4), round(float(p[1]), 4)] for p in m.get("punti") or []],
                 }
-                for m in self.ultime_mani[:2]
+                for i, m in enumerate(self.ultime_mani[:2])
             ],
+            "mostra_mano": self.mouse_vr.mostra_mano,
+            "proporzioni": self._proporzioni_webcam(),
             "azione": st_m.get("azione", ""),
             "cursore_reale": self.mouse_vr.cursore_normalizzato(),
             "puntatori": st_m.get("puntatori") or [],

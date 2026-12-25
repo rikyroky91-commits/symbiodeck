@@ -69,11 +69,12 @@
 
   function modulo(manda) {
     stile();
-    var box = el("div"), pre = cursore(0, 85, 5), amp = cursore(2, 6, 0.25), pug = el("input"),
+    var box = el("div"), pre = cursore(0, 85, 5), amp = cursore(2, 6, 0.25), pug = el("input"), vedi = el("input"),
         mano = scegli([["auto", "Automatica"], ["destra", "Destra"], ["sinistra", "Sinistra"]]),
         sosta = scegli([["0", "Spento"], ["0.8", "Dopo 0,8 secondi"], ["1.2", "Dopo 1,2 secondi"], ["2", "Dopo 2 secondi"]]),
         due = scegli([["zoom", "Ingrandire e rimpicciolire"], ["dita", "Due dita vere (app touch)"], ["finestra", "Ridimensionare la finestra"]]);
-    pug.type = "checkbox";
+    pug.type = vedi.type = "checkbox";
+    box.appendChild(riga("Mostra la mano", "La tua mano di vetro accanto al puntatore, come sui visori. Spenta, resta solo il puntatore.", vedi));
     box.appendChild(riga("Precisione quando rallenti", "Più è alta, meno strada fa il puntatore mentre miri con calma.", pre));
     box.appendChild(riga("Ampiezza del movimento", "A sinistra basta muovere poco la mano, a destra serve un gesto più largo ma più preciso.", amp));
     box.appendChild(riga("Mano che punta", "Con due mani davanti alla webcam, quale guida il puntatore.", mano));
@@ -82,7 +83,7 @@
     box.appendChild(riga("Due mani in pizzico", "Che cosa fanno allontanandosi e avvicinandosi.", due));
     function mostra(s) {
       if (!s) return;
-      pre.value = Math.round(s.precisione * 100); amp.value = s.k_palmi; mano.value = s.mano; pug.checked = !!s.pugno_finestre;
+      pre.value = Math.round(s.precisione * 100); amp.value = s.k_palmi; mano.value = s.mano; pug.checked = !!s.pugno_finestre; vedi.checked = s.mostra_mano !== false;
       due.value = s.modalita_zoom;
       sosta.value = ["0.8", "1.2", "2"].reduce(function (m, v) {
         return s.sosta_s && (m === "0" || Math.abs(v - s.sosta_s) < Math.abs(m - s.sosta_s)) ? v : m; }, "0");
@@ -93,6 +94,7 @@
     mano.onchange = function () { salva("mano", mano.value); };
     sosta.onchange = function () { salva("sosta_s", +sosta.value); };
     pug.onchange = function () { salva("pugno_finestre", pug.checked); };
+    vedi.onchange = function () { salva("mostra_mano", vedi.checked); };
     due.onchange = function () { salva("modalita_zoom", due.value); };
     box.aggiorna = function () { return manda().then(function (d) { mostra((d.mouse_vr || {}).scelte); }); };
     box.aggiorna();
@@ -105,7 +107,7 @@
     f.scheda.appendChild(el("p", "", "Ogni scelta vale subito: prova mentre la cambi."));
     f.scheda.appendChild(m);
     p.appendChild(pulsante("Torna come all'inizio", false, function () {
-      manda({ azione: "mani", scelte: { precisione: 0.6, k_palmi: 3.5, mano: "auto", sosta_s: 0, pugno_finestre: true, modalita_zoom: "zoom" } })
+      manda({ azione: "mani", scelte: { precisione: 0.6, k_palmi: 3.5, mano: "auto", sosta_s: 0, pugno_finestre: true, mostra_mano: true, modalita_zoom: "zoom" } })
         .then(function () { return manda({ azione: "calibra_azzera" }); }).then(m.aggiorna);
     }));
     p.appendChild(pulsante("Calibra la tua mano", false, function () { f.chiudi(); calibra(dove, manda); }));

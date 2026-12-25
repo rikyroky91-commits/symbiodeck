@@ -45,6 +45,15 @@
       .catch(function () { return {}; });
   }
 
+  // il titolo di un pannello non finisce mai sotto le barre in alto: da lì non si riesce a prenderlo
+  function sottoBarra() {
+    var d = document.querySelector(".dock-pannelli");
+    return d ? d.getBoundingClientRect().bottom + 8 : 0;
+  }
+  var pianoAlto = 1;
+  function inPrimoPiano(el) {         // il pannello che prendi viene davanti agli altri e ci resta
+    if (el && +el.style.zIndex !== pianoAlto) el.style.zIndex = ++pianoAlto;
+  }
   function applicaPannelli(pannelli) {
     if (!pannelli) return;
     Object.keys(pannelli).forEach(function (id) {
@@ -55,7 +64,7 @@
       if (pannelloDrag && pannelloDrag.id === id) return;
       if (pannelloResize && pannelloResize.id === id) return;
       el.style.left = (p.x * 100) + "%";
-      el.style.top = (p.y * 100) + "%";
+      el.style.top = Math.max(sottoBarra(), p.y * window.innerHeight) + "px";
       el.style.width = (p.w * 100) + "%";
       el.style.height = (p.h * 100) + "%";
     });
@@ -79,11 +88,13 @@
   // ── Mani: il motore manda un punto a ogni fotogramma della webcam (30 al secondo), qui si disegna a ogni fotogramma
   // dello schermo portando il puntatore verso l'ultimo punto: a scatti sembrava impreciso anche quando non lo era
   var maniOra = [], mvrOra = {}, visti = [], giroMani = 0, tDisegno = 0;
+  var maniViste = {}, mira = { r: null, meta: null, forza: 0, premuto: false, x: 0, y: 0 };
   function applicaMani(d) {
     var mvr = d.mouse_vr || {};
     spazioPagina = mvr.spazio === "pagina";
     eseguiEventiPagina(d.eventi_pagina || []);
     maniOra = d.mani || []; mvrOra = mvr;
+    cercaMira(mvr);
     if (!giroMani) { tDisegno = performance.now(); giroMani = requestAnimationFrame(giroDisegno); }
     gestisciInterazioneMani(maniOra);
     var baz = $("badge-azione-vr");
@@ -101,8 +112,10 @@
       return Object.assign({}, q, v);
     });
     visti.length = p.length;
+    seguiMani(p, dt, k);
+    seguiMira(p, dt);
     disegnaMani(maniOra, mvrOra, p);
-    giroMani = (maniOra.length || p.length || mvrOra.menu) ? requestAnimationFrame(giroDisegno) : 0;
+    giroMani = (maniOra.length || p.length || mvrOra.menu || mira.forza > 0.01 || Object.keys(maniViste).length) ? requestAnimationFrame(giroDisegno) : 0;
   }
 
   function applicaStato(d) {
@@ -227,9 +240,75 @@
   window.addEventListener("resize", function () { mandaArea(true); });
   document.addEventListener("visibilitychange", function () { mandaArea(true); });
 
-  // ── Disegno scheletro e cursore mani + raggio pinch-zoom 2 mani ────────────
-  var CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
-              [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+  // ── La mano di vetro (mano-vetro.js), la luce su ciò che verrà toccato e il raggio dello zoom a due mani ──
+  // La mano sta sul punto che tocca, grande uguale per tutti: prima era uno scheletro a righe dove la vedeva la webcam,
+  // lontano dal puntatore. Senza puntatore (gesti, mani ferme) resta dov'è nella webcam.
+  function nellaPagina(q) {           // punto della webcam (0..1) -> pixel, come object-fit: cover del video
+    var v = $("video-cam"), asp = v.naturalWidth && v.naturalHeight ? v.naturalWidth / v.naturalHeight : 16 / 9;
+    var w = window.innerWidth, h = window.innerHeight, ah = Math.max(h, w / asp), aw = ah * asp;
+    return [(w - aw) / 2 + q[0] * aw, (h - ah) / 2 + q[1] * ah];
+  }
+  function seguiMani(puntatori, dt, k) {
+    var presenti = {};
+    maniOra.forEach(function (m, i) {
+      if (!m.punti || m.punti.length < 21) return;
+      var s = m.slot == null ? i : m.slot, v = maniViste[s], q = null;
+      puntatori.forEach(function (x, j) { if ((x.slot == null ? j : x.slot) === s) q = x; });
+      var px = m.punti.map(nellaPagina), medio = !!m.pinch_medio && !m.pizzico;
+      var lato = Math.max(84, Math.min(118, window.ManoVetro.palmo(px)));
+      var forma = window.ManoVetro.sulPunto(px, 0, 0, lato, medio), a = px[4], b = px[medio ? 12 : 8];
+      var qui = q ? daSchermo(q) : { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 };
+      var chiuso = q && q.chiusura != null ? q.chiusura
+        : m.dist_pizzico == null ? (m.pizzico ? 1 : 0) : Math.max(0, Math.min(1, 1 - (m.dist_pizzico - 0.28) / 0.5));
+      presenti[s] = true;
+      if (!v) v = maniViste[s] = { forma: forma, alfa: 0, sx: 0, sy: 0, chiusura: 0 };
+      else if (v.conPuntatore !== !!q) { v.sx += v.x - qui.x; v.sy += v.y - qui.y; }      // ci arriva scivolando, senza salti
+      v.conPuntatore = !!q; v.x = qui.x; v.y = qui.y;
+      v.forma = v.forma.map(function (z, n) { return [z[0] + k * (forma[n][0] - z[0]), z[1] + k * (forma[n][1] - z[1])]; });
+      var piano = Math.exp(-dt / 0.07);
+      v.sx *= piano; v.sy *= piano;
+      v.chiusura += (1 - Math.exp(-dt / 0.03)) * (chiuso - v.chiusura);
+      v.contatto = !!(q ? q.contatto : m.pizzico || medio); v.medio = medio;
+      v.alfa = Math.min(1, v.alfa + dt / 0.14);
+    });
+    Object.keys(maniViste).forEach(function (s) {           // sparita: si dissolve
+      if (presenti[s]) return;
+      maniViste[s].alfa -= dt / 0.2;
+      if (maniViste[s].alfa <= 0) delete maniViste[s];
+    });
+  }
+  // La cosa che il prossimo pizzico toccherà si illumina già quando ti avvicini: stessa ricerca del tocco (bersaglio),
+  // quindi quello che si accende è quello che si apre
+  function cercaMira(mvr) {
+    var q = (mvr.puntatori || [])[0], r = null, bz = mvr.bersaglio;
+    if (q && !mvr.menu && !mvr.zoom_barra && !pannelloDrag && !pannelloResize && !(fileDrag && fileDrag.via)) {
+      var c = daSchermo(q);
+      if (bz && bz.rect) {
+        var a = daSchermo({ x: bz.rect[0], y: bz.rect[1] }), b = daSchermo({ x: bz.rect[2], y: bz.rect[3] });
+        r = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y, r: 8 };
+      } else if (spazioPagina) {
+        var el = bersaglio(c.x, c.y).el;
+        el = el && el.closest && el.closest(CLICCABILI);
+        if (el && !el.classList.contains("hpannello")) {
+          var t = el.getBoundingClientRect();
+          if (mira.el !== el) { mira.el = el; mira.raggio = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 6; }
+          if (t.width * t.height < window.innerWidth * window.innerHeight * 0.3) r = { x: t.left, y: t.top, w: t.width, h: t.height, r: mira.raggio };
+        }
+      }
+    }
+    mira.meta = r;
+    mira.premuto = !!(q && q.contatto);
+  }
+  function seguiMira(puntatori, dt) {
+    var m = mira, k = 1 - Math.exp(-dt / 0.04);
+    if (!puntatori.length) m.meta = null;
+    else { var c = daSchermo(puntatori[0]); m.x = c.x; m.y = c.y; }
+    if (m.meta) {
+      if (!m.r || m.forza < 0.05) m.r = Object.assign({}, m.meta);
+      else ["x", "y", "w", "h", "r"].forEach(function (z) { m.r[z] += k * (m.meta[z] - m.r[z]); });
+    }
+    m.forza += (1 - Math.exp(-dt / 0.06)) * ((m.meta ? 1 : 0) - m.forza);
+  }
   function disegnaMani(mani, mvr, puntatori) {
     var zoomBarra = mvr.zoom_barra || null;
     var cv = $("canvas-mani");
@@ -259,36 +338,6 @@
       ctx.textAlign = "center";
       ctx.fillText((zoomBarra.modo === "finestra" ? "FINESTRA " : "ZOOM ") + Math.round(zoomBarra.dist * 100) + "%", mx, my - 12);
     }
-    // bersaglio della mira assistita
-    var bz = mvr.bersaglio;
-    if (bz && bz.rect) {
-      var r0 = daSchermo({ x: bz.rect[0], y: bz.rect[1] }), r1 = daSchermo({ x: bz.rect[2], y: bz.rect[3] });
-      ctx.save();
-      ctx.strokeStyle = "#b284ff";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(r0.x - 3, r0.y - 3, r1.x - r0.x + 6, r1.y - r0.y + 6);
-      ctx.restore();
-    }
-    // puntatori veri delle mani (dove toccano): pieno ambra = dito appoggiato
-    // l'anello si stringe mentre le dita si chiudono; l'arco verde si riempie mentre tieni (prendi, clic a sosta)
-    puntatori.forEach(function (q) {
-      var c = daSchermo(q), chiuso = q.contatto ? 1 : (q.chiusura || 0), rg = 22 - 9 * chiuso;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, rg, 0, Math.PI * 2);
-      ctx.fillStyle = q.contatto ? "rgba(255,179,65,0.42)" : "rgba(53,200,255," + (0.08 + 0.2 * chiuso) + ")";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(8,12,20,0.55)"; ctx.lineWidth = 6; ctx.stroke();
-      ctx.strokeStyle = q.contatto ? "#ffb341" : "#35c8ff"; ctx.lineWidth = 3; ctx.stroke();
-      if (q.tenuta > 0.02) {
-        ctx.beginPath();
-        ctx.arc(c.x, c.y, 29, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * q.tenuta);
-        ctx.strokeStyle = "#3ddc97"; ctx.lineWidth = 4; ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = "#fff";
-      ctx.fill();
-    });
     // menu rapido (palmo girato): anello di voci, la voce puntata in evidenza
     var mn = mvr.menu;
     if (mn && mn.voci) {
@@ -309,33 +358,34 @@
       ctx.fillStyle = "#e4e4e7"; ctx.font = "600 11px Segoe UI, sans-serif"; ctx.fillText("MENU", cm.x, cm.y + 4);
       ctx.restore();
     }
-    var conPuntatori = puntatori.length > 0;
-    mani.forEach(function (m) {
-      var pts = m.punti || [];
-      if (pts.length < 21) return;
-      ctx.strokeStyle = m.pizzico ? "#ffb341" : (m.pinch_medio ? "#3ddc97" : "rgba(53,200,255,0.85)");
-      ctx.lineWidth = 2;
-      CONN.forEach(function (ab) {
-        ctx.beginPath();
-        ctx.moveTo(pts[ab[0]][0] * w, pts[ab[0]][1] * h);
-        ctx.lineTo(pts[ab[1]][0] * w, pts[ab[1]][1] * h);
-        ctx.stroke();
-      });
-      var cur = m.cursore || [0.5, 0.5];
-      if (conPuntatori) return;
+    if (mira.r) window.ManoVetro.luce(ctx, mira.r, mira.x, mira.y, mira.forza, mira.premuto);
+    var vetro = (mvr.scelte || {}).mostra_mano !== false;
+    if (vetro) Object.keys(maniViste).forEach(function (s) {
+      var v = maniViste[s], x = v.x + v.sx, y = v.y + v.sy;
+      window.ManoVetro.disegna(ctx, v.forma.map(function (z) { return [z[0] + x, z[1] + y]; }),
+        { chiusura: v.chiusura, contatto: v.contatto, medio: v.medio, alfa: v.alfa, dpr: Math.min(1.5, dpr) });
+    });
+    // il punto che tocca: un anellino che si chiude con le dita (ambra = appoggiato); l'arco verde si riempie mentre tieni
+    puntatori.forEach(function (q) {
+      var c = daSchermo(q), chiuso = q.contatto ? 1 : (q.chiusura || 0), rg = (vetro ? 11 : 20) - (vetro ? 6 : 9) * chiuso;
       ctx.beginPath();
-      ctx.arc(cur[0] * w, cur[1] * h, m.pizzico ? 15 : 10, 0, Math.PI * 2);
-      ctx.fillStyle = m.pizzico ? "rgba(255,179,65,0.35)" : (m.pinch_medio ? "rgba(61,220,151,0.32)" : "rgba(53,200,255,0.22)");
+      ctx.arc(c.x, c.y, rg, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(6,10,18,0.45)"; ctx.lineWidth = 4.5; ctx.stroke();
+      ctx.fillStyle = q.contatto ? "#ffd08a" : "rgba(255,255,255," + (0.12 + 0.5 * chiuso) + ")";
       ctx.fill();
-      ctx.strokeStyle = m.pizzico ? "#ffb341" : (m.pinch_medio ? "#3ddc97" : "#35c8ff");
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      if (m.gesto && m.gesto !== "neutro") {
-        ctx.fillStyle = "#f4f4f5";
-        ctx.font = "600 11px Segoe UI, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(m.gesto.replace("_", " "), cur[0] * w, cur[1] * h + 28);
+      ctx.strokeStyle = q.contatto ? "#ffc46e" : "rgba(255,255,255,0.95)"; ctx.lineWidth = 2; ctx.stroke();
+      if (q.tenuta > 0.02) {
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * q.tenuta);
+        ctx.strokeStyle = "#3ddc97"; ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.stroke();
       }
+    });
+    // il nome del gesto, solo quando non c'è un puntatore (la mano non sta comandando niente)
+    if (!puntatori.length) mani.forEach(function (m, i) {
+      var v = maniViste[m.slot == null ? i : m.slot];
+      if (!v || !m.gesto || m.gesto === "neutro") return;
+      ctx.fillStyle = "#f4f4f5"; ctx.font = "600 12px Segoe UI, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(m.gesto.replace("_", " "), v.x + v.sx, v.y + v.sy + 34);
     });
   }
 
@@ -351,6 +401,9 @@
   }
 
   // ── Drag & Resize col mouse (sempre attivo + fallback ?demo=1) ─────────────
+  document.querySelectorAll(".hpannello").forEach(function (c) {
+    c.addEventListener("pointerdown", function () { inPrimoPiano(c); }, true);
+  });
   document.querySelectorAll(".hp-testa").forEach(function (t) {
     t.addEventListener("pointerdown", function (ev) {
       if (ev.target.closest("button")) return;
@@ -375,7 +428,7 @@
   window.addEventListener("pointermove", function (ev) {
     if (pannelloDrag) {
       var nx = Math.max(0, Math.min(0.9, (ev.clientX - pannelloDrag.dx) / window.innerWidth));
-      var ny = Math.max(0.06, Math.min(0.88, (ev.clientY - pannelloDrag.dy) / window.innerHeight));
+      var ny = Math.max(sottoBarra() / window.innerHeight, Math.min(0.88, (ev.clientY - pannelloDrag.dy) / window.innerHeight));
       var el = $("hp-" + pannelloDrag.id);
       el.style.left = (nx * 100) + "%";
       el.style.top = (ny * 100) + "%";
@@ -987,7 +1040,9 @@
     if (diag.length) post("/api/holodesk/azione", { azione: "diag_pagina", righe: diag.splice(0, 60) });
   }, 1500);
   function eseguiEventiPagina(lista) {
-    if (!lista.length) return;
+    // elenco vuoto = il motore non ha ancora mandato niente: il prossimo evento è nuovo. Prima il primo gesto dopo
+    // l'avvio veniva preso per vecchio e buttato via (trovato girando la clip di Holo Desk, 2026-12-25)
+    if (!lista.length) { ultimoEvento = 0; return; }
     var ultimo = lista[lista.length - 1].n;
     if (ultimoEvento < 0 || ultimo < ultimoEvento) { ultimoEvento = ultimo; return; }   // pagina appena aperta
     lista.forEach(function (e) {

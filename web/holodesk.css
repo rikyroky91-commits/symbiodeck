@@ -33,7 +33,7 @@ button { cursor: pointer; }
 .scena { position: relative; width: 100vw; height: 100vh; overflow: hidden; background: #0e0e11; }
 #video-cam {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  object-fit: cover; opacity: 0.72; filter: contrast(1.06) brightness(0.82);
+  object-fit: cover; opacity: 0.34; filter: saturate(.75) brightness(.85);     /* in secondo piano: davanti c'è la mano */
   transition: opacity .2s;
 }
 .griglia-hud {
@@ -254,7 +254,7 @@ button { cursor: pointer; }
   z-index: 44; display: none; pointer-events: none;
 }
 .badge-azione-vr.mostra { display: inline-flex; align-items: center; gap: 6px; }
-#video-cam.oscura { opacity: 0.16; }
+#video-cam.oscura { opacity: 0.1; }
 #video-cam:not(.vivo) { visibility: hidden; }
 
 /* ── Holo Start: sistema operativo a riquadri grandi per mani e tocco (holodesk-start.js) ── */

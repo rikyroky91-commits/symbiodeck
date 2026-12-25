@@ -239,6 +239,51 @@ def test_mano_persa_col_pugno_lascia_la_finestra_dov_e():
     assert log[-1] == ("lascia", False)
 
 
+def test_finestra_presa_non_esce_dallo_schermo():
+    """Trovato girando la clip di Touch OS (2026-12-25): a braccio largo la finestra finiva a 2600 px su 1280."""
+    drv, mv, log = _con_presa()
+    t = _passi(mv, 1.0, 12, x=0.5, gesto="mano_aperta", palmo=0.13)
+    t = _passi(mv, t, 14, x=0.5, gesto="pugno", palmo=0.13)
+    for i in range(20):
+        mv.aggiorna([_mano(x=0.5 + 0.022 * (i + 1), gesto="pugno", palmo=0.13)], ora=t + i / 30)
+    t += 20 / 30
+    x = [v[1] for v in log if v[0] == "muovi"]
+    assert max(x) <= 1919 and mv.stato()["aggancio"] == [0.5, 0.0, 1.0, 1.0]
+    assert abs(mv.stato()["puntatori"][0]["x"] - 1.0) < 0.01                 # l'anello va con la finestra
+    for i in range(6):                                                       # tornando indietro si stacca subito dal bordo
+        mv.aggiorna([_mano(x=0.94 - 0.02 * (i + 1), gesto="pugno", palmo=0.13)], ora=t + i / 30)
+    assert log[-1][1] < 1919 - 150, log[-1]
+    # mano uscita dall'inquadratura proprio sul bordo: vale l'aggancio che si vedeva
+    t += 6 / 30
+    for i in range(8):
+        mv.aggiorna([_mano(x=0.82 + 0.02 * (i + 1), gesto="pugno", palmo=0.13)], ora=t + i / 30)
+    assert mv.stato()["aggancio"]
+    for i in range(8):
+        mv.aggiorna([], ora=t + (8 + i) / 30)
+    assert log[-1] == ("lascia", True)
+
+
+def test_aprendo_la_mano_la_finestra_non_si_sposta():
+    """Nell'ultimo fotogramma da pugno il punto salta: la finestra resta dov'era e l'aggancio vale."""
+    _, mv, log = _con_presa()
+    t = _passi(mv, 1.0, 12, x=0.5, gesto="mano_aperta", palmo=0.13)
+    t = _passi(mv, t, 14, x=0.5, gesto="pugno", palmo=0.13)
+    for i in range(20):
+        mv.aggiorna([_mano(x=0.5 + 0.015 * (i + 1), gesto="pugno", palmo=0.13)], ora=t + i / 30)
+    t = _passi(mv, t + 20 / 30, 12, x=0.8, gesto="pugno", palmo=0.13)
+    assert mv.stato()["aggancio"] == [0.5, 0.0, 1.0, 1.0]
+    dove = log[-1][1:]
+    mv.aggiorna([_mano(x=0.72, gesto="pugno", palmo=0.13)], ora=t)           # la mano si sta aprendo
+    _passi(mv, t + 1 / 30, 4, x=0.72, gesto="mano_aperta", palmo=0.13)
+    assert log[-1] == ("lascia", True) and mv.stato()["azione"] == "META DESTRA"
+    assert max(abs(a - b) for a, b in zip(log[-2][1:], dove)) < 6, (log[-2], dove)
+
+
+def test_primo_gesto_della_pagina_non_si_perde():
+    js = (RADICE / "web" / "holodesk.js").read_text(encoding="utf-8")
+    assert "if (!lista.length) { ultimoEvento = 0; return; }" in js
+
+
 def test_aggancio_ai_bordi():
     assert [pr.zona_aggancio(x, y, 1920, 1080) for x, y in ((3, 500), (1915, 500), (900, 2), (900, 500))] == \
         ["sinistra", "destra", "tutto", ""]
@@ -264,7 +309,7 @@ def test_scelte_con_i_limiti():
     s = mv.imposta_scelte({"precisione": 9, "sosta_s": 0.1, "mano": "terza", "k_palmi": "x", "pugno_finestre": "si",
                            "soglie_pizzico": [0.5, 0.2]})
     assert s == {"precisione": 0.85, "sosta_s": 0.0, "k_palmi": MouseManiVR.K_PALMI, "pugno_finestre": True, "mano": "auto",
-                 "modalita_zoom": "zoom", "soglie_pizzico": None}
+                 "mostra_mano": True, "modalita_zoom": "zoom", "soglie_pizzico": None}
     json.dumps(s)
 
 
@@ -332,6 +377,31 @@ def test_menu_con_tastiera_e_jarvis(tmp_path):
         import time
         time.sleep(0.01)
     assert detti == [""]
+
+
+def test_mano_di_vetro():
+    """La mano di Touch OS: byte premoltiplicati validi per Windows, presa nel punto giusto, luce che cresce."""
+    pytest.importorskip("cv2")
+    from jarvis import mano_vetro
+    punti = [(q[0] * 1.7778, q[1]) for q in _punti(APERTA)]
+    img, (ax, ay) = mano_vetro.disegna(punti, 100)
+    assert img.dtype.name == "uint8" and img.shape[2] == 4 and img[..., 3].max() > 150
+    assert (img[..., :3] <= img[..., 3:4]).all()                             # se no Windows la mostra bruciata
+    assert 0 < ax < img.shape[1] and 0 < ay < img.shape[0]
+    grande, (gx, _gy) = mano_vetro.disegna(punti, 200)                       # schermo al 200%
+    assert abs(grande.shape[1] / img.shape[1] - 2) < 0.1 and abs(gx / ax - 2) < 0.1
+    s = mano_vetro.palmo(punti)
+    medio = [(p[0] * 100 / s, p[1] * 100 / s) for p in punti]
+    bianco = [int(mano_vetro.disegna(punti, 100, k, k == 1)[0][int(ay + medio[8][1] - (medio[4][1] + medio[8][1]) / 2),
+                                                               int(ax + medio[8][0] - (medio[4][0] + medio[8][0]) / 2), 3])
+              for k in (0, .5, 1)]
+    assert bianco[0] < bianco[1] < bianco[2], bianco
+
+
+def test_puntatori_dicono_di_quale_mano_sono():
+    _, mv = _motore()
+    _passi(mv, 1.0, 12)
+    assert mv.stato()["puntatori"][0]["slot"] == mv._prim
 
 
 def test_anello_e_inseguitore():

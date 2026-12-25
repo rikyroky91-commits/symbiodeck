@@ -403,6 +403,7 @@ class MouseManiVR:
         # scelte dell'utente (holodesk.py le salva): vedi `imposta_scelte`
         self.precisione = 0.6           # 0 = puntatore sempre uno a uno, 0,85 = rallenta molto nei movimenti fini
         self.sosta_s = 0.0              # clic a sosta: secondi col puntatore fermo (0 = spento)
+        self.mostra_mano = True         # la mano di vetro accanto al puntatore (se no solo l'anellino)
         self.pugno_finestre = True      # il pugno prende e sposta le finestre
         self.mano = "auto"              # quale mano punta: "auto", "destra", "sinistra"
         self.soglie_pizzico = None      # (chiuso, aperto) di chi usa, da «Calibra»; None = quelle di serie
@@ -499,6 +500,8 @@ class MouseManiVR:
                 pass
         if isinstance(scelte.get("pugno_finestre"), bool):
             self.pugno_finestre = scelte["pugno_finestre"]
+        if isinstance(scelte.get("mostra_mano"), bool):
+            self.mostra_mano = scelte["mostra_mano"]
         if scelte.get("mano") in ("auto", "destra", "sinistra"):
             self.mano = scelte["mano"]
         if scelte.get("modalita_zoom") in ("zoom", "dita", "finestra"):
@@ -514,6 +517,7 @@ class MouseManiVR:
     def scelte(self) -> dict:
         return {"precisione": round(self.precisione, 2), "sosta_s": round(self.sosta_s, 2),
                 "k_palmi": round(self.k_palmi, 3), "pugno_finestre": self.pugno_finestre, "mano": self.mano,
+                "mostra_mano": self.mostra_mano,
                 "modalita_zoom": self.modalita_zoom,
                 "soglie_pizzico": [round(v, 3) for v in self.soglie_pizzico] if self.soglie_pizzico else None}
 
@@ -779,6 +783,8 @@ class MouseManiVR:
                 if self._persa < self.PERSA_FRAME:       # un buco del tracker non solleva il dito
                     self._tieni_vivi()
                     return self.stato()
+                if self._pugno and self._pugno["preso"]:
+                    self._lascia_finestra(aggancia=self.aggancio is not None)       # uscita dall'inquadratura sul bordo: vale l'aggancio che si vedeva
                 self._solleva_tutto()
                 self._segna_hud("RILASCIO", 0.4)
                 self.fase = "aspetta"
@@ -846,8 +852,8 @@ class MouseManiVR:
         sw, sh = self.driver.schermo()
         if self.fase == "due" and self._due:
             pts = [(self._due["pos"][0], True), (self._due["pos"][1], True)]
-        elif self._giu:
-            pts = [(self._c, True)]
+        elif self._giu or (self._pugno and self._pugno["preso"]):
+            pts = [(self._c, True)]                     # anche col pugno: l'anello va con la finestra
         elif self._sx is not None:
             pts = [((self._sx, self._sy), False)]
         else:
@@ -857,6 +863,9 @@ class MouseManiVR:
         self.puntatori = [{"x": round(min(max(p[0] / max(1, sw - 1), 0.0), 1.0), 4),
                            "y": round(min(max(p[1] / max(1, sh - 1), 0.0), 1.0), 4), "contatto": c}
                           for p, c in pts]
+        slot = (self._prim, (altra or {}).get("slot", 1 if self._prim == 0 else 0))
+        for p, s in zip(self.puntatori, slot):          # di quale mano è: la pagina la disegna lì
+            p["slot"] = s
         if self.puntatori:              # quanto manca al pizzico e al clic tenuto: lo disegna l'anello
             self.puntatori[0].update(chiusura=round(self._chiusura, 2), tenuta=round(self._tenuta, 2))
 
@@ -975,6 +984,11 @@ class MouseManiVR:
             if not p["mossa"] and math.hypot(x - p["punto"][0], y - p["punto"][1]) < 40:
                 return
             p["mossa"] = True
+            # la finestra resta attaccata a un punto dentro lo schermo: oltre il bordo si sposta l'appiglio, così tornando
+            # indietro risponde subito. Senza, a braccio largo finiva a 2600 px su uno schermo da 1280 (2026-12-25)
+            xd, yd = self._dentro(x, y, 0)
+            p["raw"] = (p["raw"][0] + x - xd, p["raw"][1] + y - yd)
+            x, y = xd, yd
             self._c = (x, y)
             self.driver.presa.muovi(x, y)
             self._segna_hud("SPOSTA FINESTRA", 0.4)
@@ -982,9 +996,19 @@ class MouseManiVR:
             from jarvis.holodesk_presa import rettangolo_aggancio, zona_aggancio
             q = rettangolo_aggancio(zona_aggancio(*self._dentro(x, y, 0), sw, sh), (0, 0, sw, sh))
             self.aggancio = (q[0] / sw, q[1] / sh, (q[0] + q[2]) / sw, (q[1] + q[3]) / sh) if q else None
+            p.setdefault("scia", []).append((t, x, y))
+            del p["scia"][:-30]
             return
         p["aperta"] += 1
+        if p["aperta"] == 1:
+            p["t_aperta"] = t
         if p["aperta"] >= 3:
+            # aprendo la mano il punto salta (110 px su 1280 nell'ultimo fotogramma da pugno, 2026-12-25): la finestra si
+            # muoveva mentre la lasciavi e perdeva l'aggancio. Vale dov'era un attimo prima, come per il pizzico
+            prima = [v for v in p.get("scia") or [] if v[0] <= p["t_aperta"] - self.RIAVVOLGI_S]
+            if prima and prima[-1][1:] != tuple(self._c):
+                self._c = prima[-1][1:]
+                self.driver.presa.muovi(*self._c)
             dove = self._lascia_finestra()
             self._segna_hud({"sinistra": "META SINISTRA", "destra": "META DESTRA", "tutto": "SCHERMO INTERO"}.get(
                 dove, "FINESTRA LASCIATA"), 0.9)

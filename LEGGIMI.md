@@ -2880,3 +2880,16 @@ La release si crea con l'APK già allegato (`gh release create vX.Y.Z PannelloPC
 compilazione di `Symbiodeck.exe` e `Symbiodeck-Setup.exe`, che si aggiungono alla stessa release. Senza APK il flusso si
 ferma, perché README e configurazione guidata mandano a «latest» per scaricarlo.
 I commit usano l'indirizzo noreply di GitHub, mai una mail di lavoro.
+
+## Mano di vetro, clip e pagina della repo (2026-12-25)
+
+- **Mano come sui visori** (richiesta: «pensa a quello che fanno Meta con Quest e Apple con Vision Pro»): `web/mano-vetro.js`
+  per Holo Desk, `server/jarvis/mano_vetro.py` per Touch OS. Sta sul punto che tocca, i polpastrelli si accendono col
+  pizzico, il pulsante che verrà premuto si illumina prima. Si spegne con «Mostra la mano» (`mostra_mano`).
+- **Difetti trovati girando le clip e corretti**: finestra presa col pugno che usciva dallo schermo; finestra che si spostava
+  e perdeva l'aggancio aprendo la mano; primo gesto perso sulla pagina appena aperta; pannello spostato che finiva dietro.
+- **Pagina della repo**: README rifatti, elenco delle funzioni generato da `web/funzioni.json` con
+  `docs/clip/elenco_funzioni.py`, foto e tour con `docs/clip/gira_app.py`, clip delle mani con `docs/clip/gira_mani.py`.
+
+**Provato**: prove automatiche; riconoscimento vero davanti a una mano disegnata; overlay vero per 4 secondi (circa 9 ms a
+disegno, in un processo a parte). **Non provato**: mani vere davanti alla webcam, Gemini Live con la chiave vera, voce.

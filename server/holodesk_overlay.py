@@ -3,10 +3,10 @@
 Progettato su richiesta dell'utente (2026-12-19):
 - "deve funzionare non solo sul suo desktop virtuale ma anche su tutto il sistema operativo,
   come se il monitor fosse touch ma comandato con la telecamera".
-- Tre finestre Win32 layered click-through (zero focus rubato, `WDA_EXCLUDEFROMCAPTURE`, scalate al DPI 200%):
-  1. **Cursore Mano 1**: anello luminoso ciano (ambra su pinch, verde su clic destro) che segue la mano
-     su qualsiasi app di Windows (Desktop, Esplora file, Chrome, giochi, foto, PDF…).
-  2. **Cursore Mano 2**: secondo anello attivo quando usi due mani per **pinch-in / pinch-out zoom**.
+- Finestre Win32 layered click-through (zero focus rubato, `WDA_EXCLUDEFROMCAPTURE`, scalate al DPI 200%):
+  1. **Mano 1**: la mano di vetro (jarvis/mano_vetro.py) con la presa sul punto che tocca e un anellino che si chiude
+     con le dita, su qualsiasi app di Windows (Desktop, Esplora file, Chrome, giochi, foto, PDF…).
+  2. **Mano 2**: la seconda, quando usi due mani per **pinch-in / pinch-out zoom**.
   3. **Pillola HUD in alto al centro**: stato `TOUCH OS`, fps webcam, azione VR (`CLIC`, `DOPPIO CLIC`,
      `TRASCINA`, `CLIC DESTRO`, `SCORRI SU/GIÙ`, `ZOOM +/−`, `FINESTRA +/−`, `PAUSA MOUSE`) e `Esc×2 esci`.
 - Riceve pacchetti JSON via **UDP loopback** (`127.0.0.1:47825`) con latenza < 0,1 ms dal tracker di Holo Desk.
@@ -75,7 +75,7 @@ def disegna_cursore(diam: int, colore_rgb: tuple[int, int, int], pieno: bool, et
     return img
 
 
-def disegna_anello(diam: int, chiusura: float, tenuta: float, premuto: bool):
+def disegna_anello(diam: int, chiusura: float, tenuta: float, premuto: bool, con_mano: bool = False):
     """Il puntatore della mano: l'anello si stringe mentre le dita si chiudono (si vede prima se il pizzico sta per
     partire) e un arco si riempie mentre il clic viene tenuto (tasto destro, clic a sosta)."""
     from PIL import Image, ImageDraw
@@ -87,16 +87,23 @@ def disegna_anello(diam: int, chiusura: float, tenuta: float, premuto: bool):
 
     def cerchio(raggio, **k):
         d.ellipse([c - raggio, c - raggio, c + raggio, c + raggio], **k)
-    rg = lato * (0.20 if premuto else 0.30 - 0.12 * chiusura)
-    cerchio(rg + 3 * q, outline=(8, 12, 20, 150), width=6 * q)                          # contorno scuro: si vede sul bianco
-    cerchio(rg, fill=(*colore, 95 if premuto else int(20 + 50 * chiusura)), outline=(*colore, 245),
-            width=int((3 + 2 * chiusura) * q))
+    if con_mano:                                    # accanto alla mano di vetro basta un anellino bianco
+        colore = (255, 200, 120) if premuto else (255, 255, 255)
+        rg = lato * (0.07 if premuto else 0.115 - 0.05 * chiusura)
+        cerchio(rg + 1.5 * q, outline=(8, 12, 20, 140), width=3 * q)
+        cerchio(rg, fill=(*colore, 235 if premuto else int(40 + 130 * chiusura)), outline=(*colore, 250), width=2 * q)
+    else:
+        rg = lato * (0.20 if premuto else 0.30 - 0.12 * chiusura)
+        cerchio(rg + 3 * q, outline=(8, 12, 20, 150), width=6 * q)                      # contorno scuro: si vede sul bianco
+        cerchio(rg, fill=(*colore, 95 if premuto else int(20 + 50 * chiusura)), outline=(*colore, 245),
+                width=int((3 + 2 * chiusura) * q))
     if tenuta > 0.02:
-        rt = lato * 0.40
+        rt = lato * (0.26 if con_mano else 0.40)
         d.arc([c - rt, c - rt, c + rt, c + rt], 0, 360, fill=(8, 12, 20, 120), width=5 * q)
         d.arc([c - rt, c - rt, c + rt, c + rt], -90, -90 + 360 * tenuta, fill=(61, 220, 151, 255), width=5 * q)
-    cerchio(lato * 0.045 + q, fill=(8, 12, 20, 200))
-    cerchio(lato * 0.045, fill=(255, 255, 255, 250))
+    if not con_mano:
+        cerchio(lato * 0.045 + q, fill=(8, 12, 20, 200))
+        cerchio(lato * 0.045, fill=(255, 255, 255, 250))
     return img.resize((diam, diam), Image.LANCZOS)
 
 
@@ -121,14 +128,15 @@ class Inseguitore:
         self.x = self.y = None
 
 
-def disegna_cornice(w: int, h: int, scala: float = 1.0):
-    """Cornice viola attorno al pulsante che la mira assistita colpirà."""
+def disegna_cornice(w: int, h: int, scala: float = 1.0, colore: tuple = (178, 132, 255)):
+    """Il riflesso sul pulsante che il pizzico toccherà (bianco), o il posto dove si aggancia la finestra presa."""
     from PIL import Image, ImageDraw
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     sp = max(2, int(2 * scala))
-    d.rounded_rectangle([sp // 2, sp // 2, w - 1 - sp // 2, h - 1 - sp // 2], radius=int(6 * scala),
-                        outline=(178, 132, 255, 235), width=sp, fill=(178, 132, 255, 28))
+    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=int(8 * scala), outline=(8, 12, 20, 110), width=sp + 1)
+    d.rounded_rectangle([sp // 2, sp // 2, w - 1 - sp // 2, h - 1 - sp // 2], radius=int(8 * scala),
+                        outline=(*colore, 235), width=sp, fill=(*colore, 38))
     return img
 
 
@@ -205,11 +213,13 @@ class _FinestraOverlay:
         self._visibile = False
 
     def mostra_immagine(self, img_rgba, x: int, y: int) -> None:
+        self.mostra_bgra(_premultiplica_bgra(img_rgba), *img_rgba.size, x, y)
+
+    def mostra_bgra(self, bgra: bytes, w: int, h: int, x: int, y: int) -> None:
+        """Come mostra_immagine, con i byte BGRA già premoltiplicati."""
         if not self.hwnd:
             return
-        w, h = img_rgba.size
         self._xy = (int(x), int(y))
-        bgra = _premultiplica_bgra(img_rgba)
         scr_dc = self.user32.GetDC(None)
         mem_dc = self.gdi32.CreateCompatibleDC(scr_dc)
         bmi = _BITMAPINFOHEADER()
@@ -362,8 +372,6 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
     pw, ph = int(470 * scala), int(48 * scala)
 
     escludi = os.environ.get("JARVIS_OVERLAY_REGISTRABILE") != "1"
-    w_c1 = _FinestraOverlay(user32, gdi32, hinst, nome_cls, diam, diam, escludi)
-    w_c2 = _FinestraOverlay(user32, gdi32, hinst, nome_cls, diam, diam, escludi)
     w_pill = _FinestraOverlay(user32, gdi32, hinst, nome_cls, pw, ph, escludi)
     w_bers = _FinestraOverlay(user32, gdi32, hinst, nome_cls, 8, 8, escludi)    # cornice del bersaglio (mira)
     ultimo_bers = None
@@ -371,6 +379,17 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
     ultimo_menu = None
     w_agg = _FinestraOverlay(user32, gdi32, hinst, nome_cls, 8, 8, escludi)     # dove si aggancia la finestra presa
     ultimo_agg = None
+    # chi nasce dopo sta sopra: il menu, poi le mani di vetro, poi gli anelli
+    w_mani = [_FinestraOverlay(user32, gdi32, hinst, nome_cls, 8, 8, escludi) for _ in range(2)]
+    ancore: list = [None, None]
+    try:
+        from jarvis import mano_vetro
+        import cv2
+        cv2.setNumThreads(1)                        # immagini piccole: tanti thread costano più del disegno
+    except Exception:
+        mano_vetro = None                           # senza OpenCV resta l'anello
+    w_c1 = _FinestraOverlay(user32, gdi32, hinst, nome_cls, diam, diam, escludi)
+    w_c2 = _FinestraOverlay(user32, gdi32, hinst, nome_cls, diam, diam, escludi)
     insegui = [Inseguitore(), Inseguitore()]
     anelli: dict[tuple, object] = {}
     sprite = [None, None]
@@ -436,8 +455,9 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
             # Holo Desk con la sua pagina davanti: disegna la pagina, qui niente
             if stato.get("nascosto"):
                 if ultimo_testo or ultimo_menu is not None or ultimo_bers is not None:
-                    for w in (w_c1, w_c2, w_pill, w_bers, w_menu, w_agg):
+                    for w in (w_c1, w_c2, w_pill, w_bers, w_menu, w_agg, *w_mani):
                         w.nascondi()
+                    ancore[:] = [None, None]
                     ultimo_testo, ultimo_menu, ultimo_bers, ultimo_agg = "", None, None, None
                     sprite[:] = [None, None]
                 msg = wintypes.MSG()
@@ -483,16 +503,35 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
             if isinstance(punt, list):
                 ora_g = time.monotonic()
                 dt, t_giro = ora_g - t_giro, ora_g
+                forme = {m.get("slot"): m for m in stato.get("mani") or [] if len(m.get("punti") or ()) >= 21}
+                vetro = bool(mano_vetro and stato.get("mostra_mano", True))
                 for idx, win in ((0, w_c1), (1, w_c2)):
                     if idx >= len(punt):
                         win.nascondi()
+                        w_mani[idx].nascondi()
+                        ancore[idx] = None
                         insegui[idx].azzera()
                         sprite[idx] = None
                         continue
                     q = punt[idx]
                     ux, uy = insegui[idx].passo(float(q.get("x", 0.5)), float(q.get("y", 0.5)), dt)
-                    px, py = int(round(ux * (sw - 1))) - diam // 2, int(round(uy * (sh - 1))) - diam // 2
-                    ch = (bool(q.get("contatto")), int(float(q.get("chiusura") or 0) * 8), int(float(q.get("tenuta") or 0) * 24))
+                    cx, cy = int(round(ux * (sw - 1))), int(round(uy * (sh - 1)))
+                    px, py = cx - diam // 2, cy - diam // 2
+                    forma = forme.get(q.get("slot")) if vetro else None
+                    if forma is None:
+                        w_mani[idx].nascondi()
+                        ancore[idx] = None
+                    elif ultimo or ancore[idx] is None:     # disegnata a ogni fotogramma della webcam, poi solo spostata
+                        larga = float(stato.get("proporzioni") or 16 / 9)
+                        img, (ax, ay) = mano_vetro.disegna(
+                            [(p[0] * larga, p[1]) for p in forma["punti"]], 96 * scala, float(q.get("chiusura") or 0),
+                            bool(q.get("contatto")), bool(forma.get("pinch_medio")) and not forma.get("pizzico"))
+                        ancore[idx] = (int(ax), int(ay))
+                        w_mani[idx].mostra_bgra(img.tobytes(), img.shape[1], img.shape[0], cx - int(ax), cy - int(ay))
+                    else:
+                        w_mani[idx].sposta(cx - ancore[idx][0], cy - ancore[idx][1])
+                    ch = (bool(q.get("contatto")), int(float(q.get("chiusura") or 0) * 8), int(float(q.get("tenuta") or 0) * 24),
+                          forma is not None)
                     if ch == sprite[idx]:
                         win.sposta(px, py)
                         continue
@@ -500,7 +539,7 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
                     if ch not in anelli:
                         if len(anelli) > 300:
                             anelli.clear()
-                        anelli[ch] = disegna_anello(diam, ch[1] / 8, ch[2] / 24, ch[0])
+                        anelli[ch] = disegna_anello(diam, ch[1] / 8, ch[2] / 24, ch[0], ch[3])
                     win.mostra_immagine(anelli[ch], px, py)
                 ag = stato.get("aggancio")
                 chiave_a = tuple(ag) if ag else None
@@ -510,7 +549,7 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
                         m = int(10 * scala)
                         w_agg.mostra_immagine(
                             disegna_cornice(max(40, int((ag[2] - ag[0]) * sw) - 2 * m), max(40, int((ag[3] - ag[1]) * sh) - 2 * m),
-                                            scala * 2), int(ag[0] * sw) + m, int(ag[1] * sh) + m)
+                                            scala * 2, (53, 200, 255)), int(ag[0] * sw) + m, int(ag[1] * sh) + m)
                     else:
                         w_agg.nascondi()
                 b = stato.get("bersaglio")
@@ -521,7 +560,7 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
                     if r:
                         x0, y0 = int(r[0] * sw) - 4, int(r[1] * sh) - 4
                         bw, bh = max(8, int((r[2] - r[0]) * sw) + 8), max(8, int((r[3] - r[1]) * sh) + 8)
-                        w_bers.mostra_immagine(disegna_cornice(bw, bh, scala), x0, y0)
+                        w_bers.mostra_immagine(disegna_cornice(bw, bh, scala, (255, 255, 255)), x0, y0)
                     else:
                         w_bers.nascondi()
             mn = stato.get("menu")
@@ -575,6 +614,8 @@ def avvia_overlay(porta: int = UDP_PORT, durata_max_s: float = 0.0, genitore: in
             time.sleep(0.007 if stato.get("puntatori") else 0.016)
     finally:
         sock.close()
+        for w in w_mani:
+            w.chiudi()
         w_c1.chiudi()
         w_c2.chiudi()
         w_pill.chiudi()

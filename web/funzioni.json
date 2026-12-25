@@ -263,9 +263,7 @@
    "apri": "regola:memoria",
    "alias": [
     "memoria",
-    "ricordi",
-    "lezioni",
-    "diario"
+    "ricordi"
    ],
    "foto": "",
    "base": false,
@@ -541,7 +539,6 @@
    "apri": "regola:conferme",
    "alias": [
     "conferme",
-    "sicurezza",
     "guardia"
    ],
    "foto": "symbiodeck-gmail-guard.png",
@@ -969,8 +966,7 @@
    "alias": [
     "guarda",
     "cosa vedi",
-    "foto",
-    "telecamera"
+    "foto"
    ],
    "foto": "",
    "base": false,
@@ -1237,7 +1233,6 @@
    "alias": [
     "scorciatoie",
     "app",
-    "automazioni",
     "macro"
    ],
    "foto": "impostazioni.png",
@@ -1707,7 +1702,6 @@
    "stato": null,
    "apri": "jarvis",
    "alias": [
-    "tempo",
     "attività",
     "activitywatch"
    ],
@@ -1816,7 +1810,6 @@
    "alias": [
     "partite",
     "storico",
-    "fps",
     "confronto"
    ],
    "foto": "",

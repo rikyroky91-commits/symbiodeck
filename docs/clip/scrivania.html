@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Scrivania finta per la clip di Touch OS</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1280px; height: 800px; overflow: hidden; font: 15px "Segoe UI", sans-serif; color: #1c1c1f; position: relative;
+    background: radial-gradient(900px 600px at 78% 18%, #5b7fb8 0, transparent 70%), radial-gradient(900px 700px at 12% 90%, #2f6f78 0, transparent 70%), #26384f; }
+  .icona { position: absolute; width: 104px; text-align: center; color: #fff; text-shadow: 0 1px 3px #000a; padding: 8px 4px; border-radius: 8px; }
+  .icona span { display: block; font-size: 46px; line-height: 56px; }
+  .fin { position: absolute; background: #fbfbfc; border-radius: 10px; box-shadow: 0 18px 50px #0007; overflow: hidden; display: none; }
+  .fin header { height: 40px; padding: 0 14px; background: #eef0f4; display: flex; align-items: center; font-weight: 600; }
+  .fin header i { margin-left: auto; font-style: normal; color: #6b6b72; letter-spacing: 14px; }
+  #f-note { background: #22262f; } #f-note header { background: #2c313c; color: #eef0f4; } #f-note p { color: #cdd3de; }
+  .fin p { padding: 16px 20px; line-height: 1.7; color: #3b3b42; }
+  .foto { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 14px; transform-origin: 50% 40%; }
+  .foto div { aspect-ratio: 4/3; border-radius: 6px; }
+  .barra { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; background: #e9edf3ee; display: flex; justify-content: center; align-items: center; gap: 16px; font-size: 25px; }
+  .barra b { width: 26px; height: 26px; border-radius: 5px; background: linear-gradient(135deg, #37b6ff, #1465d8); }
+  .aggancio { position: absolute; border: 3px solid #35c8ff; background: #35c8ff33; border-radius: 12px; display: none; }
+  canvas { position: absolute; inset: 0; }
+  .dida { position: absolute; left: 24px; bottom: 74px; padding: 14px 22px; border-radius: 16px; background: #0f1116ee; color: #fff; font-size: 27px; font-weight: 650; }
+  .dida small { display: block; font-size: 18px; font-weight: 400; color: #b9c0cc; margin-top: 2px; }
+</style></head><body>
+<div class="icona" id="i-foto" style="left:120px;top:120px"><span>📁</span>Vacanze</div>
+<div class="icona" style="left:120px;top:240px"><span>📄</span>Lista spesa</div>
+<div class="icona" style="left:120px;top:360px"><span>🎵</span>Musica</div>
+<div class="fin" id="f-note" style="display:block;left:760px;top:70px;width:420px;height:330px"><header>Note<i>–□×</i></header>
+  <p>Weekend al mare<br>· prenotare il traghetto<br>· scegliere le foto da stampare<br>· chiamare Marta</p></div>
+<div class="fin" id="f-foto" style="width:560px;height:420px"><header>Vacanze<i>–□×</i></header><div class="foto" id="foto"></div></div>
+<div class="barra"><b></b>🔍 📁 🌐 🎵 📝</div>
+<div class="aggancio" id="aggancio"></div>
+<canvas id="c" width="1280" height="800"></canvas>
+<div class="dida" id="dida"></div>
+<script src="../../web/mano-vetro.js"></script>
+<script>
+  var luce = 0, $ = function (i) { return document.getElementById(i); };
+  [["#f6b26b","#c45b6b"],["#7ec8e3","#1f6f8b"],["#f9d976","#f39f86"],["#89d8a5","#2c7a5b"],["#b9a3f0","#5d4bb5"],["#f7a8b8","#b8476b"],["#9ad0ec","#3a6ea5"],["#ffd8a8","#d9822b"],["#a8e6cf","#3d8b7a"]].forEach(function (c) {
+    var d = document.createElement("div"); d.style.background = "linear-gradient(160deg," + c[0] + "," + c[1] + ")"; $("foto").appendChild(d);
+  });
+  // tutto quello che si vede in un fotogramma: finestre (dal finto Windows), puntatori, menu e scritta (dal motore vero)
+  window.disegna = function (s) {
+    ["note", "foto"].forEach(function (k) {
+      var f = $("f-" + k), r = s.finestre[k];
+      f.style.display = r ? "block" : "none";
+      if (r) { f.style.left = r[0] + "px"; f.style.top = r[1] + "px"; f.style.width = r[2] + "px"; f.style.height = r[3] + "px"; f.style.zIndex = s.davanti === k ? 2 : 1; }
+    });
+    $("foto").style.transform = "scale(" + s.zoom + ")";
+    var a = $("aggancio"); a.style.display = s.aggancio ? "block" : "none"; a.style.zIndex = 3;
+    if (s.aggancio) { a.style.left = s.aggancio[0] * 1280 + 6 + "px"; a.style.top = s.aggancio[1] * 800 + 6 + "px"; a.style.width = (s.aggancio[2] - s.aggancio[0]) * 1280 - 12 + "px"; a.style.height = (s.aggancio[3] - s.aggancio[1]) * 800 - 64 + "px"; }
+    $("c").style.zIndex = 5; $("dida").style.zIndex = 4;
+    $("dida").innerHTML = ""; $("dida").append(s.dida[0]);
+    var en = document.createElement("small"); en.textContent = s.dida[1]; $("dida").append(en);
+    var x = $("c").getContext("2d"); x.clearRect(0, 0, 1280, 800);
+    if (s.menu) {
+      var m = s.menu, col = ["#35c8ff", "#7896ff", "#ff78aa", "#ffc454", "#3ddc97", "#b284ff", "#8cdcff", "#ff965a"];
+      x.beginPath(); x.arc(m.x * 1280, m.y * 800, 232, 0, 7); x.fillStyle = "rgba(8,10,18,.72)"; x.fill();
+      m.voci.forEach(function (v, i) {
+        x.beginPath(); x.arc(v.x * 1280, v.y * 800, i === m.sel ? 55 : 47, 0, 7); x.fillStyle = i === m.sel ? "rgba(255,196,84,.3)" : "rgba(20,23,32,.95)"; x.fill();
+        x.strokeStyle = col[i % 8]; x.lineWidth = 3; x.stroke(); x.fillStyle = "#fff"; x.font = "600 15px Segoe UI"; x.textAlign = "center"; x.fillText(v.nome, v.x * 1280, v.y * 800 + 5);
+      });
+    }
+    luce += ((s.sopra ? 1 : 0) - luce) * 0.55;
+    ManoVetro.luce(x, { x: 122, y: 118, w: 100, h: 104, r: 12 }, 172, 170, luce, s.puntatori[0] && s.puntatori[0].contatto);
+    s.puntatori.forEach(function (q) {
+      var X = q.x * 1280, Y = q.y * 800, k = q.contatto ? 1 : (q.chiusura || 0);
+      if (q.punti) ManoVetro.disegna(x, ManoVetro.sulPunto(q.punti, X, Y, 104), { chiusura: k, contatto: q.contatto });
+      x.beginPath(); x.arc(X, Y, 11 - 6 * k, 0, 7); x.strokeStyle = "rgba(6,10,18,.45)"; x.lineWidth = 4.5; x.stroke();
+      x.fillStyle = q.contatto ? "#ffd08a" : "rgba(255,255,255," + (.12 + .5 * k) + ")"; x.fill();
+      x.strokeStyle = q.contatto ? "#ffc46e" : "#fff"; x.lineWidth = 2; x.stroke();
+    });
+  };
+</script></body></html>

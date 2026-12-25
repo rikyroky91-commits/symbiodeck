@@ -59,7 +59,7 @@
       presa_controllo_mouse: true, profilo_modelli: "gemini_claude", emergenza: "auto", modalita_gioco: true, privata: false, memoria: true, lezioni: true,
       istantanei: true, sovrimpressione: true, avvisi_temperatura: true, citta: "Catania", soglia_quota: 90, input_pilota: "guida" },
     holo: { holodesk_attivo: false, touch_os_attivo: false, facelock: { abilitato: false }, webcam: {}, mani: [], calibrazione: {},
-      mouse_vr: { scelte: { precisione: 0.6, k_palmi: 3.5, mano: "auto", sosta_s: 0, pugno_finestre: true, modalita_zoom: "zoom" } } },
+      mouse_vr: { scelte: { precisione: 0.6, k_palmi: 3.5, mano: "auto", sosta_s: 0, pugno_finestre: true, mostra_mano: true, modalita_zoom: "zoom" } } },
     configura: { controlli: { jarvis: [{ id: "accesso", ok: true }], tablet: [{ id: "abbinato", ok: null }], jarvis_imp: { gemini_pronto: true } } }
   };
   function chiama(url, corpo) {
