@@ -17,6 +17,7 @@
   var tutFatti = {};
   var threeObj = null;
 
+  var detto = {};                     // avvisi già dati, per non ripeterli a ogni stato
   function avviso(msg) {
     var el = $("avviso-hd");
     el.textContent = msg;
@@ -153,6 +154,8 @@
       txt.textContent = wc.errore;
     } else if (d.holodesk_attivo) {
       txt.textContent = (wc.attiva || "Webcam") + (wc.fps ? " · " + wc.fps + " fps" : "");
+      if (wc.poca_luce && !detto.luce) avviso("Poca luce: accendi una lampada davanti a te, le mani saranno più precise.");
+      detto.luce = !!wc.poca_luce;
     } else {
       txt.textContent = "In pausa";
     }

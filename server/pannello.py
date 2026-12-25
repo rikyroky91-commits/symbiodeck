@@ -2131,7 +2131,7 @@ class Gestore(BaseHTTPRequestHandler):
             return self.manda(200, {"lavori": configura.lavori()})
         # ── Nuove API unificate: Holo Desk, Webcam, Audio, Meteo, Finestre, Compiti, Face Lock, Moduli ──
         if u.path == "/api/holodesk/stato":
-            return self.manda(200, self.holodesk().stato())
+            return self.manda(200, dict(self.holodesk().stato(), jarvis_chiuso=jarvis_chiuso_dall_utente()))
         if livello == "pc" and u.path == "/api/holodesk/video":
             return self.manda_mjpeg_holodesk()
         if livello == "pc" and u.path == "/api/holodesk/eventi":

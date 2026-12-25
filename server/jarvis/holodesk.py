@@ -253,6 +253,7 @@ class GestoreHoloDesk:
         self.webcam_attiva_nome = ""
         self.webcam_errore = ""
         self.webcam_occupata_da = ""
+        self.webcam_poca_luce = False
         self.rotazione_3d = {"rx": 0.25, "ry": 0.0, "scala": 1.0}
         self.touch_os_attivo = False
         self._overlay_proc = None
@@ -333,6 +334,7 @@ class GestoreHoloDesk:
                     "errore": self.webcam_errore,
                     "occupata_da": self.webcam_occupata_da,
                     "demo": self.demo_attiva,
+                    "poca_luce": self.webcam_poca_luce,
                 },
                 "tracker_ms": self.tracker_ms,
                 "mani": copy.deepcopy(self.ultime_mani),
@@ -553,6 +555,7 @@ class GestoreHoloDesk:
             self.ultimo_frame_jpeg = b""
             self._ultimo_frame = None
             self.fps_webcam = 0.0
+            self.webcam_poca_luce = False
         return {"ok": True, "holodesk_attivo": False}
 
     def _loop_webcam(self) -> None:
@@ -572,7 +575,8 @@ class GestoreHoloDesk:
                 self.webcam_errore = (
                     f"Webcam occupata da {self.webcam_occupata_da}"
                     if self.webcam_occupata_da
-                    else "Nessuna webcam rilevata sul PC."
+                    else "Nessuna webcam rilevata sul PC." if not wc_mod.elenca_webcam()
+                    else "La webcam c'è ma non manda immagini: togli il coperchio, o scollegala e ricollegala."
                 )
             self._webcam = None
             return
@@ -615,7 +619,8 @@ class GestoreHoloDesk:
                 with self._blocco:
                     self._ultimo_frame = frame
                     self.ultimo_frame_ts = time.time()
-                    self.fps_webcam = self._webcam.stato()["fps"]
+                    st = self._webcam.stato()
+                    self.fps_webcam, self.webcam_poca_luce = st["fps"], st["poca_luce"]
         finally:
             # qualunque fine del giro: tasto del mouse VR rilasciato e Touch OS spento, mai un trascinamento appeso
             self.mouse_vr.imposta_attivo(False)

@@ -249,6 +249,24 @@
     }, function (e) { avviso(e.message); });
     mostra("holodesk");
   }
+  // Jarvis tace per qualche secondo ogni volta che la pagina si apre, e fino a un minuto mentre carica la voce: prima di
+  // dire che non risponde si aspetta (25/12: falso allarme a ogni avvio).
+  var ATTESA_JARVIS = 45000, taceDa = Date.now();
+  function comeSta() {
+    return collegato ? "su" : holo.jarvis_chiuso ? "chiuso" : Date.now() - taceDa < ATTESA_JARVIS ? "attesa" : "giu";
+  }
+  var claudeOk = true;
+  function accediClaude() {
+    chiama("/api/pc/configura/claude", { azione: "accedi" }).then(function () {
+      avviso("Si è aperta una finestra: segui i passi per accedere a Claude, poi rifai la domanda a Jarvis.");
+    }, function (e) { avviso(e.message); });
+  }
+  window.addEventListener("jarvis-claude", function (e) { claudeOk = !!e.detail || DEMO; consiglio(); });
+  function riapriJarvis() {
+    taceDa = Date.now();
+    chiama("/api/azione", { tipo: "jarvis", azione: "riapri" }).then(function () { holo.jarvis_chiuso = false; aggiornaTutto(); },
+      function (e) { avviso(e.message); });
+  }
   function aggiornaHolo() {
     if (document.hidden) return;
     mani().then(function (d) { holo = d || {}; aggiornaTutto(); }, function () {});
@@ -532,6 +550,7 @@
     s.hidden = !(holo.holodesk_attivo || male);
     s.classList.toggle("male", !!male);
     s.firstChild.textContent = w.occupata_da ? "La webcam è occupata da un altro programma: chiudilo e riprova." : w.errore ? w.errore
+      : w.poca_luce ? "La webcam è accesa, ma c'è poca luce: accendi una lampada davanti a te e le mani saranno più precise."
       : "La webcam è accesa e guarda le mani.";
     $("mani-spegni").hidden = !holo.holodesk_attivo;
     $("mani-touchos").querySelector("b").textContent = holo.touch_os_attivo ? "Spegni Touch OS" : "2. Accendi Touch OS";
@@ -631,7 +650,7 @@
     }
     c.textContent = "";
     if (imp.attivo === undefined) {
-      c.appendChild(el("p", "niente", "Jarvis non risponde: le sue impostazioni compaiono appena si collega. Le altre pagine funzionano lo stesso."));
+      c.appendChild(el("p", "niente", comeSta() === "attesa" ? "Mi collego a Jarvis…" : "Jarvis non risponde: le sue impostazioni compaiono appena si collega. Le altre pagine funzionano lo stesso."));
     }
     REGOLE.categorie.forEach(function (g) {
       var l = REGOLE.voci.filter(function (v) {
@@ -674,8 +693,11 @@
                         configura: ["dispositivi", "cervello"], moduli: ["casa", "schermo"] };
   var giroConsigli = Math.floor(Math.random() * 40), mostrato = "";
   function consiglioUrgente() {     // prima quello che adesso non va, con il rimedio
-    if (!collegato) return ["Jarvis non risponde. Se non riparte da solo in un minuto, controlla il passo 3 dell'installazione.", "Controlla", function () { apri("configura:jarvis"); }];
-    if (imp.attivo === false) return ["Jarvis è spento: non ascolta e non risponde.", "Accendi", function () { cambia("attivo", true); }];
+    var come = comeSta();
+    if (come === "chiuso") return ["Hai chiuso Jarvis: non ascolta e non risponde.", "Riaccendi", riapriJarvis];
+    if (come === "giu") return ["Jarvis non risponde. Se non riparte da solo in un minuto, controlla il passo 3 dell'installazione.", "Controlla", function () { apri("configura:jarvis"); }];
+    if (collegato && !claudeOk) return ["L'accesso di Claude manca o è scaduto: Jarvis non può rispondere alle domande.", "Accedi", accediClaude];
+    if (collegato && imp.attivo === false) return ["Jarvis è spento: non ascolta e non risponde.", "Accendi", function () { cambia("attivo", true); }];
     if (pagina === "mani" && (holo.webcam || {}).occupata_da) return ["Un altro programma sta usando la webcam. Chiudilo, o scegli un'altra webcam.", "Scegli", function () { apri("moduli:tutorial-webcam"); }];
     if (pagina === "mani" && !fatto("mani")) return ["Comincia dalla calibrazione: adatta cursore e pizzico alla tua mano.", "Calibra", $("mani-calibra").onclick];
     if (pagina === "jarvis" && imp.pilota_attivo === false) return ["Maverick è spento: Jarvis risponde, ma non usa mouse e tastiera.", "Accendi", function () { cambia("pilota_attivo", true); }];
@@ -723,8 +745,11 @@
 
   // ------------------------------------------------------------ avvio
   function disegnaStato() {
+    var come = comeSta();
     $("punto").classList.toggle("vivo", collegato);
-    $("stato").textContent = collegato ? "Jarvis: " + (NOMI[statoJ] || statoJ) : "Jarvis non risponde";
+    $("punto").classList.toggle("attesa", come === "attesa");
+    $("stato").textContent = collegato ? "Jarvis: " + (NOMI[statoJ] || statoJ)
+      : come === "chiuso" ? "Jarvis è chiuso" : come === "attesa" ? "Mi collego a Jarvis…" : "Jarvis non risponde";
   }
   function aggiornaTutto() {
     disegnaModi(); disegnaStato(); disegnaMani(); disegnaImpostazioni(); consiglio();
@@ -733,6 +758,7 @@
     });
   }
   window.addEventListener("jarvis-collegato", function (e) {
+    if (collegato && !e.detail) taceDa = Date.now();
     collegato = !!e.detail || DEMO; disegnaStato(); disegnaPassi(); disegnaImpostazioni(); consiglio();
   });
   window.addEventListener("jarvis-stato", function (e) {

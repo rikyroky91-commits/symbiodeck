@@ -1441,5 +1441,15 @@
  "Per dire «spegni le luci della camera».": "Damit du «spegni le luci della camera» sagen kannst.",
  "Fotogrammi e temperature, prima e dopo una modifica.": "Bildrate und Temperaturen, vor und nach einer Änderung.",
  "Mostra la mano": "Hand anzeigen",
- "La tua mano di vetro accanto al puntatore, come sui visori. Spenta, resta solo il puntatore.": "Deine Hand aus Glas neben dem Zeiger, wie in einer VR-Brille. Aus: nur der Zeiger bleibt."
+ "La tua mano di vetro accanto al puntatore, come sui visori. Spenta, resta solo il puntatore.": "Deine Hand aus Glas neben dem Zeiger, wie in einer VR-Brille. Aus: nur der Zeiger bleibt.",
+ "Mi collego a Jarvis…": "Verbindung zu Jarvis…",
+ "Jarvis è chiuso": "Jarvis ist geschlossen",
+ "Hai chiuso Jarvis: non ascolta e non risponde.": "Du hast Jarvis geschlossen: Er hört nicht zu und antwortet nicht.",
+ "Riaccendi": "Wieder einschalten",
+ "La webcam è accesa, ma c'è poca luce: accendi una lampada davanti a te e le mani saranno più precise.": "Die Webcam ist an, aber es ist wenig Licht: Schalte eine Lampe vor dir ein, dann werden die Hände genauer.",
+ "Poca luce: accendi una lampada davanti a te, le mani saranno più precise.": "Wenig Licht: Schalte eine Lampe vor dir ein, dann werden die Hände genauer.",
+ "La webcam c'è ma non manda immagini: togli il coperchio, o scollegala e ricollegala.": "Die Webcam ist da, sendet aber kein Bild: Nimm die Abdeckung ab oder stecke sie aus und wieder ein.",
+ "L'accesso di Claude manca o è scaduto: Jarvis non può rispondere alle domande.": "Die Claude-Anmeldung fehlt oder ist abgelaufen: Jarvis kann keine Fragen beantworten.",
+ "Accedi": "Anmelden",
+ "Si è aperta una finestra: segui i passi per accedere a Claude, poi rifai la domanda a Jarvis.": "Ein Fenster hat sich geöffnet: Folge den Schritten zur Claude-Anmeldung und frag Jarvis dann noch einmal."
 }

@@ -429,6 +429,10 @@ def salva_impostazioni(imp):
     os.replace(tmp, CONFIG)
 
 
+# «Failed to authenticate: this login reached its time limit…», «Please run /login», «Not logged in»
+ACCESSO_CLAUDE = re.compile(r"authenticat|auth login|/login|log(ged)? ?in\b|oauth", re.I)
+
+
 class Jarvis:
     ultron_attiva = False          # modalità Ultron (vedi __init__); qui anche per chi crea Jarvis a pezzi (i test)
 
@@ -496,6 +500,7 @@ class Jarvis:
         self.foto_attese = {}      # id -> {"pronta": Event, "jpeg": bytes}: foto chieste a visore o tablet
         self.bacchetta = bacchetta.Bacchetta()   # quello che cerchi con la bacchetta magica nel visore
         self.emergenza = Emergenza(self, log)
+        self.claude_valido = True          # False dopo un errore di accesso, finché un turno non va a buon fine
         # quota dell'abbonamento Claude: niente letture in modalità privata o con la lettura spenta
         self.quota = QuotaClaude(DATI / "quota-claude.json", log,
                                  permesso=lambda: bool(self.imp.get("quota_claude")) and self.online_permesso(),
@@ -573,6 +578,7 @@ class Jarvis:
                 "tablet": {"altoparlante": self.tablet.collegato(), "microfono": self.tablet.microfono_attivo()},
                 "conferma": self.conferma and self.conferma.get("pubblico"),
                 "claude": bool(trova_claude(self.imp.get("claude_exe", ""))),
+                "claude_accesso": self.claude_valido,
                 "azione": self.ultima_azione, "sottofondo": self.claude.lavora_in_sottofondo(),
                 "emergenza": {"attiva": self.emergenza.attiva, "motivo": self.emergenza.motivo},
                 "quota": self.quota.stato(),
@@ -2254,13 +2260,17 @@ class Jarvis:
             return
         if errore:
             log("claude:", errore)
-            if "login" in errore.lower() or "logged in" in errore.lower():
-                errore = ("Claude Code sul PC non ha ancora fatto l'accesso: esegui claude auth login "
-                          "in un terminale.")
+            if ACCESSO_CLAUDE.search(errore):
+                # la stessa frase a voce, nella chat, sul telefono: prima lì arrivava il testo inglese di Claude Code
+                errore = risultato = ("L'accesso di Claude su questo PC manca o è scaduto. Rinnovalo da Symbiodeck, "
+                                      "alla pagina Installazione.")
+                self._accesso_claude(False)
             self.da_dire.put(errore if len(errore) < 200 else "Claude Code ha dato un errore.")
+        elif not getattr(self.claude, "locale", False):
+            self._accesso_claude(True)
         # memoria: lo scambio va all'estrattore (in sottofondo). Se l'esecutore sta ancora lavorando si aspetta il
         # turno con l'esito, che contiene le cose vere
-        if errore:
+        if errore and self.claude_valido:           # un accesso scaduto non è una lezione da imparare
             self.lezioni.segnale(f"errore di Claude: {errore[:120]}")
         if not self.claude.lavora_in_sottofondo():
             self.lezioni.dopo_il_turno(self.richiesta, self.risposta or risultato or errore or "")
@@ -2270,6 +2280,11 @@ class Jarvis:
         # il testo è già arrivato a pezzi (jarvis_pezzo): si manda solo la fine del turno
         self.evento(fine=True) if self.risposta.strip() else self.evento(jarvis=risultato or "Fatto.", fine=True)
         self.da_dire.put(None)  # segnale di fine turno
+
+    def _accesso_claude(self, valido):
+        if valido != self.claude_valido:
+            self.claude_valido = valido
+            self.evento(claude_accesso=valido)
 
     # ------------------------------------------------------------ aggiornamenti durante il lavoro
     def ciclo_aggiornamenti(self):

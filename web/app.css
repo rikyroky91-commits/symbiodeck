@@ -25,6 +25,7 @@ aside { background: var(--fianco); border-right: 1px solid var(--bordo); display
 .logo small { display: flex; align-items: center; gap: 7px; color: var(--tenue); font-size: 12.5px; margin-top: 3px; }
 .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--ko); flex: none; }
 .punto.vivo { background: var(--ok); }
+.punto.attesa { background: var(--ambra); }
 nav { display: flex; flex-direction: column; gap: 2px; }
 nav button, .aiuto { display: flex; align-items: center; gap: 11px; width: 100%; text-align: left; background: transparent;
   border: 0; border-radius: 9px; padding: 9px 10px; color: var(--tenue); }

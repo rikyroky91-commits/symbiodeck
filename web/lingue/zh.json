@@ -1441,5 +1441,15 @@
  "Per dire «spegni le luci della camera».": "这样就能说 «spegni le luci della camera»。",
  "Fotogrammi e temperature, prima e dopo una modifica.": "更改前后的帧率和温度。",
  "Mostra la mano": "显示手",
- "La tua mano di vetro accanto al puntatore, come sui visori. Spenta, resta solo il puntatore.": "玻璃质感的手显示在指针旁，就像头显里一样。关闭后只保留指针。"
+ "La tua mano di vetro accanto al puntatore, come sui visori. Spenta, resta solo il puntatore.": "玻璃质感的手显示在指针旁，就像头显里一样。关闭后只保留指针。",
+ "Mi collego a Jarvis…": "正在连接 Jarvis…",
+ "Jarvis è chiuso": "Jarvis 已关闭",
+ "Hai chiuso Jarvis: non ascolta e non risponde.": "您已关闭 Jarvis：它不会聆听，也不会回应。",
+ "Riaccendi": "重新开启",
+ "La webcam è accesa, ma c'è poca luce: accendi una lampada davanti a te e le mani saranno più precise.": "摄像头已开启，但光线不足：请在您面前开一盏灯，手部识别会更精准。",
+ "Poca luce: accendi una lampada davanti a te, le mani saranno più precise.": "光线不足：请在您面前开一盏灯，手部识别会更精准。",
+ "La webcam c'è ma non manda immagini: togli il coperchio, o scollegala e ricollegala.": "摄像头已连接但没有画面：请取下镜头盖，或拔下后重新插上。",
+ "L'accesso di Claude manca o è scaduto: Jarvis non può rispondere alle domande.": "Claude 未登录或登录已过期：Jarvis 无法回答问题。",
+ "Accedi": "登录",
+ "Si è aperta una finestra: segui i passi per accedere a Claude, poi rifai la domanda a Jarvis.": "已打开一个窗口：请按步骤登录 Claude，然后重新向 Jarvis 提问。"
 }

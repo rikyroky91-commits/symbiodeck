@@ -1441,5 +1441,15 @@
  "Per dire «spegni le luci della camera».": "So you can say «spegni le luci della camera».",
  "Fotogrammi e temperature, prima e dopo una modifica.": "Frame rate and temperatures, before and after a change.",
  "Mostra la mano": "Show the hand",
- "La tua mano di vetro accanto al puntatore, come sui visori. Spenta, resta solo il puntatore.": "Your hand in glass next to the pointer, like on a headset. Off, only the pointer stays."
+ "La tua mano di vetro accanto al puntatore, come sui visori. Spenta, resta solo il puntatore.": "Your hand in glass next to the pointer, like on a headset. Off, only the pointer stays.",
+ "Mi collego a Jarvis…": "Connecting to Jarvis…",
+ "Jarvis è chiuso": "Jarvis is closed",
+ "Hai chiuso Jarvis: non ascolta e non risponde.": "You closed Jarvis: it isn't listening or answering.",
+ "Riaccendi": "Turn back on",
+ "La webcam è accesa, ma c'è poca luce: accendi una lampada davanti a te e le mani saranno più precise.": "The webcam is on, but there isn't much light: turn on a lamp in front of you and your hands will be more precise.",
+ "Poca luce: accendi una lampada davanti a te, le mani saranno più precise.": "Low light: turn on a lamp in front of you, your hands will be more precise.",
+ "La webcam c'è ma non manda immagini: togli il coperchio, o scollegala e ricollegala.": "The webcam is there but sends no picture: take off its cover, or unplug it and plug it back in.",
+ "L'accesso di Claude manca o è scaduto: Jarvis non può rispondere alle domande.": "Claude's sign-in is missing or expired: Jarvis can't answer questions.",
+ "Accedi": "Sign in",
+ "Si è aperta una finestra: segui i passi per accedere a Claude, poi rifai la domanda a Jarvis.": "A window has opened: follow the steps to sign in to Claude, then ask Jarvis again."
 }

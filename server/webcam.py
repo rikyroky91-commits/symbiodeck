@@ -13,6 +13,9 @@ Perché per nome e non per indice:
   3. **OpenCV DirectShow / V4L2 fallback**.
 - Quando non c'è una preferenza salvata, le webcam presenti nella lista Media Foundation (fisiche) vengono
   provate prima di quelle solo virtuali.
+- Una virtuale non si prova mai da sola se ce n'è una fisica, e prima di aprirla qui dentro la si apre in un processo a
+  parte: «Camera (NVIDIA Broadcast)» fa cadere avdevice con 0xC0000005, e il 2026-12-25 si è portata dietro il pannello.
+- Al buio (stanza con la luce spenta, luminosità media 20 su 255) la webcam fisica va usata lo stesso: le mani si vedono.
 """
 from __future__ import annotations
 
@@ -30,6 +33,8 @@ DIFF_FERMA = 0.05       # variazione media minima tra due frame di una camera vi
 SECONDI_FERMA = 2.5     # immagine identica oltre questo tempo = camera bloccata
 SECONDI_SALTA = 30.0    # tempo di esclusione dopo un errore/blocco
 PAZIENZA_PREF = 4.0     # secondi di attesa se la camera preferita è momentaneamente occupata
+LUCE_POCA = 45.0        # luminosità media (0-255) sotto cui si avvisa: le mani si seguono, ma peggio
+PROVA_VIRTUALE_S = 10.0 # quanto può durare la prova a parte di una webcam virtuale
 RISCALDAMENTO = 3.0     # secondi massimi per il primo frame di Media Foundation
 
 _blocco = threading.Lock()
@@ -403,11 +408,11 @@ def _cambia(a, b) -> bool:
     return a.shape == b.shape and float(np.abs(a - b).mean()) > DIFF_FERMA
 
 
-def sta_filmando(cap, tentativi: int = 16) -> bool:
-    """Verifica che la camera mandi immagini vere in movimento (scarta schermate fisse, nere o otturatore)."""
+def come_filma(cap, tentativi: int = 16) -> str:
+    """"viva" (immagini vere in movimento), "buia" (si muovono ma è quasi nero: luce spenta) o "" (ferma, nera, niente)."""
     import numpy as np
     prec = None
-    mossi = 0
+    mossi = buie = 0
     for _ in range(max(4, tentativi)):
         try:
             ok, frame = cap.read()
@@ -415,13 +420,42 @@ def sta_filmando(cap, tentativi: int = 16) -> bool:
             ok, frame = False, None
         if ok and frame is not None and frame.size:
             cur = _ritaglio_centro(frame)
-            if prec is not None and float(np.std(frame)) > 10.0 and _cambia(prec, cur):
-                mossi += 1
-                if mossi >= 3:
-                    return True
+            if prec is not None and _cambia(prec, cur):
+                if float(np.std(frame)) > 10.0:
+                    mossi += 1
+                    if mossi >= 3:
+                        return "viva"
+                else:
+                    buie += 1
             prec = cur
         time.sleep(0.02)
-    return False
+    return "buia" if buie >= 3 else ""
+
+
+def sta_filmando(cap, tentativi: int = 16) -> bool:
+    """Verifica che la camera mandi immagini vere in movimento (scarta schermate fisse, nere o otturatore)."""
+    return come_filma(cap, tentativi) == "viva"
+
+
+_modi_virtuali: dict[str, str] = {}      # nome → "pyav" | "indice" | "" (nessun modo sicuro), provati una volta sola
+
+
+def _prova_a_parte(nome: str, indice: int, modo: str) -> bool:
+    """Apre la webcam in un altro processo: se il suo driver cade, cade solo quello."""
+    import subprocess
+    try:
+        r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--prova", modo, nome, str(int(indice))],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=PROVA_VIRTUALE_S, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def modo_virtuale(nome: str, indice: int) -> str:
+    if nome not in _modi_virtuali:
+        _modi_virtuali[nome] = next((m for m in ("pyav", "indice") if _prova_a_parte(nome, indice, m)), "")
+    return _modi_virtuali[nome]
 
 
 def _nome_amichevole_app(app_id: str) -> str:
@@ -520,41 +554,51 @@ class Webcam:
         self._ferma_da: float | None = None
         self._blocco = threading.Lock()
         self._fps_misurati = 0.0
+        self.luce: float | None = None                  # luminosità media 0-255 dell'ultimo secondo
         self._n_frame = 0
         self._t_fps = time.monotonic()
 
     def _ordine(self, cams: list[dict]) -> list[dict]:
+        """La scelta dell'utente, poi le fisiche. Le virtuali solo se di fisiche non ce n'è."""
         ora = time.monotonic()
         pref = indice_da_nome(self.nome_preferito, cams) if self.nome_preferito else self.indice_preferito
-        ordinata: list[dict] = []
-        if pref is not None:
-            ordinata.extend(c for c in cams if c["indice"] == pref)
-        # Preferisce camere fisiche (presenti in Media Foundation) rispetto alle virtuali
-        ordinata.extend(c for c in cams if c not in ordinata and c.get("fisica", True))
-        ordinata.extend(c for c in cams if c not in ordinata and not c.get("fisica", True))
+        ordinata = [c for c in cams if c["indice"] == pref] if pref is not None else []
+        fisiche = [c for c in cams if c.get("fisica", True)]
+        ordinata.extend(c for c in (fisiche or cams) if c not in ordinata)
         return [c for c in ordinata if self._escluse.get(c["indice"], 0.0) <= ora]
 
     def _apri_una(self, c: dict):
-        if self.veloce:
-            cap = apri_pyav(c["nome"], self.richiesta)
-            if cap is not None:
-                if sta_filmando(cap):
-                    self.modalita = "pyav"
-                    return cap
+        """(cattura, "viva"|"buia") oppure (None, "")."""
+        fisica = c.get("fisica", True)
+        modo = "" if fisica else modo_virtuale(c["nome"], c["indice"])
+        if not fisica and not modo:
+            return None, ""
+        prove = []
+        if self.veloce and (fisica or modo == "pyav"):
+            prove.append(("pyav", lambda: apri_pyav(c["nome"], self.richiesta)))
+        if self.veloce and fisica:
+            prove.append(("msmf", lambda: apri_veloce(c["indice"], self.richiesta)))
+        if fisica or modo == "indice":
+            prove.append(("dshow", lambda: apri_indice(c["indice"], self.richiesta)))
+        for nome_modo, apri in prove:
+            cap = apri()
+            if cap is None:
+                continue
+            if nome_modo == "msmf" and isinstance(cap, _CatturaPyAV):      # già provata un attimo fa
                 cap.release()
-            cap = apri_veloce(c["indice"], self.richiesta)
-            if cap is not None and not isinstance(cap, _CatturaPyAV):
-                if sta_filmando(cap):
-                    self.modalita = "msmf"
-                    return cap
-                cap.release()
-        cap = apri_indice(c["indice"], self.richiesta)
-        if cap is not None and sta_filmando(cap):
-            self.modalita = "dshow"
-            return cap
-        if cap is not None:
+                continue
+            come = come_filma(cap)
+            if come == "viva" or (come == "buia" and fisica):
+                self.modalita = nome_modo
+                return cap, come
             cap.release()
-        return None
+        return None, ""
+
+    def _tieni(self, c: dict, cap) -> bool:
+        self.cap, self.indice, self.nome = cap, c["indice"], c["nome"]
+        self._prec, self._ferma_da = None, None
+        self._t_fps, self._n_frame = time.monotonic(), 0
+        return True
 
     def apri(self) -> bool:
         with self._blocco:
@@ -567,26 +611,31 @@ class Webcam:
                 if entry is not None:
                     scadenza = time.monotonic() + PAZIENZA_PREF
                     while True:
-                        cap = self._apri_una(entry)
-                        if cap is not None:
-                            self.cap, self.indice, self.nome = cap, pref, entry["nome"]
-                            self._prec, self._ferma_da = None, None
-                            self._t_fps, self._n_frame = time.monotonic(), 0
-                            return True
-                        if time.monotonic() >= scadenza:
+                        cap, _come = self._apri_una(entry)
+                        if cap is not None:             # scelta dall'utente: va bene anche al buio
+                            return self._tieni(entry, cap)
+                        if time.monotonic() >= scadenza or _modi_virtuali.get(entry["nome"]) == "":
                             self._escluse[pref] = time.monotonic() + SECONDI_SALTA / 3
                             break
                         time.sleep(0.35)
+            buia = None                                 # la prima fisica al buio: si usa se nessuna vede meglio
             for c in self._ordine(cams):
                 if c["indice"] == pref:
                     continue
-                cap = self._apri_una(c)
+                cap, come = self._apri_una(c)
+                if cap is not None and come == "viva":
+                    if buia is not None:
+                        buia[1].release()
+                    return self._tieni(c, cap)
+                if cap is not None and buia is None:
+                    buia = (c, cap, self.modalita)
+                    continue
                 if cap is not None:
-                    self.cap, self.indice, self.nome = cap, c["indice"], c["nome"]
-                    self._prec, self._ferma_da = None, None
-                    self._t_fps, self._n_frame = time.monotonic(), 0
-                    return True
+                    cap.release()
                 self._escluse[c["indice"]] = time.monotonic() + SECONDI_SALTA
+            if buia is not None:
+                self.modalita = buia[2]
+                return self._tieni(buia[0], buia[1])
             return False
 
     def leggi(self):
@@ -609,6 +658,8 @@ class Webcam:
         else:
             self._ferma_da = None
         self._prec = cur
+        if self._n_frame == 0:                          # una volta al secondo circa
+            self.luce = float(frame[::16, ::16].mean())
         self._n_frame += 1
         dt = ora - self._t_fps
         if dt >= 1.0:
@@ -624,6 +675,7 @@ class Webcam:
             "nome": self.nome,
             "modalita": self.modalita,
             "fps": self._fps_misurati,
+            "poca_luce": self.cap is not None and self.luce is not None and self.luce < LUCE_POCA,
             "occupata_da": occupata_da() if self.cap is None else "",
         }
 
@@ -644,3 +696,16 @@ class Webcam:
             self.modalita = ""
             self._prec = None
             self._ferma_da = None
+
+
+def _prova(modo: str, nome: str, indice: int) -> int:
+    cap = apri_pyav(nome) if modo == "pyav" else apri_indice(indice, (1280, 720, 30))
+    if cap is None:
+        return 2
+    visti = sum(1 for _ in range(8) if cap.read()[0])
+    cap.release()
+    return 0 if visti >= 3 else 3
+
+
+if __name__ == "__main__" and len(sys.argv) == 5 and sys.argv[1] == "--prova":
+    sys.exit(_prova(sys.argv[2], sys.argv[3], int(sys.argv[4])))

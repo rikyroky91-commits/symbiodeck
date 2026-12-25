@@ -181,6 +181,10 @@
   }
 
   // ------------------------------------------------------------ eventi dal PC
+  function impostaClaude(ok) {
+    chip("j-chip-pc", ok ? "PC ✓" : "CLAUDE ✕", ok);
+    window.dispatchEvent(new CustomEvent("jarvis-claude", { detail: ok }));
+  }
   function evento(d) {
     if (d.tutto) {
       var s = d.tutto;
@@ -194,7 +198,7 @@
       impostaUltron(s.ultron);
       mostraConferma(s.conferma);
       $("j-azione").textContent = s.azione || "";
-      chip("j-chip-pc", s.claude ? "PC ✓" : "CLAUDE ✕", !!s.claude);
+      impostaClaude(!!s.claude && s.claude_accesso !== false);
       (s.schede || []).forEach(mostraScheda);
       aggiornaChip(s.tablet);
       disegnaImpostazioni();
@@ -202,6 +206,7 @@
     }
     if (d.sottofondo !== undefined) { sottofondo = !!d.sottofondo; impostaStato(stato); }
     if (d.stato) impostaStato(d.stato);
+    if (d.claude_accesso !== undefined) impostaClaude(d.claude_accesso);
     if (d.allarme) impostaAllarme(d.allarme);
     if (d.ultron) impostaUltron(d.ultron);
     if (d.ultron_suono && aperto) caricaUltron();      // un suono nuovo: la lista degli eventi si aggiorna
