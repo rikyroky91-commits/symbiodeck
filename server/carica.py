@@ -9,7 +9,12 @@ rimette quello giusto (se il kernel riaccende la carica da solo, al giro dopo si
 
 In config.json: "limite_carica": {"massimo": 87, "minimo": 80}, oppure false per spegnerlo (la carica si
 riaccende). Senza cavo, senza adb o senza il file (un altro dispositivo, per esempio il Quest) non fa nulla.
+
+La carica ferma non deve mai dipendere solo dal PC: il 2026-12-25 adb via cavo si è bloccato alle 16:41 con la carica
+ferma, nessuno l'ha più riaccesa e il tablet si è spento da scarico. Ora chi ferma la carica lascia sul tablet una
+guardia (un piccolo script) che al minimo la riaccende da sola, e se il cavo c'è ma adb non risponde lo si riavvia.
 """
+import ctypes
 import os
 import shutil
 import subprocess
@@ -21,6 +26,10 @@ LIVELLO = "/sys/class/power_supply/battery/capacity"
 SENZA_FINESTRA = 0x08000000 if os.name == "nt" else 0
 OGNI = 60            # secondi tra un controllo e l'altro
 RIPROVA_ROOT = 600   # se "adb root" non va, si riprova dopo 10 minuti
+GIRI_BLOCCATO = 3    # cavo collegato ma adb muto per tanti giri di fila: si riavvia il server adb del PC...
+RIPROVA_ADB = 900    # ...al massimo ogni quarto d'ora
+GUARDIA = "/data/local/tmp/symbiodeck-carica.sh"
+GUARDIA_PID = "/data/local/tmp/symbiodeck-carica.pid"
 
 
 def trova_adb():
@@ -44,6 +53,32 @@ def soglie(cfg):
     return massimo, minimo
 
 
+def comando_guardia(minimo):
+    """Avvia sul tablet (da root) la guardia che riaccende la carica al minimo anche se il PC non c'è più. Se gira già
+    non fa nulla. Esce dal gruppo di adbd (/acct), se no Android la chiude ogni volta che il debug USB si riavvia."""
+    righe = ["echo $$ > /acct/cgroup.procs", f"echo $$ > {GUARDIA_PID}",
+             f'while [ "$(cat {LIVELLO})" -gt {int(minimo)} ] && [ "$(cat {NODO})" = disabled ]; do sleep 60; done',
+             f"echo enabled > {NODO}", f"rm -f {GUARDIA_PID}"]
+    script = " ".join(f"'{r}'" for r in righe)
+    return (f"P=$(cat {GUARDIA_PID} 2>/dev/null); if [ -n \"$P\" ] && grep -q symbiodeck-carica /proc/$P/cmdline "
+            f"2>/dev/null; then echo viva; else printf '%s\\n' {script} > {GUARDIA}; "
+            f"setsid nohup sh {GUARDIA} >/dev/null 2>&1 & sleep 1; echo avviata; fi")
+
+
+def adb_sul_cavo():
+    """Windows vede un dispositivo con il debug USB collegato? (l'interfaccia che usa anche adb.exe)."""
+    if os.name != "nt":
+        return False
+    try:
+        guid = (ctypes.c_ubyte * 16)(0xD4, 0xE0, 0x2F, 0xF7, 0xCB, 0xCB, 0x7D, 0x40, 0x88, 0x14, 0x9E, 0xD6, 0x73, 0xD0,
+                                     0xDD, 0x6B)
+        n = ctypes.c_ulong(0)
+        esito = ctypes.windll.cfgmgr32.CM_Get_Device_Interface_List_SizeW(ctypes.byref(n), guid, None, 0)
+        return esito == 0 and n.value > 1        # 1 = elenco vuoto (solo lo zero finale)
+    except (AttributeError, OSError):
+        return False
+
+
 def decidi(livello, massimo, minimo):
     """True = carica accesa, False = ferma, None = lasciala com'è (si è tra le due soglie)."""
     if livello >= massimo:
@@ -54,7 +89,7 @@ def decidi(livello, massimo, minimo):
 
 
 class Limitatore(threading.Thread):
-    def __init__(self, cfg, log, esegui=None, adb=None):
+    def __init__(self, cfg, log, esegui=None, adb=None, sul_cavo=None):
         super().__init__(daemon=True, name="limite-carica")
         self.cfg, self.log = cfg, log
         self._esegui = esegui or self._esegui_vero
@@ -62,6 +97,9 @@ class Limitatore(threading.Thread):
         self._root_alle = {}      # seriale -> ultimo "adb root" provato
         self.stato = {}           # seriale -> {"livello", "carica", "alle"}: per i registri e le prove
         self._annunciato = set()
+        self._sul_cavo = sul_cavo or adb_sul_cavo
+        self._bloccato, self._riavvio_adb = 0, None
+        self._guardia_ko = set()
 
     # ------------------------------------------------------------ adb
     def _esegui_vero(self, argomenti, attesa=15):
@@ -76,12 +114,37 @@ class Limitatore(threading.Thread):
         except (OSError, subprocess.TimeoutExpired) as e:
             return -1, repr(e)
 
+    def _sblocca(self, uscita, pronti):
+        """Il cavo c'è ma adb non parla col tablet («write terminated» ogni 10 s): si riavvia il server adb del PC."""
+        if pronti or "unauthorized" in uscita or not self._sul_cavo():
+            self._bloccato = 0
+            return
+        self._bloccato += 1
+        ora = time.monotonic()
+        if self._bloccato < GIRI_BLOCCATO or (self._riavvio_adb is not None and ora - self._riavvio_adb < RIPROVA_ADB):
+            return
+        self._riavvio_adb, self._bloccato = ora, 0
+        self.log("limite carica: il tablet è sul cavo ma adb non risponde: riavvio adb sul PC")
+        self._esegui(["kill-server"], 10)
+
+    def _lascia_guardia(self, seriale, minimo):
+        codice, uscita = self._esegui(["-s", seriale, "shell", comando_guardia(minimo)])
+        esito = uscita.strip().splitlines()[-1:] if codice == 0 else []
+        if esito == ["avviata"]:
+            self.log(f"limite carica: guardia sul tablet, riaccende la carica al {minimo}% anche senza il PC")
+        elif esito != ["viva"] and seriale not in self._guardia_ko:
+            self._guardia_ko.add(seriale)
+            self.log("limite carica: la guardia sul tablet non parte:", uscita.strip()[-120:])
+        return esito in (["avviata"], ["viva"])
+
     def dispositivi(self):
         codice, uscita = self._esegui(["devices"])
         if codice != 0:
             return []
-        return [r.split()[0] for r in uscita.splitlines()[1:] if r.strip().endswith("\tdevice") or
-                (len(r.split()) == 2 and r.split()[1] == "device")]
+        pronti = [r.split()[0] for r in uscita.splitlines()[1:] if r.strip().endswith("\tdevice") or
+                  (len(r.split()) == 2 and r.split()[1] == "device")]
+        self._sblocca(uscita, [s for s in pronti if not s.startswith("emulator-")])
+        return pronti
 
     def leggi(self, seriale):
         """(uid, livello, carica accesa) o None se questo dispositivo non ha il caricatore del tablet."""
@@ -115,6 +178,8 @@ class Limitatore(threading.Thread):
                          f"{'accesa' if accesa else 'ferma'}" +
                          (f" (si ferma da {limiti[0]}%, riparte da {limiti[1]}%)" if limiti else " (limitatore spento)"))
             if voluto is None or voluto == accesa:
+                if not accesa and uid == 0 and limiti:
+                    self._lascia_guardia(seriale, limiti[1])       # se gira già non fa nulla
                 continue
             if uid != 0:
                 if time.time() - self._root_alle.get(seriale, 0) < RIPROVA_ROOT:
@@ -131,6 +196,8 @@ class Limitatore(threading.Thread):
             if self._scrivi(seriale, voluto):
                 self.stato[seriale]["carica"] = voluto
                 self.log(f"limite carica: tablet al {livello}%, carica {'riaccesa' if voluto else 'fermata'}")
+                if not voluto:
+                    self._lascia_guardia(seriale, limiti[1])
             else:
                 self.log("limite carica: non riesco a scrivere", NODO)
 

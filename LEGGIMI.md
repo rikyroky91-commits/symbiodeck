@@ -2938,7 +2938,7 @@ volte la strada della mano nei due versi, nessun file preso. **Non provato**: co
 Richiesta: «l app nel tablet non funziona il tablet ha il monitor spento e jarvis non funziona con il microfono della webcam».
 
 - **Tablet**: alle 21:58:17 è sparito dal cavo USB (solo lui: nessun altro dispositivo si è mosso) e subito dopo dal Wi-Fi. Dal
-  PC non si raggiunge più: va riacceso a mano. Perché si sia spento non si sa. Tre secondi dopo il pannello è caduto per la
+  PC non si raggiunge più: va riacceso a mano (causa trovata dopo: sezione qui sotto). Tre secondi dopo il pannello è caduto per la
   webcam al buio (già corretto), quindi il tablet non avrebbe comunque trovato il PC.
 - **Jarvis** ascoltava e parlava solo dal tablet (`microfono` e `casse` = "tablet"): sparito quello, muto. Ora la guardia
   dell'audio (`Jarvis._guardia_audio`, ogni 3 s) passa la voce alle casse del PC dopo 20 s senza tablet e la riporta sul tablet
@@ -2948,3 +2948,19 @@ Richiesta: «l app nel tablet non funziona il tablet ha il monitor spento e jarv
 
 **Provato**: microfono della webcam vero, aperto in 0,3 s, 12,2 blocchi al secondo su 12,5. **Non provato**: il ritorno del tablet
 vero, la ripresa dopo una sospensione vera.
+
+## Perché il tablet si era spento: carica ferma e adb bloccato (2026-12-25, notte)
+
+Richiesta: «ho dovuto forzare ora si accende ma non trova il pc». Riacceso, ci ha messo circa un minuto: adb via cavo era
+bloccato (l'app ha riavviato il debug USB da sola) e il Wi-Fi era rimasto giù dopo il riavvio forzato (`svc wifi disable/enable`).
+
+- **Causa quasi certa**: il limite di carica teneva la carica ferma dal 24 sera; dalle 16:41 del 25 adb falliva ogni 10 secondi
+  (`%TEMP%/adb.log`: circa 1.700 errori fino alle 21:58), quindi all'80% nessuno l'ha riaccesa. Al ritorno la batteria era al 26%
+  dopo un'ora di carica.
+- **Guardia sul tablet** (`carica.comando_guardia`): chi ferma la carica lascia un piccolo script da root che al minimo la riaccende
+  anche senza PC. Esce dal gruppo di adbd (`/acct/cgroup.procs`), se no morirebbe a ogni riavvio del debug USB.
+- **adb bloccato**: se Windows vede il debug USB sul cavo ma adb non ha dispositivi per 3 giri, il pannello riavvia il server adb
+  del PC (al massimo ogni quarto d'ora).
+
+**Provato sul tablet vero**: la guardia sopravvive a due riavvii di adbd e riaccende la carica da sola. **Non provato**: lo sblocco di
+adb dal PC durante un blocco vero (non si riproduce a comando).

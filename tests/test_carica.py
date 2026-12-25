@@ -24,6 +24,10 @@ class AdbFinto:
         if resto == ["wait-for-device"]:
             return 0, ""
         comando = resto[1]
+        if carica.GUARDIA in comando and seriale == "T1":
+            assert self.root, "la guardia scrive da root"
+            prima, self.guardia = getattr(self, "guardia", False), True
+            return 0, "viva\n" if prima else "avviata\n"
         if seriale == "Q1":
             return 1, "2000\n87\ncat: /sys/devices/...: No such file or directory\n"
         if comando.startswith("id -u"):
@@ -38,6 +42,46 @@ class AdbFinto:
 
 def limitatore(adb, cfg=None):
     return carica.Limitatore(cfg or {}, log=lambda *a: None, esegui=adb)
+
+
+def test_la_guardia_resta_sul_tablet_quando_la_carica_e_ferma():
+    """2026-12-25: adb bloccato con la carica ferma, il tablet si è scaricato del tutto."""
+    adb, detti = AdbFinto(96), []
+    lim = carica.Limitatore({}, log=lambda *a: detti.append(" ".join(map(str, a))), esegui=adb, sul_cavo=lambda: True)
+    lim.giro()
+    assert not adb.accesa and adb.guardia
+    adb.guardia, adb.livello = False, 85                 # tablet riavviato: la guardia non c'è più
+    lim.giro()
+    assert adb.guardia and sum("guardia" in d for d in detti) == 2
+    comando = carica.comando_guardia(80)
+    assert "-gt 80" in comando and f"echo enabled > {carica.NODO}" in comando and "disabled ]" in comando
+
+
+def test_senza_carica_ferma_niente_guardia():
+    adb = AdbFinto(60, root=True)
+    limitatore(adb).giro()
+    assert adb.accesa and not getattr(adb, "guardia", False)
+
+
+def test_cavo_collegato_ma_adb_muto_si_riavvia_adb():
+    comandi, uscita = [], ["List of devices attached\nemulator-5590\tdevice\n04218\toffline\n\n"]
+
+    def esegui(argomenti, attesa=15):
+        comandi.append(argomenti)
+        return (0, uscita[0]) if argomenti == ["devices"] else (1, "")
+    cavo = [True]
+    lim = carica.Limitatore({}, log=lambda *a: None, esegui=esegui, sul_cavo=lambda: cavo[0])
+    for _ in range(2):
+        lim.giro()
+    assert ["kill-server"] not in comandi
+    for _ in range(8):
+        lim.giro()
+    assert comandi.count(["kill-server"]) == 1, "poi si aspetta un quarto d'ora"
+    for caso, c in (("List of devices attached\n04218\tunauthorized\n", True), ("List of devices attached\n\n", False)):
+        uscita[0], cavo[0], lim._riavvio_adb, lim._bloccato = caso, c, None, 0
+        for _ in range(5):
+            lim.giro()
+    assert comandi.count(["kill-server"]) == 1, "da autorizzare, o senza cavo: non è bloccato"
 
 
 def test_soglie():
@@ -59,7 +103,7 @@ def test_ferma_al_massimo_con_adb_root():
     assert lim.stato["T1"] == {"livello": 96, "carica": False, "alle": lim.stato["T1"]["alle"]}
     adb.comandi.clear()
     lim.giro()   # già ferma: nessuna scrittura
-    assert not any("echo" in " ".join(c) for c in adb.comandi)
+    assert not any("echo" in " ".join(c) and carica.GUARDIA not in " ".join(c) for c in adb.comandi)
 
 
 def test_tra_le_soglie_non_cambia_e_al_minimo_riparte():
