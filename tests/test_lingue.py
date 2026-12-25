@@ -80,7 +80,7 @@ class _Testi(HTMLParser):
                 self.su_piu_righe.append(d.strip())
 
 
-PAGINE = ("index.html", "impostazioni.html", "configura.html", "xr.html", "app.html")
+PAGINE = ("index.html", "impostazioni.html", "configura.html", "xr.html", "app.html", "moduli.html", "holodesk.html", "automazioni.html")
 # nomi, sigle e comandi che restano uguali in ogni lingua
 UGUALI = {"1% low", "Symbiodeck", "Clip", "Portal Boost", "65 Mbps", "100 Mbps", "password", "Jarvis", "Jarvis XR", "Opus", "Sonnet",
           "Haiku", "max", "Extra", "PannelloPC.apk", "start-server.ps1 / stop-server.ps1", "1 · llama.cpp",

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SymbioDeck · Moduli, Configurazione &amp; Tutorial</title>
+<title>SymbioDeck · Strumenti</title>
 <link rel="icon" href="/icone/jarvis-xr-192.png">
 <style>
   :root { --sfondo:#141416; --card:#1D1D21; --bordo:rgba(255,255,255,.09); --testo:#F4F4F5; --tenue:#94949D;
@@ -34,46 +34,47 @@
   }
   .meter { width: 140px; height: 10px; background: #141416; border-radius: 999px; overflow: hidden; border: 1px solid var(--bordo); }
   .meter > div { height: 100%; width: 0%; background: var(--ok); transition: width .15s; }
-  .tut-box { border-left: 3px solid var(--acc); padding: 8px 12px; background: rgba(53,200,255,.06); border-radius: 0 8px 8px 0; font-size: 13px; color: #d4d4d8; margin-top: 8px; }
+  .tut-box { font-size: 14px; color: #b9b9c1; margin-top: 10px; max-width: 74ch; }
+  .dentro-app h1, .dentro-app .sub, .dentro-app #griglia-moduli { display: none; }
   .msg { font-size: 12.5px; color: var(--ok); min-height: 18px; margin-top: 6px; }
 </style>
 <script src="/lingue.js"></script>
 </head>
 <body>
 <div class="wrap">
-  <h1>Moduli unificati, Configurazione &amp; Tutorial</h1>
-  <p class="sub">Maverick, Turbo, Holo Desk e Face Lock fanno parte di un unico motore modulare. Attiva solo ciò che ti serve e prova ogni funzione dal vivo.</p>
+  <h1>Strumenti</h1>
+  <p class="sub">Webcam, microfono, meteo, ore di silenzio, Face Lock e ricerche: ogni riquadro si prova subito, da qui.</p>
 
   <section class="griglia" id="griglia-moduli"></section>
 
   <section class="sez" id="tutorial-webcam">
-    <h2>Webcam PC (Holo Desk &amp; Face Lock)</h2>
+    <h2>Webcam del PC</h2>
     <div class="riga">
       <select id="sel-webcam" style="min-width:260px"></select>
-      <button id="btn-salva-webcam" class="btn blu">Salva webcam</button>
+      <button id="btn-salva-webcam" class="btn blu">Usa questa</button>
       <button id="btn-apri-hd" class="btn on">Apri Holo Desk</button>
-      <button id="btn-apri-hd-demo" class="btn">Prova Demo Mouse</button>
+      <button id="btn-apri-hd-demo" class="btn">Prova senza webcam</button>
     </div>
     <div id="info-webcam" class="msg" style="color:var(--tenue)"></div>
-    <div class="tut-box"><b>Tutorial rapido:</b> le webcam <b>fisiche</b> vengono elencate prima di quelle virtuali (OBS, Quest, NVIDIA Broadcast). La cattura usa PyAV DirectShow MJPG a ~30 fps e si spegne appena chiudi Holo Desk.</div>
+    <div class="tut-box">La usano Holo Desk, Touch OS e Face Lock. In cima ci sono quelle vere, poi quelle create dai programmi (OBS, Quest, NVIDIA Broadcast). Si spegne appena chiudi Holo Desk.</div>
   </section>
 
   <section class="sez" id="tutorial-audio">
-    <h2>Dispositivi audio per nome (WASAPI)</h2>
+    <h2>Prova il microfono</h2>
     <div class="riga">
       <select id="sel-mic" style="min-width:260px"></select>
-      <button id="btn-prova-mic" class="btn">Test microfono</button>
+      <button id="btn-prova-mic" class="btn">Ascolta un secondo</button>
       <div class="meter"><div id="mic-bar"></div></div>
       <span id="mic-val" style="font-size:12px;color:var(--tenue)">—</span>
     </div>
-    <div class="tut-box"><b>Tutorial rapido:</b> i dispositivi sono salvati per <b>nome</b> e deduplicati (niente alias finti né indici che cambiano staccando le cuffie PlayStation Link).</div>
+    <div class="tut-box">Parla mentre ascolta: se la barra si muove, il microfono va bene. Quello che usa Jarvis si sceglie in Impostazioni, «Voce e ascolto».</div>
   </section>
 
   <section class="sez" id="tutorial-meteo">
-    <h2>Meteo reale (MET Norway · zero chiavi API)</h2>
+    <h2>Meteo</h2>
     <div class="riga">
-      <input id="inp-citta" type="text" placeholder="Es. Roma, Milano, Napoli">
-      <button id="btn-salva-citta" class="btn blu">Salva e verifica</button>
+      <input id="inp-citta" type="text" placeholder="La tua città">
+      <button id="btn-salva-citta" class="btn blu">Salva e prova</button>
       <span id="out-meteo" style="font-size:13px"></span>
     </div>
   </section>
@@ -86,40 +87,40 @@
       <span>A <input id="sil-a" type="time" value="07:00"></span>
       <button id="btn-salva-sil" class="btn blu">Salva</button>
     </div>
-    <div class="tut-box"><b>Come funziona:</b> silenzia gli avvisi spontanei e i check-in di Jarvis, ma lascia suonare i promemoria ad ora esatta che hai impostato tu.</div>
+    <div class="tut-box">In queste ore Jarvis non parla di sua iniziativa. I promemoria che hai messo tu suonano lo stesso.</div>
   </section>
 
   <section class="sez" id="tutorial-facelock">
-    <h2>Face Lock opzionale (YuNet + SFace + PIN PBKDF2)</h2>
+    <h2>Face Lock</h2>
     <div class="riga">
       <input id="fl-pin" type="password" inputmode="numeric" placeholder="PIN (4-12 cifre)">
-      <button id="btn-fl-pin" class="btn blu">Imposta PIN</button>
-      <button id="btn-fl-volto" class="btn">Registra volto</button>
-      <button id="btn-fl-toggle" class="btn">Attiva/Disattiva</button>
-      <button id="btn-fl-cancella" class="btn ko">Cancella dati</button>
+      <button id="btn-fl-pin" class="btn blu">1. Salva il PIN</button>
+      <button id="btn-fl-volto" class="btn">2. Registra il volto</button>
+      <button id="btn-fl-toggle" class="btn">3. Accendi o spegni</button>
+      <button id="btn-fl-cancella" class="btn ko">Cancella volto e PIN</button>
     </div>
     <div id="fl-stato" class="msg"></div>
-    <div class="tut-box"><b>Sicurezza:</b> spento di default. È obbligatorio salvare prima un PIN (salvato solo come hash PBKDF2 salato, mai in chiaro) così non resti mai chiuso fuori se cambia luce o stacchi la webcam.</div>
+    <div class="tut-box">Blocca mouse e tastiera quando ti allontani e li riapre quando ti riconosce. Il PIN serve per primo: se cambia la luce o stacchi la webcam, rientri con quello. Volto e PIN restano su questo PC.</div>
   </section>
 
   <section class="sez" id="tutorial-finestre">
-    <h2>Finestre per nome &amp; Annulla</h2>
+    <h2>Finestre per nome</h2>
     <div class="riga">
-      <button id="btn-fin-elenca" class="btn">Elenca finestre</button>
-      <button id="btn-fin-annulla" class="btn">↶ Annulla ultima azione</button>
+      <button id="btn-fin-elenca" class="btn">Mostra le finestre aperte</button>
+      <button id="btn-fin-annulla" class="btn">↶ Annulla l'ultima mossa</button>
     </div>
     <div id="out-fin" class="msg" style="color:var(--tenue)"></div>
-    <div class="tut-box"><b>Come funziona:</b> non tocca mai le finestre di Jarvis né il terminale padre, compensa i bordi invisibili DWM di Windows 11 e rilegge la posizione per verificare davvero che la finestra si sia mossa.</div>
+    <div class="tut-box">A voce: «affianca Firefox a sinistra», «riduci Discord», «metti Spotify sull'altro monitor». Con «annulla» la finestra torna dov'era.</div>
   </section>
 
   <section class="sez" id="tutorial-compiti">
-    <h2>Compiti in background &amp; Ricerca profonda</h2>
+    <h2>Ricerche in sottofondo</h2>
     <div class="riga">
-      <input id="inp-compito" type="text" placeholder="Es. Confronta le migliori cuffie gaming wireless" style="flex:1;min-width:260px">
+      <input id="inp-compito" type="text" placeholder="Es. confronta le migliori cuffie senza fili" style="flex:1;min-width:260px">
       <button id="btn-comp-crea" class="btn blu">Avvia ricerca</button>
     </div>
     <div id="out-compiti" style="font-size:12.5px;color:var(--tenue);margin-top:8px"></div>
-    <div class="tut-box"><b>Sicurezza:</b> gli agenti web non ricevono mai accesso alla memoria personale e verificano letteralmente ogni citazione nel testo della pagina letta.</div>
+    <div class="tut-box">Un agente legge più pagine e controlla ogni citazione; il risultato arriva nella pagina Jarvis. Non vede mai i ricordi che Jarvis ha di te.</div>
   </section>
 </div>
 <script>
@@ -128,6 +129,8 @@
   var chiave = location.hash.slice(1) || new URLSearchParams(location.search).get("t") || "";
   var $ = function (id) { return document.getElementById(id); };
   var H = function () { return chiave ? { "X-Token": chiave, "Content-Type": "application/json" } : { "Content-Type": "application/json" }; };
+  var P = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); };
+  if (window.parent !== window) document.body.className = "dentro-app";   // nell'app il titolo e l'elenco ci sono già
   var getJ = function (u) { return fetch(u + (u.indexOf("?") >= 0 ? "&" : "?") + "t=" + encodeURIComponent(chiave)).then(function (r) { return r.json(); }); };
   var postJ = function (u, b) { return fetch(u, { method: "POST", headers: H(), body: JSON.stringify(b || {}) }).then(function (r) { return r.json(); }); };
 
@@ -167,10 +170,10 @@
     }
     $("inp-citta").value = d.citta_meteo || "Roma";
     var fl = st.facelock || {};
-    $("fl-stato").textContent = "Stato: " + (fl.abilitato ? "ATTIVO" : "spento") +
+    $("fl-stato").textContent = "Face Lock: " + (fl.abilitato ? "acceso" : "spento") +
       " · PIN: " + (fl.ha_pin ? "impostato" : "mancante") +
       " · Volto: " + (fl.ha_volto ? "registrato" : "non registrato") +
-      " · Modelli ONNX: " + (fl.modelli_pronti ? "pronti" : "mancanti");
+      (fl.modelli_pronti ? "" : " · mancano i file del riconoscimento (si scaricano accendendo Holo Desk)");
   }
 
   function carica() {
@@ -178,19 +181,19 @@
     getJ("/api/webcam").then(function (d) {
       var sel = $("sel-webcam");
       sel.innerHTML = (d.webcam || []).map(function (c) {
-        return '<option value="' + c.nome + '"' + (c.nome === d.scelta ? ' selected' : '') + '>' +
-          (c.fisica ? '● ' : '○ ') + c.nome + (c.fisica ? ' (fisica)' : ' (virtuale)') + '</option>';
+        return '<option value="' + P(c.nome) + '"' + (c.nome === d.scelta ? ' selected' : '') + '>' +
+          (c.fisica ? '● ' : '○ ') + P(c.nome) + (c.fisica ? '' : ' (virtuale)') + '</option>';
       }).join("");
       $("info-webcam").textContent = d.occupata_da ? "Occupata ora da: " + d.occupata_da : "Webcam pronta e libera.";
     }).catch(function () {});
     getJ("/api/audio-dispositivi").then(function (d) {
       $("sel-mic").innerHTML = '<option value="">Predefinito di sistema</option>' +
-        ((d.microfoni || []).map(function (m) { return '<option value="' + m.nome + '">' + m.nome + '</option>'; }).join(""));
+        ((d.microfoni || []).map(function (m) { return '<option value="' + P(m.nome) + '">' + P(m.nome) + '</option>'; }).join(""));
     }).catch(function () {});
     getJ("/api/compiti").then(function (d) {
       var l = (d && d.compiti) || [];
       $("out-compiti").innerHTML = l.length
-        ? l.slice(0, 6).map(function (c) { return "<div>• <b>" + c.titolo + "</b> — " + c.stato + " (" + c.agente + ")</div>"; }).join("")
+        ? l.slice(0, 6).map(function (c) { return "<div>• <b>" + P(c.titolo) + "</b> — " + P(c.stato) + "</div>"; }).join("")
         : "Nessun compito in coda.";
     }).catch(function () {});
   }
@@ -203,7 +206,7 @@
     postJ("/api/audio-dispositivi/prova", { nome: $("sel-mic").value }).then(function (r) {
       if (r.ok) {
         $("mic-bar").style.width = Math.min(100, Math.round(r.rms * 400)) + "%";
-        $("mic-val").textContent = "RMS " + r.rms;
+        $("mic-val").textContent = (r.rms > 0.01 ? "ti sento" : "non sento niente");
       } else $("mic-val").textContent = r.errore || "errore";
     });
   };
@@ -219,14 +222,14 @@
   };
   $("btn-fl-pin").onclick = function () {
     postJ("/api/facelock/pin", { pin: $("fl-pin").value }).then(function (r) {
-      $("fl-stato").textContent = r.ok ? "PIN salvato (PBKDF2 salato)." : r.errore;
+      $("fl-stato").textContent = r.ok ? "PIN salvato." : r.errore;
       $("fl-pin").value = "";
       carica();
     });
   };
   $("btn-fl-volto").onclick = function () {
     postJ("/api/facelock/registra", {}).then(function (r) {
-      $("fl-stato").textContent = r.ok ? "Volto registrato in locale." : r.errore;
+      $("fl-stato").textContent = r.ok ? "Volto registrato su questo PC." : r.errore;
       carica();
     });
   };

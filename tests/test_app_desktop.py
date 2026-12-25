@@ -75,8 +75,14 @@ def test_config_senza_file_e_argomenti():
 def test_pagina_dell_app():
     html = (RADICE / "web" / "app.html").read_text(encoding="utf-8")
     for pezzo in ('id="jarvis-posto"', 'data-pagina="pannello"', 'data-pagina="configura"', 'id="maverick"',
-                  'id="turbo"', "JARVIS_DESKTOP", '"/impostazioni#"', '"/configura#"'):
+                  'id="turbo"', 'src="/app.js"', 'src="/app-guida.js"', 'id="suggerimento"'):
         assert pezzo in html, pezzo
+    app = (RADICE / "web" / "app.js").read_text(encoding="utf-8")
+    assert "JARVIS_DESKTOP = true" in app
+    for pagina in ("/impostazioni", "/configura", "/moduli", "/holodesk", "/automazioni"):
+        assert '"' + pagina in app, pagina
+    for scheda in app_desktop.SCHEDE:       # ogni scheda che il PC sa aprire esiste nella pagina
+        assert 'id="p-' + scheda + '"' in html, scheda
     js = (RADICE / "web" / "jarvis.js").read_text(encoding="utf-8")
     assert 'id="j-maverick"' in js and 'id="j-turbo"' in js
     assert 'cambia("pilota_attivo"' in js, "Maverick è il pilota (pilota_attivo)"

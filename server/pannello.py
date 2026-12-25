@@ -2232,10 +2232,16 @@ class Gestore(BaseHTTPRequestHandler):
         if getattr(self.server, "xr", False) and not (q or {}).get("tablet"):
             pagine.update({"/": "xr.html", "": "xr.html"})
         nome = pagine.get(percorso, percorso.lstrip("/"))
-        f = (WEB / nome).resolve()
-        if WEB.resolve() not in f.parents or not f.is_file():
+        radice, tipi = WEB, TIPI
+        if nome.startswith("foto/"):       # le stesse foto e clip della pagina della repo (docs/), solo immagini
+            radice, nome = WEB.parent / "docs", nome[5:]
+            tipi = {".png": "image/png", ".gif": "image/gif", ".jpg": "image/jpeg"}
+            if Path(nome).suffix.lower() not in tipi:
+                return self.manda(404, "non trovato", "text/plain")
+        f = (radice / nome).resolve()
+        if radice.resolve() not in f.parents or not f.is_file():
             return self.manda(404, "non trovato", "text/plain")
-        self.manda(200, f.read_bytes(), TIPI.get(f.suffix, "application/octet-stream"))
+        self.manda(200, f.read_bytes(), tipi.get(f.suffix.lower(), "application/octet-stream"))
 
     def flusso(self, token="", livello="tablet"):
         """Server-Sent Events: una lettura al secondo, finché il tablet resta collegato (e la sua chiave vale: dopo

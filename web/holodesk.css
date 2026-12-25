@@ -9,6 +9,7 @@
   --ambra: #ffb341;
   --ok: #3ddc97;
   --ko: #ff4d5e;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html { touch-action: pan-x pan-y; }   /* due mani sulla pagina: niente zoom del browser */
@@ -54,19 +55,28 @@ button { cursor: pointer; }
   background: rgba(20, 20, 22, 0.90); border: 1px solid var(--bordo);
   border-radius: 22px; backdrop-filter: blur(14px); z-index: 40;
   /* finestra stretta: le pillole vanno a capo invece di scorrere con una barra grigia sotto */
-  max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: center; row-gap: 6px;
+  /* width: con left 50% la barra poteva usare solo mezzo schermo, e andava a capo anche quando ci stava */
+  width: max-content; max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: center; row-gap: 6px;
 }
 .marca { font-weight: 700; letter-spacing: 1.5px; font-size: 11.5px; padding: 0 8px; color: var(--acc); white-space: nowrap; }
 .pillola {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px;
   border: 1px solid var(--bordo); background: #202024; color: var(--testo);
-  border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600;
+  border-radius: 999px; padding: 6px 15px; font-size: 13.5px; font-weight: 600;
   white-space: nowrap; transition: background .14s, border-color .14s, color .14s;
 }
 .pillola:hover { border-color: rgba(255,255,255,.28); }
 .pillola.si { background: var(--ambra); color: #1A0E00; border-color: transparent; }
 .pillola.si-blu { background: var(--acc); color: #05202b; border-color: transparent; }
 .pillola.pericolo { border-color: rgba(255,77,94,.45); color: #ffd2d7; }
+.barra-altro {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 2; width: min(440px, calc(100vw - 24px));
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px;
+  background: rgba(24, 24, 28, 0.98); border: 1px solid var(--bordo); border-radius: 18px; box-shadow: 0 20px 50px rgba(0,0,0,.55);
+}
+.barra-altro[hidden] { display: none; }
+.barra-altro .pillola { min-height: 46px; border-radius: 12px; }
+#hud-mani:empty { display: none; }
 .sep { width: 1px; height: 20px; background: var(--bordo); margin: 0 2px; flex: none; }
 .badge-cam {
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
@@ -82,6 +92,7 @@ button { cursor: pointer; }
    esatta la mette posizionaBarre() in holodesk.js, perché la barra di sopra può andare su più righe */
 .dock-pannelli {
   position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: center;
   display: flex; align-items: center; gap: 6px; padding: 6px 8px;
   background: rgba(20, 20, 22, 0.88); border: 1px solid var(--bordo);
   border-radius: 14px; backdrop-filter: blur(12px); z-index: 38;
@@ -142,7 +153,7 @@ button { cursor: pointer; }
 .meteo-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .meteo-icona { font-size: 32px; line-height: 1; }
 .meteo-temp { font-size: 24px; font-weight: 700; }
-.meteo-ore { display: flex; gap: 6px; overflow-x: auto; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.07); }
+.meteo-ore { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.07); }
 .meteo-ora { text-align: center; min-width: 44px; font-size: 11px; color: var(--tenue); }
 .meteo-ora b { display: block; color: var(--testo); font-size: 12px; }
 
@@ -181,11 +192,13 @@ button { cursor: pointer; }
 .tutorial h3 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
 .tut-passi { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .tut-passi li {
-  display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px;
-  border-radius: 8px; background: rgba(255,255,255,.03); font-size: 12px; color: var(--tenue);
+  padding: 8px 10px;
+  border-radius: 8px; background: rgba(255,255,255,.03); font-size: 13px;
 }
+.tut-passi li b { display: block; }
+.tut-passi li span { color: var(--tenue); }
 .tut-passi li.fatto { background: rgba(61,220,151,.12); color: var(--ok); }
-.tut-nota { margin-top: 8px; font-size: 11px; color: var(--tenue); }
+.tut-nota { margin-top: 10px; font-size: 12.5px; color: var(--tenue); }
 
 /* Blocco Face Lock opzionale */
 .overlay-lock {

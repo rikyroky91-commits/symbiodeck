@@ -269,7 +269,17 @@
   box-shadow: 0 0 14px rgba(255, 179, 65, .55); }
 /* app desktop (web/app.html): minimal scuro opaco stile Skydive/Codex, conversazione ariosa e composer unico */
 #jarvis.desktop { position: absolute; transform: none; transition: none; z-index: 1; }
+#jarvis.desktop { background: radial-gradient(520px 520px at 23% 46%, rgba(57, 213, 255, .07), transparent 70%), #141416; }
+#jarvis.desktop::after { display: none; }
 #jarvis.desktop .j-chiudi { display: none; }
+/* Maverick e Turbo stanno già nella barra a sinistra dell'app; a finestra stretta quella barra non c'è e restano qui */
+@media (min-width: 761px) { #jarvis.desktop .j-maverick, #jarvis.desktop .j-turbo { display: none; } }
+@media (max-width: 760px) {
+  #jarvis.desktop .j-corpo { flex-direction: column; padding: 0 10px 8px; gap: 8px; }
+  #jarvis.desktop .j-hud { width: 100%; flex: none; }
+  #jarvis.desktop #j-tela { width: 150px; height: 150px; }
+  #jarvis.desktop .j-testa > .j-chip { display: none; }
+}
 body.j-desktop #jarvis-linguetta, body.j-desktop #scia-jarvis { display: none; }
 body.j-desktop .j-lato { background: #141416; border: 0; box-shadow: none; }
 body.j-desktop .j-testata { background: #141416; border-bottom: 1px solid rgba(255,255,255,.07); padding: 10px 22px; }

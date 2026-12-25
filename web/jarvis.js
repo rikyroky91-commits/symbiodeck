@@ -882,6 +882,8 @@
     c.appendChild(riga("Clic del pilota Live", "trova: nomina il bersaglio e lo trova (UI Automation, poi Gemini), più preciso e sicuro · libere: clicca dove vede",
       scelte("coordinate_live", [["trova", "Trova"], ["libere", "Libere"]])));
     c.appendChild(riga("Pilota Gemini in streaming", "ogni azione parte appena arriva, mentre il modello scrive ancora le altre", interruttore("pilota_streaming")));
+    c.appendChild(riga("Ricontrolla prima di dire «fatto»", "se ha un dubbio guarda di nuovo lo schermo: un secondo in più, meno «fatto» sbagliati",
+      scelte("verifica_esito", [["auto", "Se ha un dubbio"], ["mai", "Mai"]])));
     c.appendChild(riga("Mouse e tastiera del pilota", "guida: usa il mouse vero · sottofondo: agisce nelle finestre e il mouse resta tuo (niente Ctrl/Alt né trascinamenti)",
       scelte("input_pilota", [["guida", "Guida"], ["sottofondo", "Sottofondo"]])));
     c.appendChild(riga("Schermo condiviso", "una sola app: il pilota vede e tocca solo l'app che era davanti, il resto è nero",

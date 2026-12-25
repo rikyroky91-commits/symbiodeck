@@ -182,7 +182,7 @@ SCELTE = {
     "modello_emergenza": ["27b", "27b-mtp"], "conferma_alta": ["tocco", "voce"],
     "profilo_modelli": profili.SCELTE, "coordinate_live": ["trova", "libere"],
     "tolleranza_puntatore": ["normale", "assistiva"], "schermo_condiviso": ["tutto", "app"],
-    "input_pilota": ["guida", "sottofondo"],
+    "input_pilota": ["guida", "sottofondo"], "verifica_esito": ["auto", "mai"],
 }
 # frasi brevi che Jarvis dice spesso: la loro voce si prepara all'avvio e si tiene (niente attesa della sintesi)
 _CIELO = {0: "sereno", 10: "poco nuvoloso", 20: "nebbia o foschia", 40: "nebbia", 50: "pioviggine",

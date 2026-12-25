@@ -6,266 +6,124 @@
 <title>Symbiodeck</title>
 <link rel="icon" href="/icone/jarvis-xr-192.png">
 <link rel="stylesheet" href="/jarvis.css">
-<!-- App desktop minimalista scura stile Skydive/Codex: sidebar snella a sinistra, area di lavoro pulita a destra -->
-<style>
-  :root { --sfondo:#141416; --sidebar:#1A1A1D; --scheda:#202024; --bordo:rgba(255,255,255,.08); --testo:#F4F4F5; --tenue:#8E8E95;
-          --acc:#35c8ff; --ok:#3ddc97; --ko:#ff4d5e; --ambra:#ffb341; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--sfondo); color: var(--testo);
-               font: 14px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
-  button, select { font: inherit; color: inherit; cursor: pointer; }
-  .shell { display: grid; grid-template-columns: 232px 1fr; height: 100vh; }
-  aside { background: var(--sidebar); border-right: 1px solid var(--bordo); display: flex; flex-direction: column;
-          padding: 16px 12px; gap: 14px; min-width: 0; }
-  .logo { padding: 4px 10px 8px; }
-  .logo b { display: block; font-weight: 700; letter-spacing: 2.5px; font-size: 14px; color: var(--testo); }
-  .logo small { display: block; font-size: 11px; color: var(--tenue); margin-top: 2px; }
-  nav { display: flex; flex-direction: column; gap: 4px; }
-  nav button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent;
-               border: 0; border-radius: 10px; padding: 9px 12px; color: var(--tenue); transition: background .14s, color .14s; }
-  nav button:hover { background: rgba(255,255,255,.05); color: var(--testo); }
-  nav button.attiva { background: #26262B; color: var(--testo); font-weight: 600; }
-  .blocco-modi { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--bordo); }
-  .blocco-modi .tit { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--tenue); padding: 0 8px 2px; }
-  .modo { display: flex; align-items: center; gap: 8px; width: 100%; border: 1px solid var(--bordo); background: var(--scheda);
-          border-radius: 10px; padding: 8px 10px; color: var(--testo); text-align: left; }
-  .modo b { font-size: 12.5px; letter-spacing: .8px; }
-  .modo small { margin-left: auto; color: var(--tenue); font-size: 11px; }
-  .modo.si { background: var(--ambra); color: #1A0E00; border-color: transparent; }
-  .modo.si small { color: #4A2C00; font-weight: 600; }
-  .modo:disabled, .modo.spento { opacity: .45; cursor: default; }
-  .spazio { flex: 1; }
-  .piede-side { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--bordo); }
-  .stato { display: flex; align-items: center; gap: 8px; color: var(--tenue); padding: 4px 8px; font-size: 12.5px; }
-  .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--ko); flex: none; }
-  .punto.vivo { background: var(--ok); }
-  .lingua-app { width: 100%; background: var(--scheda); color: var(--testo); border: 1px solid var(--bordo);
-                border-radius: 9px; padding: 7px 10px; font-size: 12.5px; }
-  main { position: relative; height: 100vh; background: var(--sfondo); overflow: hidden; }
-  .pagina { position: absolute; inset: 0; display: none; }
-  .pagina.attiva { display: block; }
-  .pagina iframe { width: 100%; height: 100%; border: 0; background: var(--sfondo); }
-  #jarvis-posto { position: absolute; inset: 0; }
-  #senza-chiave { display: none; position: absolute; inset: 0; align-items: center; justify-content: center;
-                  text-align: center; color: var(--tenue); padding: 40px; }
-  #avviso { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2A1016; color: #FFD3D9;
-            border: 1px solid rgba(255,77,94,.5); border-radius: 10px; padding: 8px 14px; display: none; z-index: 50; }
-  /* Holo Desk occupa tutta la finestra: niente barra laterale (2026-12-19, «la barra laterale scompare e resta solo
-     holo desk»); dal menu si va a schermo intero, «⟵ App» nella barra di Holo Desk torna indietro */
-  body.holo-pieno .shell { grid-template-columns: 1fr; }
-  body.holo-pieno aside { display: none; }
-  @media (max-width: 720px) { .shell { grid-template-columns: 1fr; } aside { display: none; } }
-</style>
+<link rel="stylesheet" href="/app.css">
+<!-- App desktop (rifatta il 2026-12-25): Inizio, Jarvis, Scopri, Mani e Impostazioni, con tour, guide e suggerimenti.
+     Le funzioni vengono da /funzioni.json (lo stesso catalogo di Jarvis e della pagina della repo). -->
 <script src="/lingue.js"></script>
 </head>
 <body class="j-desktop">
 <div class="shell">
   <aside>
-    <div class="logo"><b>SYMBIODECK</b><small>Maverick · Jarvis</small></div>
-    <nav>
-      <button data-pagina="jarvis">🎙️ Jarvis</button>
-      <button data-pagina="holodesk">🖐️ Holo Desk</button>
-      <button data-pagina="moduli">🧩 Moduli e Tutorial</button>
-      <button data-pagina="pannello">🖥️ Pannello e casa</button>
-      <button data-pagina="configura">🧭 Configurazione</button>
+    <div class="logo"><b data-no-tr>SYMBIODECK</b><small id="stato-riga"><span class="punto" id="punto"></span><span id="stato">Jarvis: mi collego…</span></small></div>
+    <nav id="nav" aria-label="Pagine">
+      <button data-pagina="inizio" data-icona="casa">Inizio</button>
+      <button data-pagina="jarvis" data-icona="microfono">Jarvis</button>
+      <button data-pagina="scopri" data-icona="bussola">Scopri</button>
+      <button data-pagina="mani" data-icona="mano">Mani</button>
+      <button data-pagina="regola" data-icona="cursori">Impostazioni</button>
     </nav>
-    <div class="blocco-modi">
-      <div class="tit">Sistema unificato</div>
-      <button id="maverick" class="modo" disabled title="Modalità Maverick: il pilota usa mouse, tastiera e finestre per nome sullo schermo del PC.">
-        <span>✈</span><b>MAVERICK</b><small id="maverick-stato">spenta</small></button>
-      <button id="turbo" class="modo" disabled title="Turbo, la marcia veloce di Maverick: apri, clicca, scrivi… vanno dritti al pilota.">
-        <span>⚡</span><b>TURBO</b><small id="turbo-stato">spento</small></button>
-      <button id="holodesk-btn" class="modo" title="Holo Desk sul monitor principale: webcam PC + mani ONNX + tutte le capacità di Maverick.">
-        <span>🖐️</span><b>HOLO DESK</b><small id="holodesk-stato">spento</small></button>
-      <button id="touchos-btn" class="modo" title="Touch OS: comanda tutto Windows con le mani come un monitor touch (overlay trasparente).">
-        <span>🖥️</span><b>TOUCH OS</b><small id="touchos-stato">spento</small></button>
-      <button id="facelock-btn" class="modo" title="Face Lock opzionale (YuNet+SFace + PIN PBKDF2): spento di default.">
-        <span>🔒</span><b>FACE LOCK</b><small id="facelock-stato">spento</small></button>
+    <div class="blocco-modi" id="modi">
+      <div class="tit">Accendi e spegni</div>
+      <button id="maverick" class="modo" role="switch" aria-checked="false" disabled title="Maverick usa mouse e tastiera al posto tuo quando glielo chiedi.">
+        <b>Maverick</b><small id="maverick-stato">spento</small><i></i></button>
+      <button id="turbo" class="modo" role="switch" aria-checked="false" disabled title="Turbo: i comandi brevi partono subito, senza passare dalla conversazione.">
+        <b>Turbo</b><small id="turbo-stato">spento</small><i></i></button>
+      <button id="touchos-btn" class="modo" role="switch" aria-checked="false" title="Touch OS: comandi tutto Windows con le mani davanti alla webcam. Esc due volte per uscire.">
+        <b>Touch OS</b><small id="touchos-stato">spento</small><i></i></button>
+      <button id="facelock-btn" class="modo" role="switch" aria-checked="false" title="Face Lock blocca il PC e lo riapre col tuo viso o un PIN.">
+        <b>Face Lock</b><small id="facelock-stato">spento</small><i></i></button>
     </div>
     <span class="spazio"></span>
     <div class="piede-side">
-      <div class="stato"><span class="punto" id="punto"></span><span id="stato">Jarvis: mi collego…</span></div>
-      <select id="app-lingua" class="lingua-app" title="Lingua"></select>
+      <button id="btn-tour" class="aiuto" data-icona="aiuto">Tour guidato</button>
+      <button data-pagina="automazioni" class="aiuto" data-icona="orologio">Automazioni</button>
+      <button data-pagina="pannello" class="aiuto" data-icona="tablet">Tablet e casa</button>
+      <button data-pagina="configura" class="aiuto" data-icona="chiave">Installazione</button>
+      <select id="app-lingua" class="lingua-app" title="Lingua" aria-label="Lingua"></select>
     </div>
   </aside>
   <main>
-    <div class="pagina" id="p-jarvis"><div id="jarvis-posto"></div></div>
-    <div class="pagina" id="p-holodesk"></div>
-    <div class="pagina" id="p-moduli"></div>
-    <div class="pagina" id="p-pannello"></div>
-    <div class="pagina" id="p-configura"></div>
+   <div class="pagine">
+    <section class="pagina scorri" id="p-inizio" aria-label="Inizio">
+      <div class="colonna">
+        <h1>Che cosa facciamo?</h1>
+        <form class="chiedi" id="chiedi" autocomplete="off">
+          <input id="chiedi-testo" type="text" placeholder="Scrivi a Jarvis, oppure cerca una funzione" aria-label="Scrivi a Jarvis, oppure cerca una funzione">
+          <button class="b si" type="submit">Invia</button>
+          <div id="chiedi-lista" class="chiedi-lista" hidden></div>
+        </form>
+        <div class="esempi" id="esempi"></div>
+        <div class="due">
+          <section class="riquadro" id="primi-passi">
+            <header><h2>Primi passi</h2><span id="passi-conto" class="conto"></span></header>
+            <ol id="passi"></ol>
+          </section>
+          <section class="riquadro" id="oggi">
+            <header><h2>Da provare oggi</h2></header>
+            <div id="oggi-corpo"></div>
+          </section>
+        </div>
+        <header class="testa-blocco"><h2>Le cose che userai di più</h2><button class="b" id="vedi-tutte">Vedi tutte le funzioni</button></header>
+        <div class="griglia" id="griglia-base"></div>
+      </div>
+    </section>
+    <section class="pagina" id="p-jarvis" aria-label="Jarvis"><div id="jarvis-posto"></div></section>
+    <section class="pagina scorri" id="p-scopri" aria-label="Scopri">
+      <div class="colonna larga">
+        <h1>Tutto quello che sa fare</h1>
+        <div class="barra-cerca">
+          <input id="cerca-funzioni" type="search" placeholder="Cerca: luci, timer, zoom, secondo monitor…" aria-label="Cerca una funzione">
+          <div class="filtri" id="filtri-gruppi"></div>
+        </div>
+        <div id="elenco-funzioni"></div>
+      </div>
+    </section>
+    <section class="pagina scorri" id="p-mani" aria-label="Mani">
+      <div class="colonna">
+        <h1>Comanda il PC con le mani</h1>
+        <p class="sotto">Basta una webcam. Siediti dove stai di solito, con una mano ben visibile, e calibra una volta sola.</p>
+        <div class="mani-stato" id="mani-stato" hidden><span></span><button class="b" id="mani-spegni">Spegni la webcam</button></div>
+        <div class="tre-azioni" id="mani-azioni">
+          <button class="azione" id="mani-calibra"><b>1. Calibra la tua mano</b><small>Venti secondi: quattro angoli e cinque pizzichi.</small></button>
+          <button class="azione" id="mani-touchos"><b>2. Accendi Touch OS</b><small>Le mani comandano tutto Windows, come uno schermo touch.</small></button>
+          <button class="azione" id="mani-holodesk"><b>Apri Holo Desk</b><small>La scrivania a riquadri grandi, a tutto schermo.</small></button>
+        </div>
+        <h2>I gesti</h2>
+        <div class="gesti" id="gesti"></div>
+        <h2>Come si comportano</h2>
+        <div class="riquadro" id="mani-scelte"></div>
+        <p class="sotto">Per fermare tutto: Esc due volte. Se muovi il mouse vero, le mani si mettono in pausa per due secondi.</p>
+      </div>
+    </section>
+    <section class="pagina scorri" id="p-regola" aria-label="Impostazioni">
+      <div class="colonna">
+        <h1>Impostazioni</h1>
+        <div class="barra-cerca">
+          <input id="cerca-imp" type="search" placeholder="Cerca un'impostazione: volume, conferme, privata…" aria-label="Cerca un'impostazione">
+          <label class="avanzate"><input type="checkbox" id="imp-avanzate"> Mostra anche le avanzate</label>
+        </div>
+        <div id="elenco-imp"></div>
+      </div>
+    </section>
+    <section class="pagina" id="p-holodesk" aria-label="Holo Desk"></section>
+    <section class="pagina" id="p-moduli" aria-label="Moduli"></section>
+    <section class="pagina" id="p-automazioni" aria-label="Automazioni"></section>
+    <section class="pagina" id="p-pannello" aria-label="Tablet e casa"></section>
+    <section class="pagina" id="p-configura" aria-label="Installazione"></section>
     <div id="senza-chiave"><p>Manca la chiave del PC.<br>Apri l'app dal collegamento <b>Symbiodeck</b> sul Desktop o nel menu Start.</p></div>
+   </div>
+    <div id="suggerimento" class="suggerimento" role="note">
+      <span class="lampada" data-icona="lampada"></span>
+      <span id="sug-testo"></span>
+      <button id="sug-prova" class="b">Provalo</button>
+      <button id="sug-altro" class="b">Un altro</button>
+    </div>
   </main>
 </div>
-<div id="avviso"></div>
-<script>
-(function () {
-  "use strict";
-  var chiave = location.hash.slice(1);
-  var $ = function (id) { return document.getElementById(id); };
-  if (!chiave) {
-    $("senza-chiave").style.display = "flex";
-    document.querySelector("nav").style.visibility = "hidden";
-    return;
-  }
-  // Jarvis con la chiave del PC (vale solo da questo PC) e il pannello sempre aperto dentro la finestra
-  window.JARVIS_TOKEN = chiave;
-  window.JARVIS_DESKTOP = true;
-
-  var PAGINE = {
-    holodesk: "/holodesk?tutorial=0#",
-    moduli: "/moduli#",
-    pannello: "/impostazioni#",
-    configura: "/configura#"
-  };
-  // Selettore lingua globale (tutte le 7 lingue): salva su config.json e ricarica l'intera app desktop
-  (function () {
-    var sel = $("app-lingua");
-    if (!sel) return;
-    fetch("/lingua.json").then(function (r) { return r.json(); }).then(function (d) {
-      sel.innerHTML = "";
-      (d.disponibili || [["it","Italiano"],["en","English"],["zh","中文"],["ru","Русский"],["de","Deutsch"],["fr","Français"],["es","Español"]]).forEach(function (x) {
-        var o = document.createElement("option");
-        o.value = x[0]; o.textContent = x[1];
-        if (x[0] === d.lingua) o.selected = true;
-        sel.appendChild(o);
-      });
-    }).catch(function () {});
-    sel.onchange = function () {
-      fetch("/api/lingua", {
-        method: "POST",
-        headers: { "X-Token": chiave, "Content-Type": "application/json" },
-        body: JSON.stringify({ lingua: sel.value })
-      }).then(function () { location.reload(); }).catch(function () {});
-    };
-  })();
-  var schedaPrima = "jarvis";
-  function mostra(nome) {
-    if (!$("p-" + nome)) nome = "jarvis";
-    var attuale = document.querySelector(".pagina.attiva");
-    if (attuale && attuale.id !== "p-holodesk" && attuale.id !== "p-" + nome) schedaPrima = attuale.id.slice(2);
-    document.body.classList.toggle("holo-pieno", nome === "holodesk");
-    Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
-      b.classList.toggle("attiva", b.getAttribute("data-pagina") === nome);
-    });
-    Array.prototype.forEach.call(document.querySelectorAll(".pagina"), function (p) {
-      p.classList.toggle("attiva", p.id === "p-" + nome);
-    });
-    var p = $("p-" + nome);
-    if (PAGINE[nome] && !p.firstChild) {        // le pagine si caricano la prima volta che si aprono
-      var f = document.createElement("iframe");
-      f.src = PAGINE[nome] + chiave;
-      f.allow = "fullscreen";
-      p.appendChild(f);
-    }
-    try { localStorage.setItem("app-scheda", nome); } catch (e) { /* niente memoria: si riparte da Jarvis */ }
-  }
-  Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
-    b.onclick = function () {
-      var nome = b.getAttribute("data-pagina");
-      mostra(nome);
-      if (nome === "holodesk") schermoIntero(true);        // il clic vero permette lo schermo intero
-    };
-  });
-  function schermoIntero(si) {
-    try {
-      if (si && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(function () {});
-      if (!si && document.fullscreenElement) document.exitFullscreen().catch(function () {});
-    } catch (e) { /* finestra senza schermo intero */ }
-  }
-  // dalla pagina di Holo Desk: «⟵ App» torna alla scheda di prima con la barra laterale
-  window.addEventListener("message", function (e) {
-    if (e.origin !== location.origin) return;
-    if (e.data === "holodesk-esci") { schermoIntero(false); mostra(schedaPrima); }
-    if (e.data === "holodesk-schermo-intero") schermoIntero(!document.fullscreenElement);
-  });
-  var prima = new URLSearchParams(location.search).get("scheda");   // l'installazione apre la Configurazione
-  try { prima = prima || localStorage.getItem("app-scheda") || "jarvis"; } catch (e) { prima = prima || "jarvis"; }
-  mostra(prima);
-
-  // Maverick (pilota_attivo) e Turbo: lo stato arriva da jarvis.js (evento jarvis-impostazioni)
-  window.addEventListener("jarvis-impostazioni", function (e) {
-    var imp = e.detail || {};
-    if (imp.attivo === undefined) return;
-    var mav = imp.pilota_attivo !== false, turbo = mav && !!imp.turbo;
-    $("maverick").disabled = $("turbo").disabled = false;
-    $("maverick").classList.toggle("si", mav);
-    $("maverick-stato").textContent = mav ? "accesa" : "spenta";
-    $("turbo").classList.toggle("si", turbo);
-    $("turbo").classList.toggle("spento", !mav);
-    $("turbo-stato").textContent = turbo ? "acceso" : "spento";
-  });
-  $("maverick").onclick = function () { $("j-maverick").click(); };
-  $("turbo").onclick = function () { $("j-turbo").click(); };
-  // Sincronizzazione modulare Holo Desk + Face Lock (stesso sistema di Maverick)
-  function aggiornaHolo() {
-    fetch("/api/holodesk/stato?t=" + encodeURIComponent(chiave)).then(function (r) { return r.json(); }).then(function (d) {
-      var hdOn = !!d.holodesk_attivo;
-      var toOn = !!d.touch_os_attivo;
-      var flOn = !!(d.facelock && d.facelock.abilitato);
-      $("holodesk-btn").classList.toggle("si", hdOn);
-      $("holodesk-stato").textContent = hdOn ? "acceso" : "spento";
-      $("touchos-btn").classList.toggle("si", toOn);
-      $("touchos-stato").textContent = toOn ? "acceso" : "spento";
-      $("facelock-btn").classList.toggle("si", flOn);
-      $("facelock-stato").textContent = flOn ? "acceso" : "spento";
-    }).catch(function () {});
-  }
-  $("touchos-btn").onclick = function () {
-    var acceso = $("touchos-btn").classList.contains("si");
-    fetch("/api/holodesk/azione", {
-      method: "POST",
-      headers: { "X-Token": chiave, "Content-Type": "application/json" },
-      body: JSON.stringify({ azione: "modulo", modulo: "touch_os", attivo: !acceso })
-    }).then(function () { aggiornaHolo(); });
-  };
-  $("holodesk-btn").onclick = function () {
-    var acceso = $("holodesk-btn").classList.contains("si");
-    fetch("/api/holodesk/azione", {
-      method: "POST",
-      headers: { "X-Token": chiave, "Content-Type": "application/json" },
-      body: JSON.stringify({ azione: acceso ? "ferma" : "avvia" })
-    }).then(function () { aggiornaHolo(); if (!acceso) mostra("holodesk"); });
-  };
-  $("facelock-btn").onclick = function () {
-    var acceso = $("facelock-btn").classList.contains("si");
-    fetch("/api/facelock/abilita", {
-      method: "POST",
-      headers: { "X-Token": chiave, "Content-Type": "application/json" },
-      body: JSON.stringify({ attivo: !acceso })
-    }).then(function (r) { return r.json(); }).then(function (r) {
-      if (!r.ok) {
-        window.dispatchEvent(new CustomEvent("errore-nativo", { detail: r.errore || "Configura prima un PIN in Moduli e Tutorial." }));
-        mostra("moduli");
-      }
-      aggiornaHolo();
-    });
-  };
-  aggiornaHolo();
-  setInterval(aggiornaHolo, 4000);
-  var NOMI = { spento: "spento", riposo: "in attesa", ascolto: "ti ascolto", penso: "elaboro", lavoro: "al lavoro",
-               parlo: "parlo", conferma: "aspetta una conferma", seguito: "ti ascolto" };
-  var collegato = false, statoJ = "riposo";
-  function disegnaStato() {
-    $("punto").classList.toggle("vivo", collegato);
-    $("stato").textContent = collegato ? "Jarvis: " + (NOMI[statoJ] || statoJ) : "Jarvis non risponde";
-  }
-  window.addEventListener("jarvis-collegato", function (e) { collegato = !!e.detail; disegnaStato(); });
-  window.addEventListener("jarvis-stato", function (e) { statoJ = e.detail; collegato = true; disegnaStato(); });
-  window.addEventListener("jarvis-stato", function (e) { if (e.detail === "conferma") mostra("jarvis"); });
-
-  var js = document.createElement("script");
-  js.src = "/jarvis.js";
-  document.body.appendChild(js);
-
-  var t = null;
-  window.addEventListener("errore-nativo", function (e) {
-    $("avviso").textContent = e.detail;
-    $("avviso").style.display = "block";
-    clearTimeout(t);
-    t = setTimeout(function () { $("avviso").style.display = "none"; }, 5000);
-  });
-})();
-</script>
+<div id="avviso" role="status"></div>
+<script src="/app-impostazioni.js"></script>
+<script src="/mani.js"></script>
+<script src="/app-guida.js"></script>
+<script src="/app.js"></script>
 </body>
 </html>

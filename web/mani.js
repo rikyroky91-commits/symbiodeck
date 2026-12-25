@@ -10,7 +10,7 @@
     ".mui-scheda{width:min(560px,100%);max-height:92vh;overflow:auto;background:#1a1d26;color:#f4f4f5;border:1px solid " +
     "rgba(255,255,255,.14);border-radius:18px;padding:22px 24px;font:14px/1.5 'Segoe UI',system-ui,sans-serif;box-shadow:0 24px 70px rgba(0,0,0,.55)}" +
     ".mui-scheda h2{margin:0 0 6px;font-size:19px;font-weight:650}.mui-scheda p{margin:0 0 14px;color:#b9bdc9}" +
-    ".mui-riga{display:grid;grid-template-columns:1fr 190px;gap:4px 18px;align-items:center;padding:12px 0;border-top:1px solid rgba(255,255,255,.08)}" +
+    ".mui-riga{display:grid;grid-template-columns:1fr 226px;gap:4px 18px;align-items:center;padding:12px 0;border-top:1px solid rgba(255,255,255,.08)}" +
     ".mui-riga b{font-weight:600}.mui-riga small{grid-column:1;color:#9aa0ae;font-size:12.5px}" +
     ".mui-riga input[type=range],.mui-riga select{width:100%;accent-color:#35c8ff}" +
     ".mui-riga select{background:#10131b;color:inherit;border:1px solid rgba(255,255,255,.18);border-radius:9px;padding:7px 9px;font:inherit}" +

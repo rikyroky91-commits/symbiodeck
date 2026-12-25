@@ -1,11 +1,11 @@
-"""App desktop di Symbiodeck: web/app.html (Jarvis completo, pannello, casa, configurazione e i tasti Maverick e
-Turbo) in una finestra sua, senza barre del browser. Funziona anche senza tablet.
+"""App desktop di Symbiodeck: web/app.html (inizio con tour e primi passi, Jarvis, tutte le funzioni spiegate, mani,
+impostazioni, tablet e casa, installazione) in una finestra sua, senza barre del browser. Funziona anche senza tablet.
 
 Non è un programma a parte con un'altra interfaccia da tenere allineata: è la stessa pagina del server, aperta da
 Edge o Chrome in modalità app (`--app=`), che su Windows 10/11 c'è sempre. Se il server del pannello è spento lo
 avvia (attività pianificata «Pannello PC», se no avvia-pannello.vbs) e aspetta che risponda.
 
-    pythonw app_desktop.py [--scheda jarvis|pannello|configura]
+    pythonw app_desktop.py [--scheda inizio|jarvis|scopri|mani|regola|holodesk|moduli|automazioni|pannello|configura]
 
 Il collegamento «Symbiodeck» sul Desktop e nel menu Start lo crea `pannello.py --collegamenti`
 (crea_collegamento qui sotto). La chiave del PC resta in config.json: non sta nel collegamento."""
@@ -24,7 +24,7 @@ CONFIG = QUI / "config.json"
 # Jarvis finché c'è. Aprire Symbiodeck lo toglie, e Jarvis riparte in pochi secondi.
 JARVIS_CHIUSO = QUI / "jarvis-dati" / "chiuso-dall-utente"
 PORTA = 47800
-SCHEDE = ("jarvis", "pannello", "configura")
+SCHEDE = ("inizio", "jarvis", "scopri", "mani", "regola", "holodesk", "moduli", "automazioni", "pannello", "configura")   # = PAGINE di web/app.js
 NOME = "Symbiodeck"
 
 

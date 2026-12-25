@@ -72,7 +72,9 @@
   html.embed main { padding-top: 14px; }
   .filtri-imp { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .filtri-imp button { border-radius: 999px; padding: 7px 14px; font-size: 13px; background: var(--scheda); color: var(--tenue); border: 1px solid var(--bordo); }
-  .filtri-imp button.attivo { background: var(--acc); color: #00131c; font-weight: 700; border-color: transparent; }
+  .filtri-imp button.attivo { background: var(--acc) !important; color: #00131c; font-weight: 700; border-color: transparent; }
+  .solo-app, .dentro-app .fuori-app { display: none; }
+  .dentro-app .solo-app { display: block; }
 </style>
 <script>if (window.self !== window.top) document.documentElement.classList.add("embed");</script>
 <link rel="stylesheet" href="vetro.css">
@@ -103,6 +105,7 @@
 </header>
 
 <main>
+<script>if (window.parent !== window) document.body.className += " dentro-app";</script>
   <div class="filtri-imp" id="filtri-imp">
     <button type="button" class="attivo" data-gruppo="tutte">Tutte le sezioni</button>
     <button type="button" data-gruppo="app">App e Scorciatoie</button>
@@ -236,6 +239,8 @@
     <h2>🎙️ Jarvis <small>comandi vocali: "Ehi Jarvis" vicino al tablet · tutte le impostazioni anche sul tablet (scorri dal bordo sinistro)</small></h2>
     <p class="nota" id="j-stato">…</p>
     <p class="nota" id="j-quota" style="display:none"></p>
+    <p class="nota solo-app">Voce, Maverick e modelli si regolano nella pagina Impostazioni dell'app.</p>
+    <div class="fuori-app">
     <div class="barra">
       <span style="min-width:150px">Voce (chi risponde):</span>
       <button data-chiave="modello_voce" data-valore="opus">Opus</button><button data-chiave="modello_voce" data-valore="sonnet">Sonnet</button><button data-chiave="modello_voce" data-valore="haiku">Haiku</button><button data-chiave="modello_voce" data-valore="gemini">Gemini 3.8 Flash</button>
@@ -302,6 +307,7 @@
       <button data-chiave="soglia_quota" data-valore="80">80%</button><button data-chiave="soglia_quota" data-valore="90">90%</button><button data-chiave="soglia_quota" data-valore="95">95%</button><button data-chiave="soglia_quota" data-valore="0">mai</button>
       <span>lettura</span>
       <button data-chiave="quota_claude" data-valore="true">sì</button><button data-chiave="quota_claude" data-valore="false">no</button>
+    </div>
     </div>
     <h2 style="margin-top:14px">App Jarvis per iPhone e Apple Watch <small>inserisci questi dati nell'app sull'iPhone (l'orologio li riceve da lì)</small></h2>
     <p class="nota" id="j-app-dati">…</p>

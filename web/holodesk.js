@@ -460,7 +460,7 @@
   $("btn-facelock").onclick = function () {
     var fl = (stato && stato.facelock) || {};
     post("/api/facelock/abilita", { attivo: !fl.abilitato }).then(function (r) {
-      if (!r.ok) avviso(r.errore || "Configura prima un PIN in Moduli & Tutorial.");
+      if (!r.ok) avviso(r.errore || "Prima imposta un PIN: app Symbiodeck, Impostazioni, Face Lock.");
     });
   };
   $("btn-annulla").onclick = function () {
@@ -474,6 +474,14 @@
       avviso(r.ok ? "Fotogramma catturato (" + Math.round(r.dimensione / 1024) + " KB)." : "Nessun frame disponibile.");
     });
   };
+  function altro(si) { $("barra-altro").hidden = !si; $("btn-altro").setAttribute("aria-expanded", si ? "true" : "false"); }
+  $("btn-altro").onclick = function () { altro($("barra-altro").hidden); };
+  document.addEventListener("pointerdown", function (ev) {        // un tocco fuori lo chiude
+    if (!$("barra-altro").hidden && !ev.target.closest("#barra-altro,#btn-altro")) altro(false);
+  }, true);
+  ["btn-calibra", "btn-tutorial", "btn-snap", "btn-facelock"].forEach(function (id) {
+    $(id).addEventListener("click", function () { altro(false); });
+  });
   $("btn-tutorial").onclick = function () { $("tutorial").classList.toggle("mostra"); };
   $("tut-chiudi").onclick = function () { $("tutorial").classList.remove("mostra"); };
   $("btn-chiudi").onclick = function () {
