@@ -202,9 +202,28 @@ _BRIEFING = re.compile(r"^(?:buongiorno|buon giorno|briefing|com'è la giornata|
 _ANNULLA = re.compile(r"^(?:annulla (?:l'ultima modifica|le (?:ultime )?modifiche)|rimetti (?:tutto )?com'era|"
                       r"ripristina i file|torna come prima)$")
 # modalità sentinella del tablet (server/sentinella.py, Sentinella.java): accesa e spenta senza passare da Claude
-_SENTINELLA_NO = re.compile(r"^(?:disattiva|spegni|ferma|togli|disinserisci|disarma|chiudi|stacca)\w*\b.*\bsentinella(?: per favore| grazie)?$")
-_SENTINELLA_SI = re.compile(r"^(?:attiva|accendi|avvia|metti|inserisci|arma|fai partire)\w*\b.*\bsentinella(?: per favore| grazie)?$"
-                            r"|^(?:la )?modalit[aà] sentinella$")
+# Anche con parole intorno o sentita un po' male (dal vivo il 2026-12-26: «Alexa, disattiva Alexa. Hey Jarvis, disattiva
+# modalità Sentinella» andava ad Alexa, «Oppure, hey Jarvis, disettiamo della sentinella» al pilota dello schermo).
+_SENT_PRIMA = (r"^(?:(?:no|ok|okay|sì|allora|oppure|dai|senti|adesso|ora|e|per favore|per piacere|"
+               r"ti ho detto(?: di)?|ho detto(?: di)?|(?:mi )?(?:puoi|potresti|devi)|voglio che)\b[\s,.!:]*)*")
+_SENT_DOPO = (r"\w*(?: (?:subito|adesso|ora|pure|per favore|un attimo|mi|questa|quella|la|il|lo))*"
+              r"(?: mod\w+| modo)?(?: (?:di|della|la))? sentinella"
+              r"(?:[\s,.!]+(?:del tablet|per favore|per piacere|grazie|subito|adesso|ora|dai))*$")
+_SENTINELLA_NO = re.compile(_SENT_PRIMA + r"(?:dis[aei]tt|spegn|spengi|ferma|togli|disinseri|disarm|chiud|stacca)" + _SENT_DOPO)
+_SENTINELLA_SI = re.compile(_SENT_PRIMA + r"(?:attiv|accend|avvia|mett|inseri|arma|fai partire)" + _SENT_DOPO
+                            + r"|^(?:la )?modalit[aà] sentinella$")
+
+
+def comando_sentinella(testo):
+    """True = accendi, False = spegni, None = non è un comando della sentinella. Quello che viene prima dell'ultimo
+    «Jarvis» era detto ad altri (o lasciato a metà): conta solo il comando dopo."""
+    t = " ".join(str(testo or "").lower().replace("’", "'").split()).strip(" .!,")
+    t = re.sub(r"^.*\bjarvis\b[\s,.!:]*(?=\S)", "", t)
+    if _SENTINELLA_NO.match(t):
+        return False
+    return True if _SENTINELLA_SI.match(t) else None
+
+
 _SENTINELLA_STATO = re.compile(r"^(?:com'?è|come va|com'?è messa|qual è lo stato|stato|cosa ha (?:visto|sentito)|"
                                r"(?:ha|hai) visto qualcosa|novità|è attiva|è accesa)\b.*\bsentinella\b.*$"
                                r"|^(?:la )?sentinella (?:ha (?:visto|sentito)|è attiva|è accesa)\b.*$")
@@ -1893,8 +1912,9 @@ class Jarvis:
         if _ANNULLA.match(t):
             threading.Thread(target=self.annulla_modifiche, daemon=True).start()
             return True
-        if _SENTINELLA_NO.match(t) or _SENTINELLA_SI.match(t):
-            threading.Thread(target=self.comanda_sentinella, args=(not _SENTINELLA_NO.match(t),), daemon=True).start()
+        sentinella = comando_sentinella(t)
+        if sentinella is not None:
+            threading.Thread(target=self.comanda_sentinella, args=(sentinella,), daemon=True).start()
             return True
         if _SENTINELLA_STATO.match(t):
             threading.Thread(target=self.racconta_sentinella, daemon=True).start()

@@ -1055,7 +1055,8 @@ cartella sul Desktop, funzionante anche a PC spento, modalità notte automatica 
 - **Accenderla e spegnerla**: pulsante 🛡 in alto nel pannello del tablet (finestra con stato, impostazioni ed
   eventi; il numero rosso = eventi non ancora visti), oppure a voce: "Jarvis, attiva la sentinella" / "disattiva (o
   spegni) la sentinella" / "com'è la sentinella?" (comandi locali in `principale.py`, `_SENTINELLA_*`: non passano da
-  Claude, funzionano anche in modalità privata), oppure dalle impostazioni sul PC (sezione 🛡 Sentinella). Sul tablet
+  Claude, funzionano anche in modalità privata; dal 2026-12-26 `comando_sentinella` ascolta solo quello che viene dopo
+  l'ultimo «Jarvis» e accetta le storpiature viste dal vivo, prima finivano ad Alexa o al pilota), oppure dalle impostazioni sul PC (sezione 🛡 Sentinella). Sul tablet
   attivo si spegne **tenendo premuto 2 secondi** l'indicatore (un tocco breve mostra solo come si fa). Se il tablet si
   riavvia (anche da solo, watchdog) la sentinella riparte com'era, con le ultime impostazioni (salvate anche nel tablet).
 - **Jarvis diventa un allarme** (1.12.0): finché la sentinella è attiva l'indicatore del tablet è la sfera di Jarvis in
@@ -1102,7 +1103,7 @@ cartella sul Desktop, funzionante anche a PC spento, modalità notte automatica 
   (`server/sentinella-dati`) vengono spostati lì al primo avvio. Più vecchi di 30 giorni: cancellati.
 - **Avvisi**: notifica sul pannello del tablet (contatore e messaggio), Jarvis (`POST /jarvis/sentinella`: avviso sul suo
   pannello e nel visore, che apre anche la foto se lo indossi; a voce "Attenzione: la sentinella ha registrato un
-  movimento davanti al tablet alle 14:32", al massimo ogni 45 s).
+  movimento davanti al tablet alle 14:32", al massimo ogni 45 s, **solo se si accende `voce`**: dal 2026-12-26 parte spenta).
 - **PC spento o irraggiungibile**: gli eventi restano nel tablet (`files/sentinella-coda`, al massimo 300 MB e mai sotto
   500 MB liberi, i più vecchi si buttano) e partono appena il PC torna; quelli arrivati con più di 2 minuti di ritardo
   non si dicono a voce. L'indicatore scrive "PC non raggiungibile: N eventi in attesa sul tablet".

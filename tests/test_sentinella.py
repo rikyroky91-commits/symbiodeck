@@ -250,7 +250,7 @@ def test_http_dal_tablet_al_pc_e_ritorno():
 
 def test_avviso_a_jarvis_dal_pannello():
     import pannello
-    s = _sentinella()
+    s = _sentinella({"sentinella": {"voce": True}})     # muta se non la si accende: vedi sotto
     pannello.SENTINELLA = s
     mandate = []
 
@@ -273,6 +273,10 @@ def test_avviso_a_jarvis_dal_pannello():
         pannello.avvisa_sentinella({"token": "k"}, ev)
         pannello.avvisa_sentinella({"token": "k"}, dict(ev, ritardo=900))   # arrivato tardi: niente voce
         pannello.avvisa_sentinella({"token": "k", "jarvis": False}, ev)      # Jarvis spento: nessuna chiamata
+    s.cfg["sentinella"] = {}
+    with mock.patch("urllib.request.urlopen", apri), mock.patch.object(pannello, "notifica_windows", lambda *a: True):
+        pannello.avvisa_sentinella({"token": "k"}, ev)
+    assert mandate.pop()[1]["voce"] is False            # di fabbrica gli eventi non si dicono a voce
     assert len(mandate) == 2
     url, corpo, _h = mandate[0]
     assert url.endswith("/jarvis/sentinella") and corpo["voce"] is True and corpo["foto"].endswith("foto.jpg")
@@ -316,6 +320,20 @@ def _jarvis():
     return j
 
 
+def test_jarvis_spegne_la_sentinella_prima_di_alexa():
+    from jarvis import principale as p
+    j = _jarvis()
+    j.dettatura = False
+    comandi = []
+    j.comanda_sentinella = comandi.append
+    with mock.patch.object(p.casa_voce, "capisci", side_effect=AssertionError("è andata ad Alexa")):
+        assert j._comando_locale("Alexa, disattiva Alexa. Hey Jarvis, disattiva modalità Sentinella.")
+    fine = time.time() + 2
+    while not comandi and time.time() < fine:
+        time.sleep(0.01)
+    assert comandi == [False]
+
+
 def test_jarvis_frasi_della_sentinella():
     from jarvis import principale as p
     si = ["attiva la sentinella", "attivami la modalità sentinella", "modalità sentinella",
@@ -328,6 +346,18 @@ def test_jarvis_frasi_della_sentinella():
         assert p._SENTINELLA_SI.match(t) and not p._SENTINELLA_NO.match(t), t
     for t in no:
         assert p._SENTINELLA_NO.match(t), t
+    # frasi vere del 2026-12-26: con altro davanti, con "Jarvis" in mezzo, sentite un po' male
+    for t in ["Alexa, disattiva Alexa. Hey Jarvis, disattiva modalità Sentinella.",
+              "No, Alexa, disattiva bene. Jarvis, disattiva modalità Sentinella.",
+              "Oppure, hey Jarvis, disettiamo della sentinella.", "puoi disattivare la sentinella",
+              "ti ho detto di spegnere la sentinella", "disattiva subito la modalità sentinella"] + no:
+        assert p.comando_sentinella(t) is False, t
+    for t in ["Attiva Modellità Sentinella.", "Jarvis, attiva la sentinella!"] + si:
+        assert p.comando_sentinella(t) is True, t
+    for t in ["non disattivare la sentinella", "Jarvis, non spegnere la sentinella", "disattiva la sentinella alle otto",
+              "disattiva la luce e attiva la sentinella", "chiudi la foto della sentinella",
+              "come si disattiva la sentinella", "disattiva", "jarvis", ""] + stato + altro:
+        assert p.comando_sentinella(t) is None, t
     for t in stato:
         assert p._SENTINELLA_STATO.match(t) and not p._SENTINELLA_SI.match(t), t
     for t in altro:

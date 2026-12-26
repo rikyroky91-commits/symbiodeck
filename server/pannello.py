@@ -3114,7 +3114,7 @@ def avvisa_sentinella(cfg, ev):
     if cfg.get("jarvis") is False:
         return
     corpo = {"id": ev["id"], "tipo": ev["tipo"], "testo": descrivi_sentinella(ev), "ritardo": ev.get("ritardo", 0),
-             "voce": bool(imp.get("voce", True)) and ev.get("ritardo", 0) < 120,
+             "voce": bool(imp.get("voce", False)) and ev.get("ritardo", 0) < 120,
              "foto": str(foto) if foto else ""}
     a_jarvis(cfg, "/jarvis/sentinella", corpo)
 

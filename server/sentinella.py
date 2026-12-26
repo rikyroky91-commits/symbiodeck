@@ -27,7 +27,7 @@ PREDEFINITE = {
     "pausa": 20,              # secondi minimi tra un evento e il successivo
     "schermo": "attenuato",   # sempre "attenuato": la sentinella non spegne mai lo schermo, abbassa solo la luce
     "notte": "auto",          # bianco e nero con più luce: "auto" (quando la stanza è buia), "sempre", "mai"
-    "voce": True,             # Jarvis lo dice a voce
+    "voce": False,            # Jarvis lo dice a voce: solo se lo si accende (muta per scelta dell'utente, 2026-11-25)
     "notifica_pc": True,      # notifica di Windows sul PC (con la foto; senza nessun modello, zero token)
     "conserva_giorni": 30,    # gli eventi più vecchi si cancellano
     # per quali movimenti avvisare (riconosci.py): "tutto", "vivi" (persone e animali), "persone". Gli altri si salvano
